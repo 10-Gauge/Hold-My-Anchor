@@ -274,6 +274,9 @@ func _run() -> void:
 	bus.freeze = false
 	bus.global_transform = Transform3D(Basis(), Vector3(0.0, world.DECK_Y + 1.6, world.BARGE_SIZE.z * 0.5 + world.deck_extra() * 0.5))
 	bus.linear_velocity = Vector3.ZERO
+	bus.freeze = true
+	bus.buried = true  # parked for the photo, so the delivery check leaves it be
+	bus.dig = 1.0
 	bus.refresh_visuals()
 	var wh = world.salvage[2]
 	wh.set_kind("wheelhouse")

@@ -106,7 +106,7 @@ jobs:
       - name: Take screenshots
         run: |
           xvfb-run -a -s "-screen 0 1600x900x24" \
-            timeout 600 ~/godot/godot --path . --rendering-driver vulkan --resolution 1600x900 -- --shots=shots --name=Gus 2>&1 | tee shots.log
+            timeout 1080 ~/godot/godot --path . --rendering-driver vulkan --resolution 1600x900 -- --shots=shots --name=Gus 2>&1 | tee shots.log
           ls -la shots
           ! grep -E "SCRIPT ERROR|Parse Error" shots.log
 

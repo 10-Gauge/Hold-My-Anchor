@@ -582,10 +582,10 @@ func _model_wheelhouse() -> Node3D:
 	var body := Build.box_mesh(Vector3(3.0, 2.0, 2.6), white)
 	body.position.y = -0.3
 	m.add_child(body)
-	var skirt := Build.box_mesh(Vector3(3.05, 0.5, 2.65), blue)
-	skirt.position.y = -1.05
+	var skirt := Build.box_mesh(Vector3(3.05, 0.7, 2.65), blue)
+	skirt.position.y = -1.4
 	m.add_child(skirt)
-	var roof := Build.box_mesh(Vector3(3.3, 0.14, 2.9), blue)
+	var roof := Build.box_mesh(Vector3(3.3, 0.14, 2.9), white.darkened(0.25))
 	roof.position.y = 0.77
 	m.add_child(roof)
 	var glass := Build.mat(Color(0.12, 0.18, 0.2), 0.1, 0.3)
@@ -620,6 +620,9 @@ func _model_wheelhouse() -> Node3D:
 	name_label.rotation.y = PI
 	m.add_child(name_label)
 	_add_grime(m, 14)
+	# sit the roof flush with the top of the hull box so it shows when dug
+	for c in m.get_children():
+		(c as Node3D).position.y += 0.45
 	return m
 
 
