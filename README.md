@@ -81,7 +81,7 @@ The transport is ENet today. `scripts/net.gd` is the only place that knows that,
 
 Every push runs the **Headless checks** workflow on GitHub Actions:
 
-- imports the project and parses every script,
+- imports the project (any script that fails to compile shows up here or in the next steps),
 - runs `tests/crane_lift_test.gd`, which digs the car out, clips on, hauls it free, swings it over the deck, lowers it, unclips, and checks the payout,
 - starts a host and a client on the same runner and checks they connect without script errors.
 

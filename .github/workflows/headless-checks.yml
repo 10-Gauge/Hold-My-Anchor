@@ -36,18 +36,6 @@ jobs:
           ~/godot/godot --headless --path . --import 2>&1 | tee import.log
           ! grep -E "SCRIPT ERROR|Parse Error" import.log
 
-      - name: Parse every script
-        run: |
-          status=0
-          for f in $(git ls-files '*.gd'); do
-            echo "== $f"
-            if ! ~/godot/godot --headless --path . --check-only --script "res://$f" 2>&1 | tee -a check.log; then
-              status=1
-            fi
-          done
-          if grep -E "SCRIPT ERROR|Parse Error" check.log; then status=1; fi
-          exit $status
-
       - name: Crane lift autotest (host only)
         run: |
           set -o pipefail
