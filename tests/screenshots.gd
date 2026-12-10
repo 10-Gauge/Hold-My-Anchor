@@ -98,6 +98,7 @@ func _run() -> void:
 		p.display_name = names[k]
 		p.crew_color = [Color(0.85, 0.2, 0.2), Color(0.2, 0.5, 0.9), Color(0.3, 0.7, 0.3), Color(0.95, 0.65, 0.15), Color(0.6, 0.35, 0.75)][k]
 		p.world = world
+		p.peg_leg = 1 if k == 2 else 0
 		p.set_multiplayer_authority(910 + k * 3)
 		p.position = Vector3(-2.4 + k * 1.2, 2.0, 4.6)
 		p.rotation.y = PI + (k - 2) * 0.12

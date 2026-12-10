@@ -75,7 +75,7 @@ The shop sells eight upgrade tracks for the whole crew: bigger bags, better shov
 
 - **Saves** belong to the host. They hold the crew's money, upgrades, tide count and whatever's still half-dug. They autosave every 2 minutes, after every haul and purchase, at the end of every tide, and when the host leaves or quits, and you can save by hand from the Esc menu. Each save is a JSON file in Godot's user folder (`%APPDATA%\Godot\app_userdata\Hold My Anchor\saves` on Windows), written to a temp file first with the previous version kept as `.bak`.
 - **Settings** are per PC, in `settings.cfg` in the same folder:
-  - Graphics: window mode, V-Sync, frame rate cap, render scale, anti-aliasing, shadows, effects, cartoon outlines, field of view
+  - Graphics: window mode, V-Sync, frame rate cap, render scale, anti-aliasing, shadows, effects, sailor outlines, field of view
   - Audio: master, music, sound effects, sailor voices (there's no audio in the game yet, but the sliders and buses are ready for it)
   - Controls: mouse sensitivity, invert Y
   - Gameplay: sailor name, sailor language (salty, bleeped or clean), control hints on/off, Slack Tide (host only, doubles the low tide)

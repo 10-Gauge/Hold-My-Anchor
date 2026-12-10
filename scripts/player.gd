@@ -14,6 +14,7 @@ var peer_id := 1
 var display_name := "Sailor"
 var crew_color := Color.WHITE
 var world: Node  # set by world.gd before add_child
+var peg_leg := -1  # 1 yes, 0 no, -1 decide from crew slot
 
 var camera: Camera3D
 var _pitch := 0.0
@@ -86,7 +87,14 @@ func _build_body() -> void:
 	_model = SailorModel.new()
 	_model.name = "Model"
 	add_child(_model)
-	_model.build(peer_id, crew_color, is_multiplayer_authority())
+	var peg := peg_leg
+	if peg < 0:
+		# every crew has a peg-legged sailor: whoever joins second
+		var ids := Net.roster.keys()
+		ids.sort()
+		if ids.find(peer_id) == 1:
+			peg = 1
+	_model.build(peer_id, crew_color, is_multiplayer_authority(), peg)
 
 
 func _animate(delta: float) -> void:

@@ -44,7 +44,8 @@ var _seed := 0
 var _peg_leg := false
 
 
-func build(seed_value: int, crew_color: Color, first_person: bool) -> void:
+## peg: 1 forces a peg leg, 0 forbids one, -1 leaves it to chance.
+func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1) -> void:
 	_seed = seed_value
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value * 7919 + 13
@@ -53,7 +54,9 @@ func build(seed_value: int, crew_color: Color, first_person: bool) -> void:
 	var overalls := rng.randf() < 0.3
 	var trousers: Color = OILSKIN if overalls else TROUSERS[rng.randi() % TROUSERS.size()]
 	var shirt_pattern := Build.Pattern.STRIPES if rng.randf() < 0.5 else Build.Pattern.FABRIC
-	_peg_leg = rng.randf() < 0.15
+	_peg_leg = rng.randf() < 0.12
+	if peg >= 0:
+		_peg_leg = peg == 1
 	var belly_peek := rng.randf() < 0.4 and not overalls
 
 	# --- legs and boots ---
@@ -392,6 +395,7 @@ func build(seed_value: int, crew_color: Color, first_person: bool) -> void:
 				(child as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
 	_blink_t = rng.randf_range(1.0, 4.0)
+	Build.cel_tree(self)
 
 
 func _shadow_only(node: Node) -> void:

@@ -90,16 +90,3 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 }
 
-uniform vec4 shadow_tint : source_color = vec4(0.42, 0.42, 0.62, 1.0);
-
-void light() {
-	float ndl = dot(NORMAL, LIGHT);
-	float band = smoothstep(-0.02, 0.06, ndl) * 0.55 + smoothstep(0.32, 0.38, ndl) * 0.25 + smoothstep(0.66, 0.72, ndl) * 0.2;
-	float atten = LIGHT_IS_DIRECTIONAL ? smoothstep(0.25, 0.45, ATTENUATION) : ATTENUATION;
-	float lit = band * atten;
-	DIFFUSE_LIGHT += LIGHT_COLOR * mix(shadow_tint.rgb * 0.35, vec3(1.0), lit) / PI;
-	vec3 h = normalize(LIGHT + VIEW);
-	float shine = 1.0 - ROUGHNESS;
-	float spec = smoothstep(0.55, 0.6, pow(max(dot(NORMAL, h), 0.0), mix(6.0, 60.0, shine)));
-	SPECULAR_LIGHT += LIGHT_COLOR * spec * shine * 0.5 * lit;
-}

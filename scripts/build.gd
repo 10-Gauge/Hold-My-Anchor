@@ -3,7 +3,10 @@ class_name Build
 ## and polygon extrusion for hulls, roofs, car bodies and so on.
 
 static var _mat_cache: Dictionary = {}
+static var _surface_shader: Shader
 static var _toon_shader: Shader
+static var _outline_mat: ShaderMaterial
+static var _cel_cache: Dictionary = {}
 
 ## Surface detail drawn by the toon shader.
 enum Pattern { AUTO = -1, PLAIN = 0, WOOD = 1, RUST = 2, FABRIC = 3, PAINTED_METAL = 4, STONE = 5, SKIN = 6, ROPE = 7, STRIPES = 8 }
@@ -49,16 +52,16 @@ static func mat(color: Color, roughness: float = 0.85, metallic: float = 0.0, pa
 		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m = sm
 	else:
-		if _toon_shader == null:
-			_toon_shader = load("res://shaders/toon.gdshader")
+		if _surface_shader == null:
+			_surface_shader = load("res://shaders/surface.gdshader")
 		var tm := ShaderMaterial.new()
-		tm.shader = _toon_shader
+		tm.shader = _surface_shader
 		tm.set_shader_parameter("albedo", color)
 		tm.set_shader_parameter("roughness", roughness)
 		tm.set_shader_parameter("metallic", metallic)
 		tm.set_shader_parameter("pattern", pattern)
 		m = tm
-	m.set_meta("args", [color, roughness, metallic])
+	m.set_meta("args", [color, roughness, metallic, pattern])
 	_mat_cache[key] = m
 	return m
 
@@ -72,16 +75,47 @@ static func with_pattern(mi: MeshInstance3D, pattern: int) -> MeshInstance3D:
 	return mi
 
 
-## Toon material that takes its colour from vertex colours.
-static func vertex_color_mat() -> Material:
+## Cartoon version of a material from mat(): cel lighting plus an ink
+## outline pass. Used for the sailors.
+static func cel(m: Material) -> Material:
+	if m == null or not m.has_meta("args") or not (m is ShaderMaterial):
+		return m
+	var a: Array = m.get_meta("args")
+	var key := "%s|%.2f|%.2f|%d" % [(a[0] as Color).to_html(), a[1], a[2], a[3]]
+	if _cel_cache.has(key):
+		return _cel_cache[key]
 	if _toon_shader == null:
 		_toon_shader = load("res://shaders/toon.gdshader")
 	var tm := ShaderMaterial.new()
 	tm.shader = _toon_shader
-	tm.set_shader_parameter("albedo", Color.WHITE)
-	tm.set_shader_parameter("use_vertex_color", true)
-	tm.set_shader_parameter("pattern", Pattern.PLAIN)
+	tm.set_shader_parameter("albedo", a[0])
+	tm.set_shader_parameter("roughness", a[1])
+	tm.set_shader_parameter("metallic", a[2])
+	tm.set_shader_parameter("pattern", a[3])
+	tm.next_pass = _outline()
+	_cel_cache[key] = tm
 	return tm
+
+
+## Converts every mesh under a node to the cartoon look.
+static func cel_tree(node: Node) -> void:
+	for child in node.get_children():
+		var mi := child as MeshInstance3D
+		if mi != null and mi.material_override != null:
+			mi.material_override = cel(mi.material_override)
+		cel_tree(child)
+
+
+static func _outline() -> ShaderMaterial:
+	if _outline_mat == null:
+		_outline_mat = ShaderMaterial.new()
+		_outline_mat.shader = load("res://shaders/outline_hull.gdshader")
+	return _outline_mat
+
+
+## Turns the sailors' ink outlines on or off.
+static func set_outlines(on: bool) -> void:
+	_outline().set_shader_parameter("width", 0.011 if on else 0.0)
 
 
 static func emissive(color: Color, energy: float = 2.0) -> StandardMaterial3D:

@@ -20,13 +20,11 @@ var _gull_params: Array[Vector4] = []  # center x, center z, radius, speed
 var _t := 0.0
 var _rng := RandomNumberGenerator.new()
 var _sea_mat: ShaderMaterial
-var _outline: MeshInstance3D
 
 
 func _ready() -> void:
 	_rng.seed = 20261210
 	_build_sky_and_light()
-	_build_outline()
 	_build_ground()
 	_build_sea()
 	_build_tide_pools()
@@ -40,11 +38,6 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	# keep the ink-line quad in front of whichever camera is live so it never
-	# gets frustum culled
-	var cam := get_viewport().get_camera_3d()
-	if cam != null and _outline != null:
-		_outline.global_transform = cam.global_transform.translated_local(Vector3(0, 0, -1.0))
 	for i in _gulls.size():
 		var g := _gulls[i]
 		var p := _gull_params[i]
@@ -98,7 +91,7 @@ func _build_sky_and_light() -> void:
 	environment.fog_sky_affect = 0.25
 
 	environment.adjustment_enabled = true
-	environment.adjustment_saturation = 1.25
+	environment.adjustment_saturation = 1.15
 	environment.adjustment_contrast = 1.04
 	environment.adjustment_brightness = 1.0
 
@@ -134,22 +127,8 @@ func _apply_quality() -> void:
 	environment.volumetric_fog_length = 80.0
 	environment.volumetric_fog_sky_affect = 0.0
 	sun.shadow_enabled = Settings.shadows_enabled()
-	_outline.visible = bool(Settings.get_value("graphics", "outlines"))
+	Build.set_outlines(bool(Settings.get_value("graphics", "outlines")))
 
-
-## Ink lines over everything, drawn by a quad that always fills the screen.
-func _build_outline() -> void:
-	var quad := QuadMesh.new()
-	quad.size = Vector2(2, 2)
-	quad.flip_faces = true
-	_outline = MeshInstance3D.new()
-	_outline.name = "InkLines"
-	_outline.mesh = quad
-	_outline.material_override = Build.shader_mat("res://shaders/outline.gdshader")
-	_outline.extra_cull_margin = 16384.0
-	_outline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_outline.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	add_child(_outline)
 
 
 # --- Ground and water ---------------------------------------------------------------
