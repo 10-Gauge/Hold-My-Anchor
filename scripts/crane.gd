@@ -34,6 +34,10 @@ var winch_speed := WINCH_SPEED
 var attached: RigidBody3D = null  # salvage body clipped to the hook, if any
 var tension_kg := 0.0
 var stalled := false
+## how many points can be rigged to the hook at once (Rigging upgrades)
+var max_slings := 1
+## the spreader bar keeps a properly rigged load riding level
+var level_assist := false
 
 var turret: Node3D
 var hook: RigidBody3D
@@ -42,6 +46,8 @@ var _boom_mesh: MeshInstance3D
 var _boom_tip: Node3D
 var _ram: MeshInstance3D
 var _rope_mesh: MeshInstance3D
+var _slings: Array[MeshInstance3D] = []
+var _spreader: MeshInstance3D
 var _cab_seat: Marker3D
 var _cab_exit: Marker3D
 var _input := Vector3.ZERO
@@ -140,6 +146,17 @@ func _ready() -> void:
 	_rope_mesh = Build.cylinder_mesh(0.035, 1.0, Color(0.15, 0.13, 0.1))
 	_rope_mesh.top_level = true
 	add_child(_rope_mesh)
+	# chain slings from the hook down to each rigged point
+	for i in 4:
+		var sling := Build.cylinder_mesh(0.03, 1.0, Color(0.42, 0.4, 0.36), 6)
+		sling.top_level = true
+		sling.visible = false
+		add_child(sling)
+		_slings.append(sling)
+	_spreader = Build.box_mesh(Vector3(0.14, 0.14, 1.0), Color(0.95, 0.7, 0.12), 0.5)
+	_spreader.top_level = true
+	_spreader.visible = false
+	add_child(_spreader)
 
 	hook = RigidBody3D.new()
 	hook.name = "Hook"
@@ -257,6 +274,9 @@ func attach(body: RigidBody3D) -> void:
 func detach() -> void:
 	if attached == null:
 		return
+	if "rigged" in attached:
+		attached.set("rigged", [])
+		attached.call("refresh_visuals")
 	attached = null
 	hook.collision_layer = _hook_collision_layer
 	hook.collision_mask = _hook_collision_mask
@@ -288,17 +308,24 @@ func _apply_rope() -> void:
 	var tip := tip_global()
 	var body: RigidBody3D
 	var point: Vector3
+	var pulls: Array = []
 	if attached != null:
 		body = attached
-		point = attached.to_global(attached.get("attach_local"))
+		point = attached.call("hook_position_global")
+		pulls = attached.call("rig_points_global")
+		if pulls.is_empty():
+			pulls = [point]
 		hook.global_position = point
 	else:
 		body = hook
 		point = hook.global_position + Vector3(0, 0.35, 0)
+		pulls = [point]
 
 	tension_kg = 0.0
 	var d := point - tip
 	var dist := d.length()
+	if attached != null and not body.freeze and level_assist and pulls.size() >= 2:
+		_hold_level(body)
 	if dist <= rope_length or dist < 0.001:
 		return
 	var dir := d / dist
@@ -311,13 +338,53 @@ func _apply_rope() -> void:
 		tension_kg = ROPE_K_PER_KG * m * stretch / 9.8
 		return
 
-	var offset := point - body.global_position
+	# Damp on the velocity where the slings meet, then share the pull out
+	# between the rigged points. Off-centre rigging tips the load over.
+	var centre := Vector3.ZERO
+	for p in pulls:
+		centre += p
+	centre /= pulls.size()
+	var offset := centre - body.global_position
 	var v := body.linear_velocity + body.angular_velocity.cross(offset)
 	var f := ROPE_K_PER_KG * m * stretch + ROPE_C_PER_KG * m * v.dot(dir)
 	if f <= 0.0:
 		return
-	body.apply_force(-dir * f, offset)
+	for p in pulls:
+		body.apply_force(-dir * f / pulls.size(), p - body.global_position)
 	tension_kg = f / 9.8
+
+
+## Spreader bar: nudges the load back toward level and soaks up the wobble.
+func _hold_level(body: RigidBody3D) -> void:
+	var up := body.global_transform.basis.y.normalized()
+	var axis := up.cross(Vector3.UP)
+	var m := body.mass
+	body.apply_torque(axis * m * 18.0 - body.angular_velocity * m * 5.0)
+
+
+func _update_slings() -> void:
+	var pts: Array = []
+	if attached != null and attached.has_method("rig_points_global"):
+		pts = attached.call("rig_points_global")
+	var top := hook.global_position
+	for i in _slings.size():
+		if i < pts.size() and pts.size() > 1:
+			Build.stretch_between(_slings[i], top, pts[i])
+		else:
+			_slings[i].visible = false
+	_spreader.visible = level_assist and pts.size() >= 2
+	if _spreader.visible:
+		# bar hangs under the hook, lined up with the two furthest-apart points
+		var a: Vector3 = pts[0]
+		var b: Vector3 = pts[1]
+		for p in pts:
+			if p.distance_to(a) > b.distance_to(a):
+				b = p
+		var across := Vector3(b.x - a.x, 0, b.z - a.z)
+		var length := clampf(across.length() * 0.7, 0.6, 3.0)
+		var z := across.normalized() if across.length() > 0.01 else Vector3.FORWARD
+		var x := Vector3.UP.cross(z).normalized()
+		_spreader.global_transform = Transform3D(Basis(x, Vector3.UP, z * length), top - Vector3(0, 0.45, 0))
 
 
 func _apply_turret() -> void:
@@ -351,3 +418,4 @@ func _process(delta: float) -> void:
 		boom_length = lerpf(boom_length, _net_boom, t)
 		_apply_turret()
 	Build.stretch_between(_rope_mesh, tip_global(), hook.global_position + Vector3(0, 0.35, 0))
+	_update_slings()

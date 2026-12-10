@@ -56,6 +56,9 @@ const DIG_COOLDOWN_MS := 300
 const DIG_REACH := 4.0
 const HOOK_REACH := 2.5
 const CLIP_REACH := 2.0
+const RIG_REACH := 1.6     # hand to a rigging point to put a sling on it
+const SLING_REACH := 5.0   # slings only stretch so far from the hook
+const LEVEL_BONUS := 0.2   # extra pay for setting a load down the right way up
 const CAB_REACH := 2.2
 const BELL_REACH := 2.3
 const SHOP_REACH := 2.3
@@ -547,6 +550,8 @@ func _physics_process(delta: float) -> void:
 		if not Saves.current_id.is_empty():
 			hud.toast("Autosaved.")
 	_server_tide(delta)
+	for s in salvage:
+		s.server_step(delta)
 	crane.server_step(delta)
 	_server_hook_guiding()
 	_server_check_break_free()
@@ -746,9 +751,14 @@ func _server_check_delivery() -> void:
 		var bonus := 0
 		if s.kind == "safe":
 			bonus = _rng.randi_range(50, 400)
-		money += s.value + bonus
+		var level_pay := 0
+		if s.uprightness() > 0.94:
+			level_pay = int(roundf(s.value * LEVEL_BONUS))
+		money += s.value + bonus + level_pay
 		hauls += 1
 		var msg := "Hauled the %s aboard! +$%d" % [s.item_name, s.value]
+		if level_pay > 0:
+			msg += " Set down level, +$%d tidy work bonus." % level_pay
 		if bonus > 0:
 			msg += " ...and $%d inside it!" % bonus
 		_toast.rpc(msg)
@@ -762,7 +772,7 @@ func _server_check_delivery() -> void:
 					_toast.rpc("Found a rusty old shotgun in the %s! Grab it off the rack and sort those bloody gulls out." % from)
 					_fx.rpc("clunk", RACK_POS))
 		_fx.rpc("confetti", s.global_position + Vector3(0, 1.0, 0))
-		_cash_pop.rpc(s.global_position + Vector3(0, 2.0, 0), s.value + bonus)
+		_cash_pop.rpc(s.global_position + Vector3(0, 2.0, 0), s.value + bonus + level_pay)
 		get_tree().create_timer(2.5).timeout.connect(_stow_delivered.bind(i))
 		save_now(false)
 
@@ -795,13 +805,23 @@ func _server_check_stash() -> void:
 
 
 func _on_salvage_broke_free(i: int) -> void:
+	var s := salvage[i]
 	_toast.rpc(BARKS_FREE.pick_random())
-	_fx.rpc("splash", salvage[i].global_position + Vector3(0, -0.3, 0))
+	_fx.rpc("splash", s.global_position + Vector3(0, -0.3, 0))
+	if s.max_slop > 0.0:
+		get_tree().create_timer(1.6).timeout.connect(func() -> void:
+			_toast.rpc("The %s is full of mud! Hold her up a minute and let it pour out." % s.item_name))
+	if s.rigged.size() == 1 and s.balance() < 0.5:
+		get_tree().create_timer(3.2).timeout.connect(func() -> void:
+			if crane.attached == s and s.rigged.size() == 1:
+				_toast.rpc("She's hanging off one end! Rig another point to level her out."))
 
 
 func _apply_upgrades() -> void:
 	crane.capacity_kg = Upgrades.value("crane", int(upgrades.get("crane", 0))) * 1000.0
 	crane.winch_speed = Upgrades.value("winch", int(upgrades.get("winch", 0)))
+	crane.max_slings = int(Upgrades.value("rig", int(upgrades.get("rig", 0))))
+	crane.level_assist = int(upgrades.get("rig", 0)) >= 3
 	drones.set_level(int(upgrades.get("drone", 0)))
 	if _shop != null and is_instance_valid(_shop):
 		_shop.refresh(money, upgrades)
@@ -890,6 +910,8 @@ func request_interact() -> void:
 		return
 
 	var hand: Vector3 = p.hand_position()
+	if _try_rig(id, hand):
+		return
 	if hand.distance_to(crane.hook.global_position) > HOOK_REACH:
 		return
 	if crane.attached != null:
@@ -898,13 +920,54 @@ func request_interact() -> void:
 		_fx.rpc("clunk", crane.hook.global_position)
 		return
 	for s in salvage:
-		if s.active and s.tow_ring_exposed() and crane.hook.global_position.distance_to(s.attach_point_global()) < CLIP_REACH:
+		if not s.active:
+			continue
+		var pt := s.nearest_exposed_point(crane.hook.global_position, CLIP_REACH)
+		if pt >= 0:
 			hook_holder = 0
+			s.rigged = [pt]
 			crane.attach(s)
+			s.refresh_visuals()
 			_toast.rpc("%s: %s" % [who, BARKS_HOOKED.pick_random()])
 			_fx.rpc("clunk", crane.hook.global_position)
+			if crane.max_slings > 1 and s.exposed_count() > 1:
+				_private_toast.rpc_id(id, "Walk to another hook point and press E to rig a sling to it (%d slings max)." % crane.max_slings)
 			return
 	hook_holder = 0 if hook_holder == id else id
+
+
+## Host only. A sailor's hand at a rigging point on the load that's on the
+## hook: put a sling on it, or take one off. Returns true if it handled the press.
+func _try_rig(id: int, hand: Vector3) -> bool:
+	var s := crane.attached as SalvageScript
+	if s == null:
+		return false
+	var who := Net.player_name(id)
+	var free_pt := s.nearest_exposed_point(hand, RIG_REACH, false)
+	var rigged_pt := s.nearest_exposed_point(hand, RIG_REACH, true)
+	if free_pt >= 0 and (rigged_pt < 0 or hand.distance_to(s.point_global(free_pt)) <= hand.distance_to(s.point_global(rigged_pt))):
+		if s.rigged.size() >= crane.max_slings:
+			if crane.max_slings <= 1:
+				_private_toast.rpc_id(id, "Only got the one hook. A sling set from the shop would let you rig more points.")
+			else:
+				_private_toast.rpc_id(id, "All %d slings are in use. Better rigging from the shop gets you more." % crane.max_slings)
+			return true
+		if s.point_global(free_pt).distance_to(crane.hook.global_position) > SLING_REACH:
+			_private_toast.rpc_id(id, "The slings won't stretch that far from the hook.")
+			return true
+		s.rigged.append(free_pt)
+		s.refresh_visuals()
+		_toast.rpc("%s rigged a sling on the %s (%d of %d). %s" % [who, s.item_name, s.rigged.size(), s.points.size(),
+			"Nice and balanced!" if s.balance() > 0.8 else "Still a bit lopsided."])
+		_fx.rpc("rig", s.point_global(free_pt))
+		return true
+	if rigged_pt >= 0 and s.rigged.size() > 1:
+		s.rigged.erase(rigged_pt)
+		s.refresh_visuals()
+		_toast.rpc("%s took a sling off the %s." % [who, s.item_name])
+		_fx.rpc("clunk", s.point_global(rigged_pt))
+		return true
+	return false
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -934,13 +997,16 @@ func request_dig() -> void:
 	if idx < 0:
 		return
 	var s := salvage[idx]
-	var was_exposed := s.tow_ring_exposed()
+	var was_exposed := s.exposed_count()
 	var amount := Upgrades.value("shovel", int(upgrades.get("shovel", 0))) / 100.0
 	if not s.add_dig(amount):
 		return
 	var who := Net.player_name(id)
-	if not was_exposed and s.tow_ring_exposed():
+	var now_exposed := s.exposed_count()
+	if was_exposed == 0 and now_exposed > 0:
 		_toast.rpc("%s found a hook point on the %s! Get the crane over!" % [who, s.item_name])
+	elif now_exposed > was_exposed:
+		_toast.rpc("%s dug out another hook point on the %s (%d of %d)." % [who, s.item_name, now_exposed, s.points.size()])
 	var luck := Upgrades.value("luck", int(upgrades.get("luck", 0))) / 100.0
 	if _rng.randf() < luck:
 		var find: Array = DIG_FINDS[_rng.randi() % DIG_FINDS.size()]
@@ -1225,6 +1291,9 @@ func _fx(kind: String, pos: Vector3) -> void:
 		"heal":
 			Fx.heal(self, pos)
 			Sfx.play("heal", pos, 0.0, 0.0)
+		"rig":
+			Fx.rig(self, pos)
+			Sfx.play("chain", pos, -2.0)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1350,6 +1419,7 @@ func get_save_data() -> Dictionary:
 			"rot": [q.x, q.y, q.z, q.w],
 			"dig": s.dig,
 			"buried": s.buried,
+			"slop": s.slop_kg,
 		})
 	return {
 		"money": money,
@@ -1421,6 +1491,8 @@ func _load_from_save() -> bool:
 			Vector3(float(p[0]), float(p[1]), float(p[2])))
 		s.buried = bool(d.get("buried", true))
 		s.dig = float(d.get("dig", 0.0))
+		s.slop_kg = 0.0 if s.buried else float(d.get("slop", 0.0))
+		s.mass = s.dry_mass + s.slop_kg
 		s.freeze = s.buried
 		s.refresh_visuals()
 	_refresh_salvage()
@@ -1433,7 +1505,7 @@ func _load_from_save() -> bool:
 func _send_snapshot() -> void:
 	var items: Array = []
 	for s in salvage:
-		items.append([s.kind, s.global_transform, s.dig, s.buried, s.active])
+		items.append([s.kind, s.global_transform, s.dig, s.buried, s.active, s.rigged, s.slop_kg])
 	var attached_index := -1
 	if crane.attached != null:
 		attached_index = salvage.find(crane.attached as SalvageScript)
@@ -1463,6 +1535,8 @@ func _snapshot(s: Array) -> void:
 		_net_salvage_xf[i] = e[1]
 		sv.dig = e[2]
 		sv.buried = e[3]
+		sv.rigged = e[5]
+		sv.slop_kg = e[6]
 		var is_active: bool = e[4]
 		if is_active != sv.active:
 			sv.set_active(is_active)
@@ -1607,8 +1681,18 @@ func _update_hud() -> void:
 			"CRANE   A/D swing   W/S boom   R haul in   F pay out   X let go   E climb out",
 			"Load %.1f t / %.1f t    Boom %.1f m    Rope %.1f m" % [crane.tension_kg / 1000.0, crane.capacity_kg / 1000.0, crane.boom_length, crane.rope_length],
 		])
+		var hauling := crane.attached as SalvageScript
+		if hauling != null:
+			var rig_line := "Rigged %d of %d points (%d slings)    Balance %d%%" % [
+				hauling.rigged.size(), hauling.points.size(), crane.max_slings, int(hauling.balance() * 100.0)]
+			if hauling.slop_kg > 1.0:
+				rig_line += "    Mud inside %d kg" % int(hauling.slop_kg)
+			lines.append(rig_line)
 		if crane.stalled:
-			lines.append("WINCH STALLED: too heavy. Tell 'em to dig!")
+			if hauling != null and not hauling.buried and hauling.slop_kg > 1.0:
+				lines.append("WINCH STALLED: hold her up and let the mud drain.")
+			else:
+				lines.append("WINCH STALLED: too heavy. Tell 'em to dig!")
 		hud.set_crane("\n".join(lines), crane.stalled)
 	else:
 		hud.set_crane("", false)
@@ -1643,6 +1727,15 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	if crane.operator_id == 0 and pos.distance_to(crane.cab_seat_global()) < CAB_REACH:
 		return "[E] Climb into the crane cab"
 	var hand := me.hand_position()
+	var on_hook := crane.attached as SalvageScript
+	if on_hook != null:
+		var free_pt := on_hook.nearest_exposed_point(hand, RIG_REACH, false)
+		if free_pt >= 0:
+			if on_hook.rigged.size() >= crane.max_slings:
+				return "A spare hook point. Buy better rigging to use it (%d of %d slings used)." % [on_hook.rigged.size(), crane.max_slings]
+			return "[E] Rig a sling to this point (%d of %d slings used)" % [on_hook.rigged.size(), crane.max_slings]
+		if on_hook.rigged.size() > 1 and on_hook.nearest_exposed_point(hand, RIG_REACH, true) >= 0:
+			return "[E] Take this sling off"
 	if near_bell(hand):
 		if tide_state == "high":
 			return "[E] Ring the tide bell (start low tide)"
@@ -1651,7 +1744,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		if crane.attached != null:
 			return "[E] Unclip the hook"
 		for s in salvage:
-			if s.active and s.tow_ring_exposed() and crane.hook.global_position.distance_to(s.attach_point_global()) < CLIP_REACH:
+			if s.active and s.nearest_exposed_point(crane.hook.global_position, CLIP_REACH) >= 0:
 				return "[E] Clip the hook onto the %s" % s.item_name
 		if hook_holder == my_id:
 			return "Guiding the hook. Walk it to a hook point.   [E] Let go"
@@ -1661,11 +1754,12 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		var s := salvage[idx]
 		if not dig_allowed():
 			return "A buried %s. It's underwater until low tide." % s.item_name
-		var stuck := s.required_pull_kg() / 1000.0
-		var ring := "hook point showing" if s.tow_ring_exposed() else "hook point still buried"
-		var verdict := "the crane can pull it!" if s.required_pull_kg() <= crane.capacity_kg else "too stuck, keep digging"
-		return "[Click] Dig the %s   ·   %.1f t stuck vs %.1f t crane (%s)   ·   %d%% dug, %s" % [
-			s.item_name, stuck, crane.capacity_kg / 1000.0, verdict, int(s.dig * 100.0), ring]
+		var slings := mini(crane.max_slings, maxi(s.exposed_count(), 1))
+		var need := s.required_pull_with(slings)
+		var verdict := "the crane can pull it!" if need <= crane.capacity_kg else "too stuck, keep digging"
+		return "[Click] Dig the %s   ·   %.1f t stuck with %d sling%s vs %.1f t crane (%s)   ·   %d%% dug, %d of %d hook points showing" % [
+			s.item_name, need / 1000.0, slings, "" if slings == 1 else "s", crane.capacity_kg / 1000.0, verdict,
+			int(s.dig * 100.0), s.exposed_count(), s.points.size()]
 	if my_bag_count >= bag_capacity() and tide_state == "low":
 		return "Bag full! Empty it into the FINDS crate by the ramp."
 	return ""

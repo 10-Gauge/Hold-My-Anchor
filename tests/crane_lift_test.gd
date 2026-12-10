@@ -87,17 +87,39 @@ func _physics_process(delta: float) -> void:
 			world._last_dig_ms.clear()
 
 		"clip":
+			# clip onto the front tow ring first: hung off one end, it's lopsided
+			world.upgrades["rig"] = 3
+			world._apply_upgrades()
+			car.rigged = [2]
+			crane.attach(car)
+			crane.hook.global_position = car.point_global(2)
+			if car.balance() > 0.4:
+				_finish(false, "one tow ring on the end counted as balanced (%.2f)" % car.balance())
+				return
+			var one_sling: float = car.required_pull_kg()
+			# then rig the other three points through the normal interact path
+			for pt in [3, 0, 1]:
+				if not world._try_rig(1, car.point_global(pt)):
+					_finish(false, "couldn't rig point %d" % pt)
+					return
+			if car.rigged.size() != 4:
+				_finish(false, "expected 4 slings, got %d" % car.rigged.size())
+				return
+			if car.balance() < 0.85:
+				_finish(false, "four slings still lopsided (%.2f)" % car.balance())
+				return
+			if car.required_pull_kg() >= one_sling:
+				_finish(false, "more slings didn't make it easier to pull (%.0f vs %.0f kg)" % [car.required_pull_kg(), one_sling])
+				return
+			_log("rigged 4 slings, balance %.2f, pull %.0f kg (was %.0f on one)" % [car.balance(), car.required_pull_kg(), one_sling])
 			# swing the boom and pay out rope so the hook hangs right over
-			# the ring, then "walk" it the last bit like a spotter would
-			var ring: Vector3 = car.attach_point_global()
+			# where the slings meet
+			var ring: Vector3 = car.hook_position_global()
 			var base: Vector3 = crane.global_position
 			var flat := Vector3(ring.x - base.x, 0, ring.z - base.z)
 			crane.yaw = atan2(-flat.x, -flat.z)
 			crane.boom_length = clampf(flat.length(), 4.0, 12.0)
 			crane.rope_length = crane.tip_global().y - ring.y - 0.3
-			crane.hook.global_position = ring
-			crane.hook.linear_velocity = Vector3.ZERO
-			crane.attach(car)
 			crane.operator_id = 1
 			_goto("haul")
 
@@ -106,7 +128,7 @@ func _physics_process(delta: float) -> void:
 			if car.buried and _phase_t > 15.0:
 				_finish(false, "winch never broke the suction (tension %.0f kg, needs %.0f kg, capacity %.0f kg)" % [crane.tension_kg, car.required_pull_kg(), crane.capacity_kg])
 			elif not car.buried and car.global_position.y > 4.0:
-				_log("car is up, %.1f m in the air" % car.global_position.y)
+				_log("car is up, %.1f m in the air, %.0f kg of mud still in it, %.0f%% level" % [car.global_position.y, car.slop_kg, car.uprightness() * 100.0])
 				_goto("swing")
 
 		"swing":
@@ -140,7 +162,13 @@ func _physics_process(delta: float) -> void:
 		"deliver":
 			crane.set_operator_input(Vector3(0, 0, 1))
 			if world.money - _money_before >= car.value:
-				_log("car hauled aboard, money = $%d" % world.money)
+				if world.money - _money_before < int(car.value * (1.0 + world.LEVEL_BONUS)):
+					_finish(false, "no level-landing bonus (paid $%d, %.0f%% level)" % [world.money - _money_before, car.uprightness() * 100.0])
+					return
+				if car.slop_kg > 0.0:
+					_finish(false, "mud never drained out of the car (%.0f kg)" % car.slop_kg)
+					return
+				_log("car hauled aboard level, money = $%d" % world.money)
 				crane.operator_id = 0
 				_goto("find")
 			elif _phase_t > 10.0:

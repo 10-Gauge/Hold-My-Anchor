@@ -172,3 +172,19 @@ static func heal(parent: Node, pos: Vector3) -> void:
 	_burst(parent, pos, 22, 1.2, _blob_mesh(0.05, true),
 		_grad([Color(1.0, 1.0, 1.0), Color(0.5, 1.0, 0.55), Color(1.0, 0.35, 0.35)]),
 		Vector2(0.6, 1.8), 70.0, Vector3(0, 1.5, 0), Vector2(0.6, 1.4))
+
+
+## A dollop of mud and seawater pouring off something hanging from the crane.
+static func drip(parent: Node, pos: Vector3) -> void:
+	var p := _burst(parent, pos, 5, 1.1, _blob_mesh(0.06),
+		_grad([Color(0.24, 0.17, 0.11), Color(0.36, 0.3, 0.22), Color(0.45, 0.52, 0.5)]),
+		Vector2(0.2, 0.8), 25.0, Vector3(0, -14, 0), Vector2(0.6, 1.6))
+	p.direction = Vector3.DOWN
+	p.explosiveness = 0.3
+
+
+## Shackle pins rattling home as a sling goes on.
+static func rig(parent: Node, pos: Vector3) -> void:
+	_burst(parent, pos, 8, 0.5, _flake_mesh(0.05),
+		_grad([Color(1.0, 0.85, 0.3), Color(1.0, 0.6, 0.2)]),
+		Vector2(1.5, 3.0), 60.0, Vector3(0, -6, 0), Vector2(0.6, 1.2))

@@ -49,15 +49,16 @@ Every round is one tide.
 
 Hauling something big:
 
-1. **Dig.** Walk down the ramp and click to shovel. The prompt shows how stuck it is versus what the crane can pull. Dig enough and the tow ring shows up. More diggers go faster, and you'll turn up bits of junk while you're at it.
+1. **Dig.** Walk down the ramp and click to shovel. The prompt shows how stuck it is versus what the crane can pull. Each big piece has a few hook points (2 to 4) that show up one at a time as you dig. More diggers go faster, and you'll turn up bits of junk while you're at it.
 2. **Crane.** One sailor climbs into the cab (E). A/D swings, W/S runs the boom in and out, R hauls in, F pays out.
-3. **Spot.** Another sailor guides the hook. Walk up to it and press E to grab it, walk it to the tow ring, and press E again to clip it on. Hand signals on 1-6 (UP, DOWN, LEFT, RIGHT, STOP, WIGGLE IT) pop up over your head and on the operator's screen.
-4. **Haul.** Reel in. If the winch stalls, it's still too stuck, so keep digging. Once the mud lets go, swing it over the deck and lower it onto the yellow drop zone.
-5. **Unclip.** Operator presses X to let go, or the spotter unclips with E. It has to be sitting still in the zone, unclipped, to pay out. Safes sometimes have cash inside.
+3. **Spot.** Another sailor guides the hook. Walk up to it and press E to grab it, walk it to a hook point, and press E again to clip it on. Hand signals on 1-6 (UP, DOWN, LEFT, RIGHT, STOP, WIGGLE IT) pop up over your head and on the operator's screen.
+4. **Rig.** With a sling set from the shop, walk to another hook point on the load and press E to rig a sling to it (E again takes it off). More slings break the mud's grip sooner, and slings either side of the middle lift it level. Hung off one point it swings and tips. The spreader bar keeps a rigged load from wobbling.
+5. **Haul.** Reel in. If the winch stalls, it's still too stuck, so keep digging. Cars and boats come up full of mud and weigh more until it pours out, so hold them up for a few seconds. Once the mud lets go, swing it over the deck and lower it onto the yellow drop zone.
+6. **Unclip.** Operator presses X to let go, or the spotter unclips with E. It has to be sitting still in the zone, unclipped, to pay out. Set it down the right way up for a 20% tidy-work bonus. Safes sometimes have cash inside.
 
 Small finds get picked up just by walking over them. Your bag holds 6 to start; walk up to the **FINDS** crate by the wheelhouse and they tip in for cash. The crate fills up over the whole voyage. Every big haul that pays out gets cut up and thrown on the **junk heap** at the stern, so the barge slowly turns into a floating scrapyard.
 
-The shop sells nine upgrade tracks for the whole crew: bigger bags, better shovels, a faster winch, crane capacity, a longer low tide, a magnet rake, lucky charms, a sonar buoy (more finds per tide) and **salvage drones**. Drones fly out on their own at low tide, grab small finds off the mud and drop them in the crate (one drone, then a claw that carries three, then a second drone, then a swarm of four).
+The shop sells ten upgrade tracks for the whole crew: bigger bags, better shovels, a faster winch, crane capacity, rigging (two-leg sling, four-leg bridle, spreader bar), a longer low tide, a magnet rake, lucky charms, a sonar buoy (more finds per tide) and **salvage drones**. Drones fly out on their own at low tide, grab small finds off the mud and drop them in the crate (one drone, then a claw that carries three, then a second drone, then a swarm of four).
 
 Now and then a **whale** gets stranded on the flats. Splash it with E to keep it happy, then get the whole crew behind it and shove it back to the sea. More sailors push much faster. Saving one pays big and everyone gets a whale-tooth necklace.
 
@@ -105,7 +106,7 @@ scripts/ui/hud.gd             money, tide timer, bag, prompts, tide report
 scripts/ui/shop_menu.gd       the shop board
 scripts/art/                  props, scenery, particles, title backdrop
 scripts/crane.gd              turret, boom, winch, rope and hook physics
-scripts/salvage.gd            buried salvage kinds: suction, digging, tow ring, models
+scripts/salvage.gd            buried salvage kinds: suction, digging, rigging points, mud inside, models
 scripts/player.gd             sailors: movement, actions, hand signals
 scripts/build.gd              gray-box mesh helpers
 tests/crane_lift_test.gd      headless end-to-end test of a full tide

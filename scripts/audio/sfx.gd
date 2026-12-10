@@ -283,6 +283,16 @@ func _build_all() -> void:
 	_normalize(thud, 0.8)
 	_streams["thud"] = _to_wav(thud)
 
+	# chain sling rattling over a shackle
+	var chain := _buf(0.6)
+	for k in 6:
+		var pitch := 2200.0 + _rng.randf_range(-300.0, 500.0)
+		var link := _partials(0.12, [[pitch, 1.0, 55.0], [pitch * 1.48, 0.5, 70.0], [pitch * 0.53, 0.4, 40.0]])
+		_mix(chain, link, 1.0 - k * 0.12, int((k * 0.075 + _rng.randf() * 0.02) * RATE))
+	_mix(chain, _noise_burst(0.05, 80.0, 5000.0), 0.4)
+	_normalize(chain, 0.7)
+	_streams["chain"] = _to_wav(chain)
+
 	# shotgun: a sharp crack, a fat low boom and a rattly tail
 	var bang := _buf(1.2)
 	_mix(bang, _noise_burst(0.06, 60.0, 9000.0, 0.0005), 1.0)

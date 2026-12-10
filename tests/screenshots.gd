@@ -231,6 +231,35 @@ func _run() -> void:
 		world.gun_holder = 0
 		cam.make_current()
 
+	# rigging: the car hung off one tow ring, then rigged properly with the
+	# four-leg bridle and spreader bar
+	var crane = world.crane
+	var car = world.salvage[0]
+	car.add_dig(1.0)
+	car.rigged = [2]
+	crane.attach(car)
+	car.break_free()
+	crane.rope_length = crane.tip_global().y - car.hook_position_global().y - 2.2
+	await _wait(4.5)
+	var look: Vector3 = car.global_position
+	cam.global_position = look + Vector3(7.5, 0.6, 2.5)
+	cam.look_at(look + Vector3(0, 0.6, 0), Vector3.UP)
+	await _wait(0.2)
+	await _capture("%02d_rig_one_end" % i)
+	i += 1
+	world.upgrades["rig"] = 3
+	world._apply_upgrades()
+	car.rigged = [0, 1, 2, 3]
+	car.refresh_visuals()
+	crane.rope_length = crane.tip_global().y - car.hook_position_global().y - 0.1
+	await _wait(4.5)
+	look = car.global_position
+	cam.global_position = look + Vector3(7.0, 1.6, 3.0)
+	cam.look_at(look + Vector3(0, 1.0, 0), Vector3.UP)
+	await _wait(0.2)
+	await _capture("%02d_rig_spreader" % i)
+	i += 1
+
 	# the shop board, from the deck
 	world.money = 640
 	world.open_shop()
