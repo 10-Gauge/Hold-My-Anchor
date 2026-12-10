@@ -14,17 +14,21 @@ extends Node3D
 const WorldScript := preload("res://scripts/world.gd")
 const TitleScreen := preload("res://scripts/ui/title_screen.gd")
 const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
+const TitleScene := preload("res://scripts/art/title_scene.gd")
 
 var world: Node3D
 var ui_layer: CanvasLayer
 var title: Control
 var pause: Control
+var title_scene: Node3D
 var _name_override := ""
 
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
+	get_tree().root.theme = UIKit.make_theme()
 	_setup_input_map()
+	_show_title_scene(true)
 
 	ui_layer = CanvasLayer.new()
 	ui_layer.name = "UI"
@@ -121,6 +125,7 @@ func _on_session_started() -> void:
 	if world != null:
 		return
 	title.visible = false
+	_show_title_scene(false)
 	world = WorldScript.new()
 	world.name = "World"
 	add_child(world)
@@ -134,9 +139,20 @@ func _on_session_ended(reason: String) -> void:
 	Saves.current_id = ""
 	pause.visible = false
 	title.visible = true
+	_show_title_scene(true)
 	title.show_main()
 	title.set_status(reason)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _show_title_scene(on: bool) -> void:
+	if on and title_scene == null:
+		title_scene = TitleScene.new()
+		title_scene.name = "TitleScene"
+		add_child(title_scene)
+	elif not on and title_scene != null:
+		title_scene.queue_free()
+		title_scene = null
 
 
 func _save_from_menu() -> void:

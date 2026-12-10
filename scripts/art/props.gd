@@ -1,0 +1,277 @@
+class_name Props
+## Low-poly props built from primitives. Each returns a Node3D with its
+## origin at the bottom centre so it can be dropped straight onto the ground.
+
+const RUST := Color(0.55, 0.28, 0.14)
+const RUST_DARK := Color(0.36, 0.18, 0.1)
+const WOOD := Color(0.52, 0.36, 0.22)
+const WOOD_DARK := Color(0.36, 0.25, 0.16)
+const ROPE := Color(0.78, 0.66, 0.45)
+const WHITE_PAINT := Color(0.92, 0.9, 0.84)
+const SEAWEED := Color(0.22, 0.36, 0.16)
+
+
+static func barrel(color: Color = Color(0.2, 0.42, 0.55)) -> Node3D:
+	var n := Node3D.new()
+	var body := Build.cylinder_mesh(0.32, 0.9, color, 12)
+	body.position.y = 0.45
+	n.add_child(body)
+	for y in [0.12, 0.45, 0.78]:
+		var hoop := Build.cylinder_mesh(0.335, 0.06, color.darkened(0.45), 12)
+		hoop.position.y = y
+		n.add_child(hoop)
+	var lid := Build.cylinder_mesh(0.27, 0.02, color.lightened(0.15), 12)
+	lid.position.y = 0.91
+	n.add_child(lid)
+	return n
+
+
+static func crate(size: float = 0.8, color: Color = WOOD) -> Node3D:
+	var n := Node3D.new()
+	var body := Build.box_mesh(Vector3(size, size, size), color)
+	body.position.y = size * 0.5
+	n.add_child(body)
+	var trim := color.darkened(0.3)
+	var t := 0.07
+	for cx in [-1, 1]:
+		for cz in [-1, 1]:
+			var corner := Build.box_mesh(Vector3(t, size + 0.01, t), trim)
+			corner.position = Vector3(cx * size * 0.5, size * 0.5, cz * size * 0.5)
+			n.add_child(corner)
+	for y in [t * 0.5, size - t * 0.5]:
+		var band := Build.box_mesh(Vector3(size + 0.02, t, size + 0.02), trim)
+		band.position.y = y
+		n.add_child(band)
+	return n
+
+
+static func tire(radius: float = 0.45) -> Node3D:
+	var n := Node3D.new()
+	var t := Build.torus_mesh(radius * 0.45, radius, Color(0.1, 0.1, 0.1), 14)
+	n.add_child(t)
+	return n
+
+
+static func lifebuoy() -> Node3D:
+	var n := Node3D.new()
+	var ring := Build.torus_mesh(0.2, 0.36, Color(0.9, 0.25, 0.15), 16)
+	ring.rotation.x = PI / 2
+	n.add_child(ring)
+	for i in 4:
+		var band := Build.box_mesh(Vector3(0.18, 0.18, 0.12), WHITE_PAINT)
+		var a := i * PI / 2 + PI / 4
+		band.position = Vector3(cos(a) * 0.28, sin(a) * 0.28, 0)
+		band.rotation.z = a
+		n.add_child(band)
+	return n
+
+
+static func rope_coil() -> Node3D:
+	var n := Node3D.new()
+	for i in 3:
+		var loop := Build.torus_mesh(0.18 - i * 0.02, 0.32 - i * 0.03, ROPE, 14)
+		loop.position.y = 0.05 + i * 0.07
+		n.add_child(loop)
+	return n
+
+
+static func bucket() -> Node3D:
+	var n := Node3D.new()
+	var b := Build.cylinder_mesh(0.16, 0.32, Color(0.35, 0.45, 0.5), 10, 0.2)
+	b.position.y = 0.16
+	n.add_child(b)
+	return n
+
+
+static func shovel() -> Node3D:
+	var n := Node3D.new()
+	var handle := Build.cylinder_mesh(0.025, 1.1, WOOD, 6)
+	handle.position.y = 0.55
+	n.add_child(handle)
+	var grip := Build.box_mesh(Vector3(0.18, 0.04, 0.04), WOOD_DARK)
+	grip.position.y = 1.1
+	n.add_child(grip)
+	var blade := Build.box_mesh(Vector3(0.22, 0.28, 0.03), Color(0.45, 0.45, 0.48))
+	blade.position.y = -0.1
+	n.add_child(blade)
+	return n
+
+
+static func rock(size: Vector3, color: Color, rng: RandomNumberGenerator) -> Node3D:
+	var n := Node3D.new()
+	var outline := PackedVector2Array()
+	var sides := rng.randi_range(5, 8)
+	for i in sides:
+		var a := TAU * i / sides + rng.randf_range(-0.2, 0.2)
+		var r := rng.randf_range(0.7, 1.0)
+		outline.append(Vector2(cos(a) * r, sin(a) * r))
+	var m := Build.extrude(outline, 1.0, color, 0.95)
+	m.scale = Vector3(size.x * 0.5, size.z * 0.5, size.y)
+	m.rotation = Vector3(PI / 2 + rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))
+	m.position.y = size.y * 0.15
+	n.add_child(m)
+	return n
+
+
+static func seaweed_clump(rng: RandomNumberGenerator) -> Node3D:
+	var n := Node3D.new()
+	for i in rng.randi_range(3, 6):
+		var h := rng.randf_range(0.25, 0.7)
+		var blade := Build.box_mesh(Vector3(0.06, h, 0.02), SEAWEED.lightened(rng.randf() * 0.2))
+		blade.position = Vector3(rng.randf_range(-0.2, 0.2), h * 0.4, rng.randf_range(-0.2, 0.2))
+		blade.rotation = Vector3(rng.randf_range(-0.6, 0.6), rng.randf() * TAU, rng.randf_range(-0.6, 0.6))
+		n.add_child(blade)
+	return n
+
+
+static func post(height: float, radius: float = 0.15, color: Color = WOOD_DARK) -> Node3D:
+	var n := Node3D.new()
+	var p := Build.cylinder_mesh(radius, height, color, 8)
+	p.position.y = height * 0.5
+	n.add_child(p)
+	return n
+
+
+## A small clinker rowboat, half sunk in the mud if you lower it a bit.
+static func rowboat(color: Color = Color(0.25, 0.45, 0.4)) -> Node3D:
+	var n := Node3D.new()
+	var side := PackedVector2Array([
+		Vector2(-1.8, 0.55), Vector2(-1.5, 0.1), Vector2(-0.8, 0.0), Vector2(0.9, 0.0),
+		Vector2(1.6, 0.2), Vector2(2.0, 0.7), Vector2(1.7, 0.65), Vector2(-1.6, 0.6),
+	])
+	var hull := Build.extrude(side, 1.1, color)
+	hull.rotation.y = PI / 2
+	n.add_child(hull)
+	var inside := Build.box_mesh(Vector3(0.9, 0.1, 3.0), WOOD)
+	inside.position = Vector3(0, 0.55, 0)
+	n.add_child(inside)
+	for z in [-0.6, 0.5]:
+		var seat := Build.box_mesh(Vector3(1.05, 0.06, 0.25), WOOD_DARK)
+		seat.position = Vector3(0, 0.62, z)
+		n.add_child(seat)
+	var stripe := Build.box_mesh(Vector3(1.12, 0.06, 3.0), WHITE_PAINT)
+	stripe.position = Vector3(0, 0.5, -0.1)
+	n.add_child(stripe)
+	return n
+
+
+## Ribs of an old wreck sticking out of the mud.
+static func wreck_ribs(length: float, rng: RandomNumberGenerator) -> Node3D:
+	var n := Node3D.new()
+	var count := int(length / 1.1)
+	for i in count:
+		var z := -length * 0.5 + i * 1.1
+		var h := rng.randf_range(1.2, 2.6) * (1.0 - absf(z) / length)
+		for sx in [-1, 1]:
+			var rib := Build.box_mesh(Vector3(0.22, h, 0.25), WOOD_DARK.darkened(0.2))
+			rib.position = Vector3(sx * 1.4, h * 0.45, z)
+			rib.rotation.z = sx * -0.35
+			n.add_child(rib)
+	var keel := Build.box_mesh(Vector3(0.35, 0.3, length), WOOD_DARK.darkened(0.3))
+	keel.position.y = 0.1
+	n.add_child(keel)
+	return n
+
+
+static func anchor() -> Node3D:
+	var n := Node3D.new()
+	var dark := Color(0.2, 0.18, 0.17)
+	var shank := Build.box_mesh(Vector3(0.18, 1.8, 0.18), dark)
+	shank.position.y = 0.9
+	n.add_child(shank)
+	var stock := Build.box_mesh(Vector3(1.2, 0.14, 0.14), dark)
+	stock.position.y = 1.6
+	n.add_child(stock)
+	var ring := Build.torus_mesh(0.1, 0.2, dark)
+	ring.position.y = 1.9
+	ring.rotation.x = PI / 2
+	n.add_child(ring)
+	var arms := PackedVector2Array([
+		Vector2(-0.9, 0.5), Vector2(-0.75, 0.1), Vector2(0, -0.05), Vector2(0.75, 0.1),
+		Vector2(0.9, 0.5), Vector2(0.7, 0.3), Vector2(0, 0.15), Vector2(-0.7, 0.3),
+	])
+	var a := Build.extrude(arms, 0.16, dark)
+	a.position.y = 0.05
+	n.add_child(a)
+	return n
+
+
+## Seaside cottage with a pitched roof.
+static func house(w: float, h: float, d: float, wall: Color, roof: Color) -> Node3D:
+	var n := Node3D.new()
+	var body := Build.box_mesh(Vector3(w, h, d), wall)
+	body.position.y = h * 0.5
+	n.add_child(body)
+	var roof_outline := PackedVector2Array([
+		Vector2(-w * 0.58, 0), Vector2(w * 0.58, 0), Vector2(0, w * 0.45),
+	])
+	var r := Build.extrude(roof_outline, d * 1.1, roof)
+	r.position.y = h
+	n.add_child(r)
+	# windows and a door on the front (+z)
+	var glass := Color(0.25, 0.35, 0.45)
+	var rows := maxi(1, int(h / 1.6))
+	for row in rows:
+		for col in [-1, 1]:
+			var win := Build.box_mesh(Vector3(w * 0.18, 0.5, 0.05), glass)
+			win.position = Vector3(col * w * 0.25, 1.0 + row * 1.5, d * 0.5 + 0.02)
+			n.add_child(win)
+	var door := Build.box_mesh(Vector3(w * 0.18, 1.0, 0.05), wall.darkened(0.45))
+	door.position = Vector3(0, 0.5, d * 0.5 + 0.02)
+	n.add_child(door)
+	var chimney := Build.box_mesh(Vector3(0.4, 1.0, 0.4), wall.darkened(0.2))
+	chimney.position = Vector3(w * 0.25, h + w * 0.3, 0)
+	n.add_child(chimney)
+	return n
+
+
+static func lighthouse() -> Node3D:
+	var n := Node3D.new()
+	for i in 6:
+		var band := Build.cylinder_mesh(1.6 - i * 0.12, 2.0, Color(0.92, 0.9, 0.85) if i % 2 == 0 else Color(0.8, 0.2, 0.15), 14, 1.6 - (i + 1) * 0.12)
+		band.position.y = 1.0 + i * 2.0
+		n.add_child(band)
+	var gallery := Build.cylinder_mesh(1.25, 0.2, Color(0.15, 0.15, 0.15), 14)
+	gallery.position.y = 12.1
+	n.add_child(gallery)
+	var lamp := MeshInstance3D.new()
+	var lm := CylinderMesh.new()
+	lm.top_radius = 0.6
+	lm.bottom_radius = 0.6
+	lm.height = 1.2
+	lamp.mesh = lm
+	lamp.material_override = Build.emissive(Color(1.0, 0.85, 0.5), 3.0)
+	lamp.position.y = 12.8
+	n.add_child(lamp)
+	var cap := Build.cylinder_mesh(0.8, 0.9, Color(0.15, 0.15, 0.15), 14, 0.1)
+	cap.position.y = 13.85
+	n.add_child(cap)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.85, 0.55)
+	light.light_energy = 3.0
+	light.omni_range = 18.0
+	light.position.y = 12.8
+	n.add_child(light)
+	return n
+
+
+static func gull() -> Node3D:
+	var n := Node3D.new()
+	var body := Build.capsule_mesh(0.09, 0.4, WHITE_PAINT)
+	body.rotation.x = PI / 2
+	n.add_child(body)
+	for sx in [-1, 1]:
+		var pivot := Node3D.new()
+		pivot.name = "WingL" if sx < 0 else "WingR"
+		pivot.position = Vector3(sx * 0.06, 0.02, 0)
+		var wing := Build.box_mesh(Vector3(0.5, 0.02, 0.16), Color(0.85, 0.85, 0.85))
+		wing.position = Vector3(sx * 0.25, 0, 0)
+		pivot.add_child(wing)
+		var tip := Build.box_mesh(Vector3(0.12, 0.025, 0.12), Color(0.15, 0.15, 0.15))
+		tip.position = Vector3(sx * 0.48, 0, 0.01)
+		pivot.add_child(tip)
+		n.add_child(pivot)
+	var beak := Build.box_mesh(Vector3(0.04, 0.04, 0.1), Color(0.95, 0.7, 0.1))
+	beak.position = Vector3(0, 0.02, -0.25)
+	n.add_child(beak)
+	return n

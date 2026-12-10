@@ -1,0 +1,731 @@
+extends Node3D
+## Everything you look at but don't play with: sky, light, mudflats, the sea
+## sulking on the horizon, the harbour town, and the barge's hull and deck
+## clutter. Same layout on every machine (fixed random seed).
+##
+## Used by the game world and by the title screen backdrop.
+
+const DECK_Y := 2.0
+const BARGE_SIZE := Vector3(10.0, 2.0, 16.0)
+const HULL_RED := Color(0.62, 0.2, 0.14)
+const HULL_DARK := Color(0.2, 0.17, 0.16)
+const DECK_WOOD := Color(0.5, 0.4, 0.3)
+const STONE := Color(0.55, 0.53, 0.5)
+const GRASS := Color(0.36, 0.48, 0.24)
+
+var sun: DirectionalLight3D
+var environment: Environment
+var _gulls: Array[Node3D] = []
+var _gull_params: Array[Vector4] = []  # center x, center z, radius, speed
+var _t := 0.0
+var _rng := RandomNumberGenerator.new()
+var _sea_mat: ShaderMaterial
+
+
+func _ready() -> void:
+	_rng.seed = 20261210
+	_build_sky_and_light()
+	_build_ground()
+	_build_sea()
+	_build_tide_pools()
+	_build_barge()
+	_build_harbour()
+	_build_flats_dressing()
+	_build_gulls()
+	Settings.changed.connect(_apply_quality)
+	_apply_quality()
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	for i in _gulls.size():
+		var g := _gulls[i]
+		var p := _gull_params[i]
+		var a := _t * p.w + i * 1.7
+		var height := 14.0 + sin(_t * 0.3 + i) * 3.0
+		g.position = Vector3(p.x + cos(a) * p.z, height, p.y + sin(a) * p.z)
+		g.rotation.y = -a + (PI if p.w > 0 else 0.0)
+		g.rotation.z = 0.35 * signf(p.w)
+		var flap := sin(_t * 9.0 + i) * 0.5 * (0.5 + 0.5 * sin(_t * 0.7 + i * 2.0))
+		g.get_node("WingL").rotation.z = flap
+		g.get_node("WingR").rotation.z = -flap
+
+
+# --- Sky, sun, post-processing ----------------------------------------------------
+
+func _build_sky_and_light() -> void:
+	environment = Environment.new()
+	environment.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.3, 0.5, 0.78)
+	sky_mat.sky_horizon_color = Color(0.98, 0.8, 0.62)
+	sky_mat.sky_curve = 0.12
+	sky_mat.ground_bottom_color = Color(0.35, 0.3, 0.26)
+	sky_mat.ground_horizon_color = Color(0.95, 0.8, 0.65)
+	sky_mat.sun_angle_max = 25.0
+	sky_mat.sun_curve = 0.08
+	sky.sky_material = sky_mat
+	environment.sky = sky
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	environment.ambient_light_sky_contribution = 0.85
+	environment.ambient_light_energy = 0.9
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+
+	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
+	environment.tonemap_exposure = 1.05
+	environment.tonemap_white = 6.0
+
+	environment.glow_enabled = true
+	environment.glow_intensity = 0.55
+	environment.glow_bloom = 0.08
+	environment.glow_hdr_threshold = 1.1
+	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+
+	environment.fog_enabled = true
+	environment.fog_light_color = Color(0.92, 0.8, 0.68)
+	environment.fog_light_energy = 1.0
+	environment.fog_sun_scatter = 0.35
+	environment.fog_density = 0.0022
+	environment.fog_aerial_perspective = 0.4
+	environment.fog_sky_affect = 0.25
+
+	environment.adjustment_enabled = true
+	environment.adjustment_saturation = 1.12
+	environment.adjustment_contrast = 1.06
+	environment.adjustment_brightness = 1.0
+
+	var we := WorldEnvironment.new()
+	we.environment = environment
+	add_child(we)
+
+	# late afternoon sun, low and warm, coming in over the harbour
+	sun = DirectionalLight3D.new()
+	sun.name = "Sun"
+	sun.rotation_degrees = Vector3(-30, 40, 0)
+	sun.light_color = Color(1.0, 0.86, 0.68)
+	sun.light_energy = 1.35
+	sun.shadow_enabled = true
+	sun.shadow_blur = 1.5
+	sun.directional_shadow_max_distance = 90.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.light_angular_distance = 1.0
+	add_child(sun)
+
+
+func _apply_quality() -> void:
+	var high := int(Settings.get_value("graphics", "effects")) >= 1
+	environment.ssao_enabled = high
+	environment.ssao_radius = 1.2
+	environment.ssao_intensity = 1.6
+	environment.ssil_enabled = high
+	environment.ssil_intensity = 0.6
+	environment.volumetric_fog_enabled = high
+	environment.volumetric_fog_density = 0.006
+	environment.volumetric_fog_albedo = Color(0.95, 0.88, 0.8)
+	environment.volumetric_fog_anisotropy = 0.6
+	environment.volumetric_fog_length = 80.0
+	environment.volumetric_fog_sky_affect = 0.0
+	sun.shadow_enabled = Settings.shadows_enabled()
+
+
+# --- Ground and water ---------------------------------------------------------------
+
+func _build_ground() -> void:
+	var mud_mat := Build.shader_mat("res://shaders/mud.gdshader")
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(800, 200)
+	var ground := MeshInstance3D.new()
+	ground.name = "Mudflats"
+	ground.mesh = plane
+	ground.material_override = mud_mat
+	ground.position = Vector3(0, 0, 20)
+	add_child(ground)
+
+	# slope down under the sea so the water has depth (and foam) at its edge
+	var slope := MeshInstance3D.new()
+	var sp := PlaneMesh.new()
+	sp.size = Vector2(800, 60)
+	slope.mesh = sp
+	slope.material_override = mud_mat
+	slope.rotation.x = deg_to_rad(-5.5)
+	slope.position = Vector3(0, -2.85, -109.5)
+	add_child(slope)
+	var deep := MeshInstance3D.new()
+	var dp := PlaneMesh.new()
+	dp.size = Vector2(800, 400)
+	deep.mesh = dp
+	deep.material_override = Build.mat(Color(0.18, 0.2, 0.17))
+	deep.position = Vector3(0, -5.8, -340)
+	add_child(deep)
+
+	add_child(Build.static_collider(Vector3(320, 2, 200), Vector3(0, -1, 20), "SeabedCollider"))
+
+
+func _build_sea() -> void:
+	_sea_mat = Build.shader_mat("res://shaders/water.gdshader")
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(800, 420)
+	plane.subdivide_width = 160
+	plane.subdivide_depth = 84
+	var sea := MeshInstance3D.new()
+	sea.name = "Sea"
+	sea.mesh = plane
+	sea.material_override = _sea_mat
+	sea.position = Vector3(0, -0.35, -290)
+	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sea)
+
+
+func _build_tide_pools() -> void:
+	var pool_mat := Build.shader_mat("res://shaders/water.gdshader")
+	pool_mat.set_shader_parameter("wave_height", 0.0)
+	pool_mat.set_shader_parameter("foam_width", 0.04)
+	pool_mat.set_shader_parameter("depth_fade", 0.6)
+	pool_mat.set_shader_parameter("clarity", 0.9)
+	pool_mat.set_shader_parameter("shallow_color", Color(0.55, 0.72, 0.75))
+	for i in 26:
+		var pos := Vector3(_rng.randf_range(-70, 70), 0.025, _rng.randf_range(-55, 50))
+		if _near_play_area(pos, 9.0):
+			continue
+		var outline := PackedVector2Array()
+		var sides := 9
+		var r := _rng.randf_range(1.2, 4.5)
+		for s in sides:
+			var a := TAU * s / sides
+			var rr := r * _rng.randf_range(0.6, 1.0)
+			outline.append(Vector2(cos(a) * rr * 1.4, sin(a) * rr))
+		var pool := MeshInstance3D.new()
+		pool.mesh = Build.extrude_mesh(outline, 0.01)
+		pool.material_override = pool_mat
+		pool.rotation.x = -PI / 2
+		pool.rotation.z = _rng.randf() * TAU
+		pool.position = pos
+		pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(pool)
+		# darker wet mud ring around each pool
+		var ring := MeshInstance3D.new()
+		var scaled := PackedVector2Array()
+		for v in outline:
+			scaled.append(v * 1.25)
+		ring.mesh = Build.extrude_mesh(scaled, 0.005)
+		ring.material_override = Build.mat(Color(0.22, 0.17, 0.12), 0.25)
+		ring.rotation = pool.rotation
+		ring.position = pos - Vector3(0, 0.01, 0)
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(ring)
+
+
+func _near_play_area(p: Vector3, margin: float) -> bool:
+	# barge, ramp and the dig site in front of it
+	return absf(p.x) < 6.0 + margin + 6.0 and p.z > -18.0 - margin and p.z < 9.0 + margin
+
+
+# --- The barge ------------------------------------------------------------------------
+
+func _build_barge() -> void:
+	var barge := Node3D.new()
+	barge.name = "Barge"
+	add_child(barge)
+	var hx := BARGE_SIZE.x * 0.5
+	var hz := BARGE_SIZE.z * 0.5
+
+	# hull: side profile with a raked bow (at -z) and stern, extruded across
+	var profile := PackedVector2Array([
+		Vector2(-8.25, DECK_Y + 0.05), Vector2(-7.7, -0.35), Vector2(6.6, -0.35), Vector2(8.4, DECK_Y + 0.05),
+	])
+	var hull := Build.extrude(profile, BARGE_SIZE.x, HULL_RED, 0.7)
+	hull.rotation.y = PI / 2
+	barge.add_child(hull)
+	# dark bottom band and a pale stripe under the gunwale
+	var band_profile := PackedVector2Array([
+		Vector2(-7.95, 0.6), Vector2(-7.7, -0.35), Vector2(6.6, -0.35), Vector2(7.35, 0.6),
+	])
+	var band := Build.extrude(band_profile, BARGE_SIZE.x + 0.04, HULL_DARK, 0.9)
+	band.rotation.y = PI / 2
+	barge.add_child(band)
+	for sx in [-1, 1]:
+		var stripe := Build.box_mesh(Vector3(0.04, 0.18, 15.6), Color(0.92, 0.88, 0.78))
+		stripe.position = Vector3(sx * (hx + 0.02), DECK_Y - 0.35, 0.05)
+		barge.add_child(stripe)
+		# rust streaks running down from the deck
+		for i in 9:
+			var h := _rng.randf_range(0.4, 1.3)
+			var streak := Build.box_mesh(Vector3(0.03, h, _rng.randf_range(0.12, 0.35)), Props.RUST_DARK)
+			streak.position = Vector3(sx * (hx + 0.025), DECK_Y - 0.3 - h * 0.5, _rng.randf_range(-6.5, 6.5))
+			barge.add_child(streak)
+		# tyre fenders
+		for z in [-5.5, -2.5, 2.5, 5.5]:
+			var t := Props.tire(0.42)
+			t.rotation.z = PI / 2
+			t.position = Vector3(sx * (hx + 0.2), DECK_Y - 0.8, z)
+			barge.add_child(t)
+	barge.add_child(Build.static_collider(BARGE_SIZE, Vector3(0, 1.0, 0), "Hull"))
+
+	# deck planks
+	var planks := Node3D.new()
+	planks.name = "Deck"
+	barge.add_child(planks)
+	var plank_w := 0.5
+	var count := int((BARGE_SIZE.x - 0.4) / plank_w)
+	for i in count:
+		var x := -hx + 0.2 + plank_w * (i + 0.5)
+		var shade := DECK_WOOD.darkened(_rng.randf_range(-0.08, 0.15))
+		var plank := Build.box_mesh(Vector3(plank_w - 0.04, 0.06, BARGE_SIZE.z - 0.4), shade)
+		plank.position = Vector3(x, DECK_Y + 0.03, 0)
+		planks.add_child(plank)
+	var deck_base := Build.box_mesh(Vector3(BARGE_SIZE.x - 0.3, 0.04, BARGE_SIZE.z - 0.3), DECK_WOOD.darkened(0.5))
+	deck_base.position.y = DECK_Y + 0.01
+	planks.add_child(deck_base)
+
+	# bulwark rail: posts + a top rail, with an opening for the ramp
+	var rail_col := Color(0.85, 0.8, 0.68)
+	_rail_run(barge, Vector3(-hx + 0.1, 0, -hz + 0.1), Vector3(hx - 0.1, 0, -hz + 0.1), rail_col)
+	_rail_run(barge, Vector3(-hx + 0.1, 0, hz - 0.1), Vector3(hx - 0.1, 0, hz - 0.1), rail_col)
+	_rail_run(barge, Vector3(-hx + 0.1, 0, -hz + 0.1), Vector3(-hx + 0.1, 0, hz - 0.1), rail_col)
+	_rail_run(barge, Vector3(hx - 0.1, 0, -hz + 0.1), Vector3(hx - 0.1, 0, -1.6), rail_col)
+	_rail_run(barge, Vector3(hx - 0.1, 0, 1.6), Vector3(hx - 0.1, 0, hz - 0.1), rail_col)
+	# invisible walls along the rails so nobody (or nothing) slides off
+	barge.add_child(Build.static_collider(Vector3(BARGE_SIZE.x, 0.9, 0.2), Vector3(0, DECK_Y + 0.45, hz - 0.1)))
+	barge.add_child(Build.static_collider(Vector3(BARGE_SIZE.x, 0.9, 0.2), Vector3(0, DECK_Y + 0.45, -hz + 0.1)))
+	barge.add_child(Build.static_collider(Vector3(0.2, 0.9, BARGE_SIZE.z), Vector3(-hx + 0.1, DECK_Y + 0.45, 0)))
+	barge.add_child(Build.static_collider(Vector3(0.2, 0.9, 6.3), Vector3(hx - 0.1, DECK_Y + 0.45, -4.85)))
+	barge.add_child(Build.static_collider(Vector3(0.2, 0.9, 6.3), Vector3(hx - 0.1, DECK_Y + 0.45, 4.85)))
+
+	# gangplank ramp down to the mud on the starboard side
+	var ramp := Node3D.new()
+	ramp.name = "Ramp"
+	ramp.position = Vector3(hx + 3.0, 0.88, 0)
+	ramp.rotation.z = -atan2(DECK_Y, 6.0)
+	barge.add_child(ramp)
+	ramp.add_child(Build.static_collider(Vector3(6.6, 0.3, 3.0), Vector3.ZERO))
+	for i in 11:
+		var board := Build.box_mesh(Vector3(0.5, 0.12, 2.8), Props.WOOD.darkened(_rng.randf_range(0.0, 0.2)))
+		board.position = Vector3(-3.0 + i * 0.6, 0.1, 0)
+		ramp.add_child(board)
+	for sz in [-1.45, 1.45]:
+		var side := Build.box_mesh(Vector3(6.6, 0.25, 0.12), Props.WOOD_DARK)
+		side.position = Vector3(0, 0.1, sz)
+		ramp.add_child(side)
+
+	_build_drop_zone(barge)
+	_build_wheelhouse(barge)
+	_build_deck_clutter(barge)
+
+	var name_label := Label3D.new()
+	name_label.text = "THE OPTIMIST"
+	name_label.font_size = 110
+	name_label.outline_size = 0
+	name_label.pixel_size = 0.008
+	name_label.position = Vector3(0, 1.1, hz + 0.33)
+	name_label.modulate = Color(0.95, 0.9, 0.78)
+	barge.add_child(name_label)
+	var port_label := Label3D.new()
+	port_label.text = "SALTMERE HARBOUR"
+	port_label.font_size = 48
+	port_label.outline_size = 0
+	port_label.pixel_size = 0.008
+	port_label.position = Vector3(0, 0.55, hz + 0.25)
+	port_label.modulate = Color(0.95, 0.9, 0.78)
+	barge.add_child(port_label)
+
+
+func _rail_run(parent: Node3D, a: Vector3, b: Vector3, color: Color) -> void:
+	var length := a.distance_to(b)
+	var posts := maxi(2, int(length / 1.6) + 1)
+	for i in posts:
+		var p := a.lerp(b, float(i) / (posts - 1))
+		var post := Build.cylinder_mesh(0.05, 0.8, color, 6)
+		post.position = p + Vector3(0, DECK_Y + 0.4, 0)
+		parent.add_child(post)
+	var rail := Build.cylinder_mesh(0.055, length, color, 6)
+	rail.position = (a + b) * 0.5 + Vector3(0, DECK_Y + 0.82, 0)
+	if absf(b.x - a.x) > absf(b.z - a.z):
+		rail.rotation.z = PI / 2
+	else:
+		rail.rotation.x = PI / 2
+	parent.add_child(rail)
+	var mid := Build.cylinder_mesh(0.035, length, color.darkened(0.15), 6)
+	mid.position = rail.position - Vector3(0, 0.38, 0)
+	mid.rotation = rail.rotation
+	parent.add_child(mid)
+
+
+func _build_drop_zone(barge: Node3D) -> void:
+	var center := Vector3(0, DECK_Y + 0.07, 3.5)
+	var size := 7.0
+	var stripes := Node3D.new()
+	stripes.name = "DropZone"
+	stripes.position = center
+	barge.add_child(stripes)
+	var n := 14
+	for side in 4:
+		for i in n:
+			var color := Color(0.98, 0.78, 0.15) if i % 2 == 0 else Color(0.12, 0.12, 0.12)
+			var seg := Build.box_mesh(Vector3(size / n, 0.02, 0.3), color, 0.6)
+			var along := -size * 0.5 + (i + 0.5) * size / n
+			match side:
+				0: seg.position = Vector3(along, 0, -size * 0.5)
+				1: seg.position = Vector3(along, 0, size * 0.5)
+				2:
+					seg.position = Vector3(-size * 0.5, 0, along)
+					seg.rotation.y = PI / 2
+				3:
+					seg.position = Vector3(size * 0.5, 0, along)
+					seg.rotation.y = PI / 2
+			stripes.add_child(seg)
+	var label := Label3D.new()
+	label.text = "DROP SALVAGE HERE"
+	label.font_size = 80
+	label.outline_size = 0
+	label.pixel_size = 0.006
+	label.rotation_degrees = Vector3(-90, 0, 0)
+	label.position = Vector3(0, 0.02, 2.9)
+	label.modulate = Color(0.98, 0.78, 0.15, 0.85)
+	stripes.add_child(label)
+
+
+func _build_wheelhouse(barge: Node3D) -> void:
+	var house := Node3D.new()
+	house.name = "Wheelhouse"
+	house.position = Vector3(-2.8, DECK_Y, -1.2)
+	barge.add_child(house)
+	var white := Color(0.9, 0.88, 0.82)
+	var body := Build.box_mesh(Vector3(3.0, 2.4, 2.2), white)
+	body.position.y = 1.2
+	house.add_child(body)
+	var skirt := Build.box_mesh(Vector3(3.05, 0.5, 2.25), Color(0.25, 0.4, 0.5))
+	skirt.position.y = 0.25
+	house.add_child(skirt)
+	var roof := Build.box_mesh(Vector3(3.5, 0.15, 2.7), Color(0.25, 0.4, 0.5))
+	roof.position.y = 2.48
+	house.add_child(roof)
+	# windows all round
+	var glass := Build.glass(Color(0.35, 0.55, 0.65, 0.55))
+	for side in [Vector3(0, 0, 1.11), Vector3(0, 0, -1.11)]:
+		for x in [-0.9, 0.0, 0.9]:
+			var w := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.7, 0.75, 0.04)
+			w.mesh = bm
+			w.material_override = glass
+			w.position = side + Vector3(x, 1.65, 0)
+			house.add_child(w)
+			var frame := Build.box_mesh(Vector3(0.8, 0.08, 0.06), Color(0.25, 0.4, 0.5))
+			frame.position = side + Vector3(x, 1.25, 0)
+			house.add_child(frame)
+	var door := Build.box_mesh(Vector3(0.05, 1.8, 0.8), Color(0.25, 0.4, 0.5))
+	door.position = Vector3(1.51, 0.95, 0.3)
+	house.add_child(door)
+	var porthole := Build.torus_mesh(0.12, 0.18, Color(0.75, 0.6, 0.3))
+	porthole.rotation.z = PI / 2
+	porthole.position = Vector3(1.54, 1.4, 0.3)
+	house.add_child(porthole)
+	# warm light inside
+	var lamp := OmniLight3D.new()
+	lamp.light_color = Color(1.0, 0.8, 0.5)
+	lamp.light_energy = 1.2
+	lamp.omni_range = 4.0
+	lamp.position = Vector3(0, 1.9, 0)
+	house.add_child(lamp)
+	# funnel with smoke
+	var funnel := Build.cylinder_mesh(0.3, 1.3, Color(0.15, 0.15, 0.15), 10)
+	funnel.position = Vector3(-0.9, 3.1, 0.4)
+	house.add_child(funnel)
+	var band := Build.cylinder_mesh(0.31, 0.25, Color(0.85, 0.25, 0.15), 10)
+	band.position = Vector3(-0.9, 3.4, 0.4)
+	house.add_child(band)
+	house.add_child(_smoke(Vector3(-0.9, 3.8, 0.4)))
+	# horn, radio mast, flag
+	var mast := Build.cylinder_mesh(0.04, 2.2, Color(0.3, 0.3, 0.3), 6)
+	mast.position = Vector3(0.9, 3.6, -0.5)
+	house.add_child(mast)
+	var flag := Build.box_mesh(Vector3(0.02, 0.4, 0.65), Color(0.85, 0.2, 0.15))
+	flag.position = Vector3(0.9, 4.45, -0.85)
+	house.add_child(flag)
+	var horn := Build.cylinder_mesh(0.06, 0.4, Color(0.75, 0.6, 0.3), 8, 0.15)
+	horn.rotation.x = PI / 2
+	horn.position = Vector3(0.4, 2.75, 0.9)
+	house.add_child(horn)
+	# lifebuoys on the walls
+	var lb := Props.lifebuoy()
+	lb.position = Vector3(0.0, 1.0, 1.15)
+	house.add_child(lb)
+	var lb2 := Props.lifebuoy()
+	lb2.position = Vector3(-1.53, 1.3, 0.0)
+	lb2.rotation.y = PI / 2
+	house.add_child(lb2)
+	barge.add_child(Build.static_collider(Vector3(3.0, 2.4, 2.2), house.position + Vector3(0, 1.2, 0), "WheelhouseCollider"))
+
+
+func _smoke(pos: Vector3) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.position = pos
+	p.amount = 18
+	p.lifetime = 4.0
+	p.preprocess = 4.0
+	p.direction = Vector3(0.3, 1, 0.2)
+	p.spread = 12.0
+	p.gravity = Vector3(0.4, 0.5, 0.2)
+	p.initial_velocity_min = 0.6
+	p.initial_velocity_max = 1.0
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.0
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 0.3))
+	curve.add_point(Vector2(1, 1.6))
+	p.scale_amount_curve = curve
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.35, 0.35, 0.35, 0.7))
+	grad.set_color(1, Color(0.7, 0.68, 0.65, 0.0))
+	p.color_ramp = grad
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.25
+	mesh.height = 0.5
+	mesh.radial_segments = 8
+	mesh.rings = 4
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mesh.material = m
+	p.mesh = mesh
+	return p
+
+
+func _build_deck_clutter(barge: Node3D) -> void:
+	var hx := BARGE_SIZE.x * 0.5
+	var hz := BARGE_SIZE.z * 0.5
+	# barrels by the stern rail
+	var barrel_spots := [Vector3(-4.1, 0, 7.2), Vector3(-3.45, 0, 7.3), Vector3(-4.0, 0, 6.55), Vector3(4.1, 0, 7.25)]
+	var barrel_colors := [Color(0.2, 0.42, 0.55), Color(0.75, 0.3, 0.15), Color(0.2, 0.42, 0.55), Color(0.3, 0.5, 0.3)]
+	for i in barrel_spots.size():
+		var b := Props.barrel(barrel_colors[i])
+		b.position = barrel_spots[i] + Vector3(0, DECK_Y + 0.06, 0)
+		b.rotation.y = _rng.randf() * TAU
+		barge.add_child(b)
+		barge.add_child(Build.static_collider(Vector3(0.64, 0.9, 0.64), b.position + Vector3(0, 0.45, 0)))
+	# crates at the bow corners, clear of the crane's turntable
+	for spot in [Vector3(-4.0, 0, -7.0), Vector3(-3.15, 0, -7.1), Vector3(4.0, 0, -7.0)]:
+		var c := Props.crate(0.8)
+		c.position = spot + Vector3(0, DECK_Y + 0.06, 0)
+		c.rotation.y = _rng.randf_range(-0.2, 0.2)
+		barge.add_child(c)
+		barge.add_child(Build.static_collider(Vector3(0.8, 0.8, 0.8), c.position + Vector3(0, 0.4, 0)))
+	var top := Props.crate(0.6, Props.WOOD.lightened(0.1))
+	top.position = Vector3(-3.6, DECK_Y + 0.86, -7.05)
+	top.rotation.y = 0.4
+	barge.add_child(top)
+	# rope coils, bucket, shovels
+	for spot in [Vector3(4.0, 0, 6.2), Vector3(-4.2, 0, -5.6), Vector3(1.8, 0, -7.2)]:
+		var coil := Props.rope_coil()
+		coil.position = spot + Vector3(0, DECK_Y + 0.06, 0)
+		barge.add_child(coil)
+	var bucket := Props.bucket()
+	bucket.position = Vector3(3.3, DECK_Y + 0.06, 7.3)
+	barge.add_child(bucket)
+	for i in 3:
+		var s := Props.shovel()
+		s.position = Vector3(-1.1 + i * 0.25, DECK_Y + 0.2, -2.35)
+		s.rotation = Vector3(-0.25, 0, (i - 1) * 0.12)
+		barge.add_child(s)
+	# stern lamp posts
+	for sx in [-1, 1]:
+		var pole := Build.cylinder_mesh(0.05, 2.4, Color(0.2, 0.2, 0.2), 6)
+		pole.position = Vector3(sx * (hx - 0.35), DECK_Y + 1.2, hz - 0.35)
+		barge.add_child(pole)
+		var bulb := Build.sphere_mesh(0.14, Color(1, 0.85, 0.5), 8)
+		bulb.material_override = Build.emissive(Color(1.0, 0.8, 0.45), 4.0)
+		bulb.position = pole.position + Vector3(0, 1.25, 0)
+		barge.add_child(bulb)
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.8, 0.5)
+		light.light_energy = 0.8
+		light.omni_range = 5.0
+		light.position = bulb.position
+		barge.add_child(light)
+
+
+# --- Harbour and town ---------------------------------------------------------------
+
+func _build_harbour() -> void:
+	var town := Node3D.new()
+	town.name = "Harbour"
+	add_child(town)
+
+	# stone quay wall along the shore
+	var quay := Build.box_mesh(Vector3(150, 3.5, 6), STONE)
+	quay.position = Vector3(-15, 1.75, 78)
+	town.add_child(quay)
+	for i in 30:
+		var block := Build.box_mesh(Vector3(4.8, 0.12, 0.1), STONE.darkened(0.25))
+		block.position = Vector3(-88 + i * 5.0, _rng.randf_range(0.6, 3.0), 74.98)
+		town.add_child(block)
+	var weed_line := Build.box_mesh(Vector3(150, 0.6, 0.12), Color(0.2, 0.28, 0.14))
+	weed_line.position = Vector3(-15, 0.3, 74.96)
+	town.add_child(weed_line)
+	var land := Build.box_mesh(Vector3(260, 3.4, 90), Color(0.45, 0.5, 0.3))
+	land.position = Vector3(-15, 1.7, 125)
+	town.add_child(land)
+
+	# row of cottages along the waterfront
+	var walls := [Color(0.95, 0.88, 0.7), Color(0.6, 0.78, 0.82), Color(0.95, 0.75, 0.65), Color(0.9, 0.9, 0.88),
+		Color(0.75, 0.82, 0.62), Color(0.98, 0.82, 0.45), Color(0.82, 0.68, 0.78)]
+	var roofs := [Color(0.35, 0.3, 0.32), Color(0.62, 0.28, 0.2), Color(0.3, 0.38, 0.45)]
+	var x := -70.0
+	while x < 45.0:
+		var w := _rng.randf_range(4.5, 7.0)
+		var h := _rng.randf_range(4.0, 7.5)
+		var hs := Props.house(w, h, 6.0, walls[_rng.randi() % walls.size()], roofs[_rng.randi() % roofs.size()])
+		hs.position = Vector3(x + w * 0.5, 3.5, 85.0 + _rng.randf_range(-0.5, 0.5))
+		hs.rotation.y = PI  # face the sea
+		town.add_child(hs)
+		x += w + _rng.randf_range(0.2, 1.2)
+	# a second, higher row up the hill
+	x = -60.0
+	while x < 30.0:
+		var w := _rng.randf_range(5.0, 8.0)
+		var h := _rng.randf_range(4.0, 6.0)
+		var hs := Props.house(w, h, 6.0, walls[_rng.randi() % walls.size()], roofs[_rng.randi() % roofs.size()])
+		hs.position = Vector3(x + w * 0.5, 7.5, 98.0)
+		hs.rotation.y = PI
+		town.add_child(hs)
+		x += w + _rng.randf_range(2.0, 6.0)
+	var terrace := Build.box_mesh(Vector3(160, 4.0, 20), Color(0.45, 0.5, 0.3))
+	terrace.position = Vector3(-15, 5.5, 104)
+	town.add_child(terrace)
+
+	# chapel with a steeple
+	var chapel := Props.house(7, 6, 10, Color(0.88, 0.86, 0.8), Color(0.3, 0.32, 0.36))
+	chapel.position = Vector3(12, 7.5, 108)
+	chapel.rotation.y = PI
+	town.add_child(chapel)
+	var tower := Build.box_mesh(Vector3(2.6, 9, 2.6), Color(0.88, 0.86, 0.8))
+	tower.position = Vector3(12, 12, 102)
+	town.add_child(tower)
+	var spire := Build.cylinder_mesh(1.9, 5.0, Color(0.3, 0.32, 0.36), 4, 0.02)
+	spire.position = Vector3(12, 19, 102)
+	spire.rotation.y = PI / 4
+	town.add_child(spire)
+	var clock := Build.cylinder_mesh(0.7, 0.1, Color(0.95, 0.93, 0.85), 16)
+	clock.rotation.x = PI / 2
+	clock.position = Vector3(12, 14.5, 100.65)
+	town.add_child(clock)
+
+	# hills behind
+	for i in 9:
+		var hill_outline := PackedVector2Array()
+		var width := _rng.randf_range(40, 80)
+		var height := _rng.randf_range(14, 30)
+		var steps := 7
+		hill_outline.append(Vector2(-width * 0.5, 0))
+		for s in range(1, steps):
+			var t := float(s) / steps
+			hill_outline.append(Vector2(lerpf(-width * 0.5, width * 0.5, t), sin(t * PI) * height * _rng.randf_range(0.8, 1.1)))
+		hill_outline.append(Vector2(width * 0.5, 0))
+		var hill := Build.extrude(hill_outline, _rng.randf_range(30, 50), GRASS.darkened(_rng.randf_range(0.0, 0.25)), 1.0)
+		hill.position = Vector3(-110 + i * 28, 3.0, 140 + _rng.randf_range(0, 30))
+		town.add_child(hill)
+
+	# pier reaching out across the mud towards the barge
+	var pier := Node3D.new()
+	pier.name = "Pier"
+	town.add_child(pier)
+	var pier_x := 14.0
+	var pier_deck := Build.box_mesh(Vector3(3.5, 0.3, 46), Props.WOOD)
+	pier_deck.position = Vector3(pier_x, 3.4, 52)
+	pier.add_child(pier_deck)
+	for z in range(30, 76, 4):
+		for sx in [-1.5, 1.5]:
+			var p := Props.post(3.6, 0.18)
+			p.position = Vector3(pier_x + sx, -0.2, z)
+			pier.add_child(p)
+	for z in range(30, 76, 8):
+		var lamp := Build.cylinder_mesh(0.06, 2.0, Color(0.15, 0.15, 0.15), 6)
+		lamp.position = Vector3(pier_x + 1.6, 4.5, z)
+		pier.add_child(lamp)
+		var bulb := Build.sphere_mesh(0.15, Color.WHITE, 8)
+		bulb.material_override = Build.emissive(Color(1.0, 0.82, 0.5), 3.0)
+		bulb.position = Vector3(pier_x + 1.6, 5.55, z)
+		pier.add_child(bulb)
+	# boats resting on the mud by the pier
+	for i in 4:
+		var boat := Props.rowboat([Color(0.25, 0.45, 0.4), Color(0.75, 0.3, 0.2), Color(0.85, 0.8, 0.6), Color(0.25, 0.35, 0.6)][i])
+		boat.position = Vector3(pier_x - 5.0 - i * 3.2, -0.15, 58 + _rng.randf_range(-3, 6))
+		boat.rotation = Vector3(0, _rng.randf_range(-0.4, 0.4), _rng.randf_range(-0.25, 0.25))
+		town.add_child(boat)
+
+	# lighthouse out on the rocks
+	var point := Node3D.new()
+	point.position = Vector3(-62, 0, 52)
+	town.add_child(point)
+	for i in 7:
+		var r := Props.rock(Vector3(_rng.randf_range(4, 9), _rng.randf_range(3, 6), _rng.randf_range(4, 9)), STONE.darkened(_rng.randf_range(0.1, 0.35)), _rng)
+		r.position = Vector3(_rng.randf_range(-6, 6), 0, _rng.randf_range(-6, 6))
+		point.add_child(r)
+	var lh := Props.lighthouse()
+	lh.position = Vector3(0, 2.0, 0)
+	point.add_child(lh)
+
+
+# --- Bits scattered over the mud -------------------------------------------------------
+
+func _build_flats_dressing() -> void:
+	var dressing := Node3D.new()
+	dressing.name = "Flats"
+	add_child(dressing)
+
+	var wreck := Props.wreck_ribs(12.0, _rng)
+	wreck.position = Vector3(-30, -0.3, -32)
+	wreck.rotation = Vector3(0.05, 0.6, 0.08)
+	dressing.add_child(wreck)
+
+	var anchor := Props.anchor()
+	anchor.position = Vector3(19, -0.4, -26)
+	anchor.rotation = Vector3(0.5, 0.8, 0.3)
+	dressing.add_child(anchor)
+
+	var sunk := Props.rowboat(Color(0.5, 0.55, 0.5))
+	sunk.position = Vector3(-14, -0.35, -24)
+	sunk.rotation = Vector3(0.15, 1.2, 0.35)
+	dressing.add_child(sunk)
+
+	# an old groyne: a line of leaning posts
+	for i in 14:
+		var p := Props.post(_rng.randf_range(1.0, 2.2), 0.16)
+		p.position = Vector3(34 + _rng.randf_range(-0.2, 0.2), -0.1, 18 - i * 4.5)
+		p.rotation = Vector3(_rng.randf_range(-0.1, 0.1), 0, _rng.randf_range(-0.12, 0.12))
+		dressing.add_child(p)
+
+	for i in 60:
+		var pos := Vector3(_rng.randf_range(-90, 90), 0, _rng.randf_range(-60, 60))
+		if _near_play_area(pos, 2.0):
+			continue
+		var s := _rng.randf_range(0.3, 1.8)
+		var shade := _rng.randf_range(0.3, 0.5)
+		var r := Props.rock(Vector3(s, s * _rng.randf_range(0.4, 0.8), s * _rng.randf_range(0.7, 1.2)), Color(shade, shade * 0.97, shade * 0.9), _rng)
+		r.position = pos
+		dressing.add_child(r)
+	for i in 70:
+		var pos := Vector3(_rng.randf_range(-70, 70), 0, _rng.randf_range(-50, 50))
+		if _near_play_area(pos, 0.0):
+			continue
+		var clump := Props.seaweed_clump(_rng)
+		clump.position = pos
+		dressing.add_child(clump)
+	# a few right by the dig site so it doesn't look scrubbed clean
+	for i in 8:
+		var clump := Props.seaweed_clump(_rng)
+		clump.position = Vector3(_rng.randf_range(-8, 8), 0, _rng.randf_range(-19, -10))
+		dressing.add_child(clump)
+
+
+func _build_gulls() -> void:
+	for i in 6:
+		var g := Props.gull()
+		add_child(g)
+		_gulls.append(g)
+		var cx := _rng.randf_range(-20, 20)
+		var cz := _rng.randf_range(-10, 50)
+		var speed := _rng.randf_range(0.15, 0.3) * (1 if i % 2 == 0 else -1)
+		_gull_params.append(Vector4(cx, cz, _rng.randf_range(8, 18), speed))

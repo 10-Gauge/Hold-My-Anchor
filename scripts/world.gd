@@ -6,6 +6,7 @@ extends Node3D
 const CraneScript := preload("res://scripts/crane.gd")
 const SalvageScript := preload("res://scripts/salvage.gd")
 const PlayerScript := preload("res://scripts/player.gd")
+const SceneryScript := preload("res://scripts/art/scenery.gd")
 
 const DECK_Y := 2.0
 const BARGE_SIZE := Vector3(10.0, 2.0, 16.0)
@@ -61,7 +62,6 @@ var _last_dig_ms: Dictionary = {}
 var _delivering := false
 var _last_stall_bark_ms := 0
 var _autosave_accum := 0.0
-var _sun: DirectionalLight3D
 
 # client-side smoothing targets
 var _net_hook_xf := Transform3D()
@@ -70,9 +70,7 @@ var _has_snapshot := false
 
 
 func _ready() -> void:
-	_build_environment()
-	_build_seabed()
-	_build_barge()
+	_build_scenery()
 	_build_hud()
 
 	crane = CraneScript.new()
@@ -101,109 +99,12 @@ func _ready() -> void:
 	_sync_players()
 
 
-# --- World building ---------------------------------------------------------
+# --- World building ---------------------------------------------------------------
 
-func _build_environment() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.45, 0.62, 0.8)
-	sky_mat.sky_horizon_color = Color(0.85, 0.8, 0.72)
-	sky_mat.ground_horizon_color = Color(0.7, 0.65, 0.55)
-	sky.sky_material = sky_mat
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.8, 0.8, 0.78)
-	env.fog_density = 0.004
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-
-	_sun = DirectionalLight3D.new()
-	_sun.rotation_degrees = Vector3(-50, -35, 0)
-	_sun.light_color = Color(1.0, 0.93, 0.8)
-	_sun.shadow_enabled = Settings.shadows_enabled()
-	add_child(_sun)
-	Settings.changed.connect(func() -> void: _sun.shadow_enabled = Settings.shadows_enabled())
-
-
-func _build_seabed() -> void:
-	add_child(Build.static_box(Vector3(200, 2, 200), Vector3(0, -1, 0), Color(0.42, 0.34, 0.24), "Seabed"))
-
-	# the sea, sulking out past the mudflats
-	var sea := Build.box_mesh(Vector3(400, 0.1, 200), Color(0.2, 0.4, 0.5))
-	sea.position = Vector3(0, 0.02, -160)
-	add_child(sea)
-
-	# scattered junk and rocks so the mud isn't a featureless brown void
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1234  # same layout on every peer
-	for i in 40:
-		var pos := Vector3(rng.randf_range(-45, 45), 0, rng.randf_range(-45, 30))
-		if absf(pos.x) < 8.0 and pos.z > -20.0:
-			continue  # keep the barge and dig site clear
-		var size := Vector3(rng.randf_range(0.3, 1.6), rng.randf_range(0.2, 0.9), rng.randf_range(0.3, 1.6))
-		var shade := rng.randf_range(0.25, 0.5)
-		var rock := Build.box_mesh(size, Color(shade, shade * 0.95, shade * 0.85))
-		rock.position = pos + Vector3(0, size.y * 0.4, 0)
-		rock.rotation.y = rng.randf() * TAU
-		add_child(rock)
-
-
-func _build_barge() -> void:
-	var barge := Node3D.new()
-	barge.name = "Barge"
-	add_child(barge)
-	var hull_color := Color(0.55, 0.22, 0.16)
-	var deck_color := Color(0.45, 0.38, 0.3)
-	barge.add_child(Build.static_box(BARGE_SIZE, Vector3(0, 1.0, 0), hull_color, "Hull"))
-	var deck := Build.box_mesh(Vector3(BARGE_SIZE.x - 0.2, 0.05, BARGE_SIZE.z - 0.2), deck_color)
-	deck.position = Vector3(0, DECK_Y + 0.025, 0)
-	barge.add_child(deck)
-
-	# low rails, with a gap on the ramp side
-	var rail_color := Color(0.8, 0.75, 0.6)
-	var hx := BARGE_SIZE.x * 0.5
-	var hz := BARGE_SIZE.z * 0.5
-	barge.add_child(Build.static_box(Vector3(BARGE_SIZE.x, 0.5, 0.15), Vector3(0, DECK_Y + 0.25, hz), rail_color))
-	barge.add_child(Build.static_box(Vector3(BARGE_SIZE.x, 0.5, 0.15), Vector3(0, DECK_Y + 0.25, -hz), rail_color))
-	barge.add_child(Build.static_box(Vector3(0.15, 0.5, BARGE_SIZE.z), Vector3(-hx, DECK_Y + 0.25, 0), rail_color))
-	barge.add_child(Build.static_box(Vector3(0.15, 0.5, 5.0), Vector3(hx, DECK_Y + 0.25, -5.5), rail_color))
-	barge.add_child(Build.static_box(Vector3(0.15, 0.5, 5.0), Vector3(hx, DECK_Y + 0.25, 5.5), rail_color))
-
-	# ramp down to the mud on the starboard side
-	var ramp := Build.static_box(Vector3(6.6, 0.3, 3.0), Vector3(hx + 3.0, 0.88, 0), Color(0.5, 0.42, 0.3), "Ramp")
-	ramp.rotation.z = -atan2(DECK_Y, 6.0)
-	barge.add_child(ramp)
-
-	# painted drop zone on the aft deck
-	var zone := Build.box_mesh(Vector3(7.0, 0.02, 7.0), Color(0.95, 0.85, 0.2, 1.0))
-	zone.position = Vector3(0, DECK_Y + 0.06, 3.5)
-	barge.add_child(zone)
-	var zone_inner := Build.box_mesh(Vector3(6.4, 0.025, 6.4), deck_color.darkened(0.1))
-	zone_inner.position = Vector3(0, DECK_Y + 0.065, 3.5)
-	barge.add_child(zone_inner)
-	var sign_label := Label3D.new()
-	sign_label.text = "DROP SALVAGE HERE"
-	sign_label.font_size = 72
-	sign_label.pixel_size = 0.006
-	sign_label.rotation_degrees = Vector3(-90, 0, 0)
-	sign_label.position = Vector3(0, DECK_Y + 0.08, 6.6)
-	sign_label.modulate = Color(0.95, 0.85, 0.2)
-	barge.add_child(sign_label)
-
-	# wheelhouse, mostly so the barge reads as a boat
-	barge.add_child(Build.static_box(Vector3(3.0, 2.4, 2.2), Vector3(-2.8, DECK_Y + 1.2, -1.2), Color(0.85, 0.85, 0.8), "Wheelhouse"))
-	var name_label := Label3D.new()
-	name_label.text = "THE OPTIMIST"
-	name_label.font_size = 96
-	name_label.pixel_size = 0.008
-	name_label.position = Vector3(0, 1.2, BARGE_SIZE.z * 0.5 + 0.02)
-	name_label.modulate = Color(0.95, 0.9, 0.8)
-	barge.add_child(name_label)
+func _build_scenery() -> void:
+	var scenery: Node3D = SceneryScript.new()
+	scenery.name = "Scenery"
+	add_child(scenery)
 
 
 func _in_drop_zone(p: Vector3) -> bool:
@@ -321,6 +222,7 @@ func _server_check_delivery() -> void:
 	money += HAUL_VALUE
 	hauls += 1
 	_toast.rpc("Hauled the %s aboard! +$%d" % [car.item_name, HAUL_VALUE])
+	_fx.rpc("confetti", car.global_position + Vector3(0, 1.0, 0))
 	save_now(false)
 	get_tree().create_timer(3.0).timeout.connect(_respawn_car)
 
@@ -338,6 +240,16 @@ func _respawn_car(announce: bool = true) -> void:
 
 func _on_car_broke_free() -> void:
 	_toast.rpc(BARKS_FREE.pick_random())
+	_fx.rpc("splash", car.global_position + Vector3(0, -0.3, 0))
+
+
+@rpc("authority", "call_local", "reliable")
+func _fx(kind: String, pos: Vector3) -> void:
+	match kind:
+		"splash": Fx.splash(self, pos)
+		"sparkle": Fx.sparkle(self, pos)
+		"confetti": Fx.confetti(self, pos)
+		"dust": Fx.dust(self, pos)
 
 
 func _sender() -> int:
@@ -432,6 +344,7 @@ func request_dig() -> void:
 		var find: Array = SMALL_FINDS.pick_random()
 		money += int(find[1])
 		_toast.rpc("%s dug up %s (+$%d)" % [who, find[0], find[1]])
+		_fx.rpc("sparkle", p.global_position - p.global_transform.basis.z * 0.9 + Vector3(0, 0.3, 0))
 
 
 # --- Saving ---------------------------------------------------------------------

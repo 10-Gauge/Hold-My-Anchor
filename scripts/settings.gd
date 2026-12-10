@@ -18,6 +18,7 @@ const DEFAULTS := {
 		"render_scale": 1.0,
 		"msaa": 2,             # 0 off, 1 2x, 2 4x, 3 8x
 		"shadows": Shadows.HIGH,
+		"effects": 1,          # 0 low (no AO / volumetric fog), 1 high
 		"fov": 75.0,
 	},
 	"audio": {

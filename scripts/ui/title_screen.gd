@@ -9,8 +9,6 @@ const SettingsMenu := preload("res://scripts/ui/settings_menu.gd")
 
 var _screen: Control
 var _status: Label
-var _waves_t := 0.0
-var _water: ColorRect
 
 
 func _ready() -> void:
@@ -31,34 +29,30 @@ func set_status(text: String) -> void:
 
 
 func _build_backdrop() -> void:
-	add_child(UIKit.backdrop(Color(0.55, 0.68, 0.78)))
-	# a cheap "postcard" horizon: sky, sea, mud
-	_water = ColorRect.new()
-	_water.color = Color(0.2, 0.42, 0.52)
-	_water.anchor_left = 0.0
-	_water.anchor_right = 1.0
-	_water.anchor_top = 0.58
-	_water.anchor_bottom = 0.72
-	add_child(_water)
-	var mud := ColorRect.new()
-	mud.color = Color(0.4, 0.32, 0.22)
-	mud.anchor_left = 0.0
-	mud.anchor_right = 1.0
-	mud.anchor_top = 0.72
-	mud.anchor_bottom = 1.0
-	add_child(mud)
+	# the 3D harbour scene shows through; just darken the left side for the menu
+	var shade := TextureRect.new()
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.03, 0.05, 0.08, 0.78))
+	grad.set_color(1, Color(0.03, 0.05, 0.08, 0.0))
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.fill_from = Vector2(0, 0)
+	tex.fill_to = Vector2(1, 0)
+	tex.width = 256
+	tex.height = 8
+	shade.texture = tex
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.anchor_right = 0.6
+	shade.anchor_bottom = 1.0
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(shade)
 	var version := UIKit.label("Prototype build", 13, UIKit.MUTED)
 	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	version.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	version.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	version.position += Vector2(-12, -8)
 	add_child(version)
-
-
-func _process(delta: float) -> void:
-	# the tide on the title screen breathes in and out, slowly
-	_waves_t += delta
-	_water.anchor_bottom = 0.72 + sin(_waves_t * 0.4) * 0.03
 
 
 func _swap(screen: Control) -> void:
@@ -75,12 +69,17 @@ func show_main() -> void:
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var box := UIKit.vbox(10)
-	box.custom_minimum_size = Vector2(360, 0)
-	root.add_child(UIKit.centered(box))
+	box.custom_minimum_size = Vector2(380, 0)
+	box.anchor_top = 0.5
+	box.anchor_bottom = 0.5
+	box.offset_left = 90
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	root.add_child(box)
 
-	box.add_child(UIKit.title("HOLD MY ANCHOR", 56))
-	var tag := UIKit.label("Plan at high tide. Race the sea at low tide.", 18, UIKit.TEXT)
-	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var logo := UIKit.title("HOLD MY\nANCHOR", 72)
+	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	box.add_child(logo)
+	var tag := UIKit.label("Plan at high tide. Race the sea at low tide.", 19, UIKit.TEXT)
 	box.add_child(tag)
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(0, 18)

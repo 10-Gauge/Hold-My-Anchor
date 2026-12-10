@@ -37,6 +37,8 @@ var turret: Node3D
 var hook: RigidBody3D
 
 var _boom_mesh: MeshInstance3D
+var _boom_tip: Node3D
+var _ram: MeshInstance3D
 var _rope_mesh: MeshInstance3D
 var _cab_seat: Marker3D
 var _cab_exit: Marker3D
@@ -47,29 +49,88 @@ var _hook_collision_mask := 1
 
 
 func _ready() -> void:
-	var steel := Color(0.85, 0.55, 0.15)
-	var dark := Color(0.2, 0.2, 0.22)
+	var steel := Color(0.95, 0.7, 0.12)
+	var dark := Color(0.18, 0.18, 0.2)
 
-	var base := Build.static_box(Vector3(1.6, 0.6, 1.6), Vector3(0, 0.3, 0), dark, "Base")
-	add_child(base)
+	add_child(Build.static_collider(Vector3(1.6, 0.6, 1.6), Vector3(0, 0.3, 0), "Base"))
+	var plinth := Build.cylinder_mesh(0.95, 0.5, dark, 16)
+	plinth.position.y = 0.25
+	add_child(plinth)
+	# hazard stripes round the plinth
+	for i in 12:
+		var a := TAU * i / 12.0
+		var stripe := Build.box_mesh(Vector3(0.2, 0.18, 0.04), Color(0.98, 0.78, 0.15) if i % 2 == 0 else Color(0.1, 0.1, 0.1))
+		stripe.position = Vector3(cos(a) * 0.96, 0.38, sin(a) * 0.96)
+		stripe.rotation.y = -a + PI / 2
+		add_child(stripe)
 
 	turret = Node3D.new()
 	turret.name = "Turret"
 	turret.position = Vector3(0, 0.6, 0)
 	add_child(turret)
+	var turntable := Build.cylinder_mesh(0.85, 0.2, steel.darkened(0.2), 16)
+	turntable.position.y = -0.05
+	turret.add_child(turntable)
 
-	var mast := Build.box_mesh(Vector3(0.6, MAST_HEIGHT, 0.6), steel)
-	mast.position = Vector3(0, MAST_HEIGHT * 0.5, 0)
-	turret.add_child(mast)
+	# lattice mast: four chords with cross bracing
+	var w := 0.32
+	for cx in [-1, 1]:
+		for cz in [-1, 1]:
+			var chord := Build.box_mesh(Vector3(0.1, MAST_HEIGHT, 0.1), steel)
+			chord.position = Vector3(cx * w, MAST_HEIGHT * 0.5, cz * w)
+			turret.add_child(chord)
+	var rungs := int(MAST_HEIGHT / 0.8)
+	for i in rungs:
+		var y := 0.4 + i * 0.8
+		for face in 4:
+			var brace := Build.box_mesh(Vector3(w * 2.0, 0.06, 0.06), steel.darkened(0.1))
+			brace.position.y = y
+			match face:
+				0: brace.position.z = w
+				1: brace.position.z = -w
+				2:
+					brace.position.x = w
+					brace.rotation.y = PI / 2
+				3:
+					brace.position.x = -w
+					brace.rotation.y = PI / 2
+			brace.rotation.z = 0.6 if i % 2 == 0 else -0.6
+			turret.add_child(brace)
+	var head := Build.box_mesh(Vector3(0.9, 0.5, 0.9), steel)
+	head.position.y = MAST_HEIGHT
+	turret.add_child(head)
+	var pulley := Build.cylinder_mesh(0.22, 0.12, dark, 12)
+	pulley.rotation.z = PI / 2
+	pulley.position = Vector3(0, MAST_HEIGHT + 0.45, 0)
+	turret.add_child(pulley)
 
-	_boom_mesh = Build.box_mesh(Vector3(0.45, 0.45, 1.0), steel)
+	_boom_mesh = Build.box_mesh(Vector3(0.5, 0.42, 1.0), steel, 0.6)
 	turret.add_child(_boom_mesh)
+	_boom_tip = Node3D.new()
+	turret.add_child(_boom_tip)
+	var tip_block := Build.box_mesh(Vector3(0.6, 0.5, 0.4), dark)
+	_boom_tip.add_child(tip_block)
+	var tip_sheave := Build.cylinder_mesh(0.2, 0.14, Color(0.6, 0.6, 0.6), 12)
+	tip_sheave.rotation.z = PI / 2
+	tip_sheave.position = Vector3(0, -0.15, -0.1)
+	_boom_tip.add_child(tip_sheave)
+	# hydraulic ram from the mast up under the boom
+	_ram = Build.cylinder_mesh(0.09, 1.0, Color(0.75, 0.75, 0.78), 8)
+	turret.add_child(_ram)
 
-	var counterweight := Build.box_mesh(Vector3(1.2, 0.9, 1.0), dark)
-	counterweight.position = Vector3(0, MAST_HEIGHT - 0.2, 1.4)
+	var counterweight := Build.box_mesh(Vector3(1.3, 1.0, 1.0), Color(0.5, 0.5, 0.48))
+	counterweight.position = Vector3(0, MAST_HEIGHT - 0.2, 1.5)
 	turret.add_child(counterweight)
-	var arm := Build.box_mesh(Vector3(0.35, 0.35, 1.4), steel)
-	arm.position = Vector3(0, MAST_HEIGHT, 0.7)
+	var cw_label := Label3D.new()
+	cw_label.text = "2T"
+	cw_label.font_size = 64
+	cw_label.outline_size = 0
+	cw_label.pixel_size = 0.008
+	cw_label.modulate = Color(0.98, 0.78, 0.15)
+	cw_label.position = Vector3(0, MAST_HEIGHT - 0.2, 2.01)
+	turret.add_child(cw_label)
+	var arm := Build.box_mesh(Vector3(0.35, 0.35, 1.5), steel)
+	arm.position = Vector3(0, MAST_HEIGHT, 0.75)
 	turret.add_child(arm)
 
 	_build_cab(steel, dark)
@@ -85,9 +146,14 @@ func _ready() -> void:
 	hook.linear_damp = 0.4
 	hook.angular_damp = 3.0
 	hook.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
-	var block := Build.box_mesh(Vector3(0.35, 0.45, 0.25), Color(1.0, 0.8, 0.1))
+	var block := Build.box_mesh(Vector3(0.38, 0.5, 0.26), Color(1.0, 0.78, 0.1), 0.5)
 	block.position = Vector3(0, 0.15, 0)
 	hook.add_child(block)
+	for i in 3:
+		var band := Build.box_mesh(Vector3(0.39, 0.07, 0.27), Color(0.1, 0.1, 0.1))
+		band.position = Vector3(0, 0.0 + i * 0.15, 0)
+		band.rotation.z = 0.5
+		hook.add_child(band)
 	var curl := MeshInstance3D.new()
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.1
@@ -129,6 +195,13 @@ func _build_cab(steel: Color, dark: Color) -> void:
 		var pillar := Build.box_mesh(Vector3(0.12, 1.9, 0.12), steel.darkened(0.2))
 		pillar.position = Vector3(px, 1.0, -0.78)
 		cab.add_child(pillar)
+	var pane := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(1.24, 1.0, 0.03)
+	pane.mesh = pm
+	pane.material_override = Build.glass(Color(0.6, 0.8, 0.9, 0.18))
+	pane.position = Vector3(0, 1.35, -0.78)
+	cab.add_child(pane)
 	var lever := Build.box_mesh(Vector3(0.06, 0.4, 0.06), Color(0.8, 0.1, 0.1))
 	lever.position = Vector3(0.3, 0.9, -0.5)
 	cab.add_child(lever)
@@ -249,6 +322,13 @@ func _apply_turret() -> void:
 	turret.rotation.y = yaw
 	_boom_mesh.scale = Vector3(1, 1, boom_length)
 	_boom_mesh.position = Vector3(0, MAST_HEIGHT, -boom_length * 0.5)
+	_boom_tip.position = Vector3(0, MAST_HEIGHT, -boom_length)
+	# ram from low on the mast to a third of the way along the boom
+	var a := Vector3(0, MAST_HEIGHT * 0.45, -0.35)
+	var b := Vector3(0, MAST_HEIGHT - 0.2, -boom_length * 0.33)
+	_ram.position = (a + b) * 0.5
+	_ram.scale = Vector3(1, a.distance_to(b), 1)
+	_ram.rotation = Vector3(atan2(b.z - a.z, b.y - a.y), 0, 0)
 
 
 ## Clients: take the latest snapshot values (smoothing happens in _process).

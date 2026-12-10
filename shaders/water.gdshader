@@ -1,0 +1,93 @@
+shader_type spatial;
+render_mode blend_mix, depth_draw_always, cull_back, specular_schlick_ggx;
+
+// Stylised sea / tide pool water: gentle waves, fresnel, shoreline foam.
+
+uniform vec4 shallow_color : source_color = vec4(0.32, 0.62, 0.62, 1.0);
+uniform vec4 deep_color : source_color = vec4(0.08, 0.27, 0.38, 1.0);
+uniform vec4 foam_color : source_color = vec4(0.95, 0.95, 0.9, 1.0);
+uniform float wave_height = 0.12;
+uniform float wave_scale = 0.08;
+uniform float wave_speed = 0.6;
+uniform float depth_fade = 2.5;
+uniform float foam_width = 0.6;
+uniform float clarity = 0.65;
+uniform float sparkle = 1.0;
+
+uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+
+varying vec3 world_pos;
+
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+			mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+float waves(vec2 p, float t) {
+	float h = 0.0;
+	h += sin(p.x * 0.9 + t * 1.1) * 0.5;
+	h += sin(p.y * 1.3 - t * 0.8) * 0.35;
+	h += sin((p.x + p.y) * 2.1 + t * 1.7) * 0.15;
+	h += (noise(p * 1.5 + t * 0.3) - 0.5) * 0.6;
+	return h;
+}
+
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float t = TIME * wave_speed;
+	vec2 p = world_pos.xz * wave_scale * 10.0;
+	VERTEX.y += waves(p, t) * wave_height;
+}
+
+void fragment() {
+	float t = TIME * wave_speed;
+	vec2 p = world_pos.xz * wave_scale * 10.0;
+
+	// normal from the wave function
+	float e = 0.15;
+	float hx = waves(p + vec2(e, 0.0), t) - waves(p - vec2(e, 0.0), t);
+	float hz = waves(p + vec2(0.0, e), t) - waves(p - vec2(0.0, e), t);
+	vec3 n_world = normalize(vec3(-hx * wave_height * 4.0, 1.0, -hz * wave_height * 4.0));
+	// small ripples on top
+	float r1 = noise(world_pos.xz * 3.0 + vec2(t * 0.7, t * 0.4));
+	float r2 = noise(world_pos.xz * 5.0 - vec2(t * 0.5, t * 0.9));
+	n_world = normalize(n_world + vec3(r1 - 0.5, 0.0, r2 - 0.5) * 0.25);
+	NORMAL = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);
+
+	// how deep is the water behind this pixel?
+	float depth_raw = texture(depth_tex, SCREEN_UV).r;
+	vec4 ndc = vec4(SCREEN_UV * 2.0 - 1.0, depth_raw, 1.0);
+	vec4 view_behind = INV_PROJECTION_MATRIX * ndc;
+	view_behind.xyz /= view_behind.w;
+	float water_depth = clamp(-view_behind.z - (-VERTEX.z), 0.0, 100.0);
+
+	float depth_t = clamp(water_depth / depth_fade, 0.0, 1.0);
+	vec3 water = mix(shallow_color.rgb, deep_color.rgb, depth_t);
+
+	// let some of the seabed show through in the shallows
+	vec2 refr_uv = SCREEN_UV + n_world.xz * 0.01;
+	vec3 behind = texture(screen_tex, refr_uv).rgb;
+	water = mix(behind * shallow_color.rgb * 1.4, water, clamp(depth_t + (1.0 - clarity), 0.0, 1.0));
+
+	// foam along the edges where it meets mud, hulls, rocks
+	float foam_noise = noise(world_pos.xz * 2.5 + vec2(t * 0.6, -t * 0.4));
+	float foam = 1.0 - smoothstep(0.0, foam_width * (0.6 + foam_noise * 0.8), water_depth);
+	foam *= step(0.35, foam_noise + foam * 0.6);
+	water = mix(water, foam_color.rgb, clamp(foam, 0.0, 1.0) * 0.85);
+
+	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
+	ALBEDO = water;
+	ROUGHNESS = mix(0.05, 0.4, foam);
+	METALLIC = 0.0;
+	SPECULAR = 0.6 * sparkle;
+	ALPHA = clamp(0.82 + fresnel * 0.18 + foam * 0.2, 0.0, 1.0);
+	EMISSION = water * 0.05;
+}
