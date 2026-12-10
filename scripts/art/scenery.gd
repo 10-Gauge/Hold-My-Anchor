@@ -954,9 +954,9 @@ func _build_harbour() -> void:
 		car.position = Vector3(-40 + i * 26.0, 3.5, 81.5)
 		car.rotation.y = PI / 2 + _rng.randf_range(-0.1, 0.1)
 		town.add_child(car)
-	var tower := Kit.make("city/watertower.gltf", 14.0, Kit.HEIGHT)
-	tower.position = Vector3(-42, 7.5, 108)
-	town.add_child(tower)
+	var water_tower := Kit.make("city/watertower.gltf", 14.0, Kit.HEIGHT)
+	water_tower.position = Vector3(-42, 7.5, 108)
+	town.add_child(water_tower)
 	for i in 14:
 		var tree := Kit.make(["medieval/decoration/nature/tree_single_A.gltf", "medieval/decoration/nature/tree_single_B.gltf"][i % 2], _rng.randf_range(6.0, 9.0), Kit.HEIGHT)
 		tree.position = Vector3(_rng.randf_range(-85, 50), 7.5, _rng.randf_range(102, 112))
