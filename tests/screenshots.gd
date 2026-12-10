@@ -114,19 +114,6 @@ func _run() -> void:
 	await _capture("%02d_crew_side" % i)
 	i += 1
 
-	# debug views of the ink-line pass
-	var ink = world.find_child("InkLines", true, false)
-	if ink != null:
-		cam.global_position = Vector3(7.5, 2.6, -8.5)
-		cam.look_at(Vector3(1.5, 0.6, -14), Vector3.UP)
-		for dv in [1, 2]:
-			ink.material_override.set_shader_parameter("debug_view", dv)
-			await _wait(0.5)
-			await _capture("zz_ink_debug_%d" % dv)
-		ink.material_override.set_shader_parameter("debug_view", 0)
-	else:
-		print("screenshot: no InkLines node")
-
 	# the shop board, from the deck
 	world.money = 640
 	world.open_shop()

@@ -10,8 +10,8 @@ uniform vec3 line_color : source_color = vec3(0.13, 0.09, 0.08);
 uniform float strength = 1.0;
 uniform float depth_threshold = 0.08;
 uniform float normal_threshold = 0.45;
-uniform float fade_start = 35.0;
-uniform float fade_end = 110.0;
+uniform float fade_start = 22.0;
+uniform float fade_end = 80.0;
 uniform int debug_view = 0;
 
 void vertex() {
