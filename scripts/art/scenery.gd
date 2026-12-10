@@ -1745,25 +1745,46 @@ func _build_dock() -> void:
 		var line := Build.cylinder_mesh(0.03, 1.0, Props.ROPE, 6)
 		root.add_child(line)
 		Build.stretch_between(line, Vector3(4.9, DECK_Y + 0.8, z * 0.95), bollard.position + Vector3(0, 0.2, 0))
-	# lamp posts, crates and a fish stall along the quay
+	# lamp posts, crates, barrels and the odd parked car along the quay
 	for z in [-16.0, -2.0, 12.0]:
-		var lamp := Build.cylinder_mesh(0.07, 3.6, Color(0.12, 0.13, 0.12), 8)
-		lamp.position = Vector3(QUAY_EDGE + 2.0, DECK_Y + 1.8, z)
+		var lamp := Kit.make("city/streetlight.gltf", 4.6, Kit.HEIGHT)
+		lamp.position = Vector3(QUAY_EDGE + 1.6, DECK_Y, z)
+		lamp.rotation.y = -PI / 2  # arm out over the water
 		root.add_child(lamp)
-		var bulb := Build.sphere_mesh(0.18, Color.WHITE, 8)
-		bulb.material_override = Build.emissive(Color(1.0, 0.82, 0.5), 3.0)
-		bulb.position = lamp.position + Vector3(0, 1.9, 0)
-		root.add_child(bulb)
-	for i in 6:
-		var c := Props.crate(_rng.randf_range(0.6, 0.9))
+		var glow := OmniLight3D.new()
+		glow.light_color = Color(1.0, 0.82, 0.55)
+		glow.light_energy = 0.8
+		glow.omni_range = 7.0
+		glow.position = lamp.position + Vector3(-0.8, 4.2, 0)
+		root.add_child(glow)
+	var crate_models := ["medieval/decoration/props/crate_A_big.gltf", "medieval/decoration/props/crate_B_big.gltf", "medieval/decoration/props/crate_long_A.gltf",
+		"restaurant/crate_carrots.gltf", "restaurant/crate_potatoes.gltf", "spacebase/cargo_A.gltf"]
+	for i in 8:
+		var c := Kit.make(crate_models[i % crate_models.size()], _rng.randf_range(0.8, 1.2), Kit.WIDTH)
 		c.position = Vector3(QUAY_EDGE + _rng.randf_range(2.5, 4.5), DECK_Y, _rng.randf_range(10.0, 22.0) * (1 if i % 2 == 0 else -1))
 		c.rotation.y = _rng.randf() * TAU
-		root.add_child(c)
-		root.add_child(Build.static_collider(Vector3(0.8, 0.8, 0.8), c.position + Vector3(0, 0.4, 0)))
-	for i in 4:
-		var b := Props.barrel(Color(0.2, 0.42, 0.55))
-		b.position = Vector3(QUAY_EDGE + 3.2 + (i % 2) * 0.7, DECK_Y, -11.0 - (i / 2) * 0.7)
-		root.add_child(b)
+		root.add_child(Kit.solid(c))
+	for i in 5:
+		var b := Kit.make("dungeon/barrel_large.gltf.glb" if i % 2 == 0 else "medieval/decoration/props/barrel.gltf", 0.95, Kit.HEIGHT)
+		b.position = Vector3(QUAY_EDGE + 3.2 + (i % 2) * 0.75, DECK_Y, -11.0 - (i / 2) * 0.75)
+		root.add_child(Kit.solid(b))
+	var pile := Kit.make("dungeon/barrel_small_stack.gltf.glb", 1.4, Kit.HEIGHT)
+	pile.position = Vector3(QUAY_EDGE + 4.4, DECK_Y, -13.2)
+	root.add_child(Kit.solid(pile))
+	for i in 2:
+		var car := Kit.make(["city/car_sedan.gltf", "city/car_stationwagon.gltf"][i], 4.3)
+		car.position = Vector3(QUAY_EDGE + 8.5 + i * 2.6, DECK_Y, 18.0 + i * 0.6)
+		car.rotation.y = 0.05 * i
+		root.add_child(Kit.solid(car))
+	var bin := Kit.make("city/dumpster.gltf", 2.0)
+	bin.position = Vector3(QUAY_EDGE + 9.0, DECK_Y, -20.0)
+	bin.rotation.y = PI / 2
+	root.add_child(Kit.solid(bin))
+	for z in [-8.0, 4.0]:
+		var bench := Kit.make("city/bench.gltf", 1.9)
+		bench.position = Vector3(QUAY_EDGE + 2.6, DECK_Y, z)
+		bench.rotation.y = -PI / 2
+		root.add_child(bench)
 	_build_store(root)
 
 

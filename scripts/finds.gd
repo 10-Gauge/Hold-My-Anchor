@@ -27,7 +27,19 @@ const KINDS := [
 	["a pirate doubloon", 30, 2, "doubloon"],
 	["a jewelled goblet", 60, 1, "goblet"],
 	["a sunken king's crown", 150, 1, "crown"],
+	["an old iron key", 5, 6, "key"],
+	["a ship's lantern", 12, 3, "lantern"],
+	["a pirate's skull", 18, 2, "skull"],
 ]
+
+## Kinds drawn from the ready-made model library: [model, size in metres]
+const KIT_MODELS := {
+	"bottle": ["dungeon/bottle_A_labeled_green.gltf.glb", 0.3],
+	"coins": ["dungeon/coin_stack_small.gltf.glb", 0.14],
+	"key": ["dungeon/key.gltf.glb", 0.17],
+	"lantern": ["halloween/lantern_hanging.gltf", 0.34],
+	"skull": ["halloween/skull.gltf", 0.22],
+}
 
 ## rarity by value: common, uncommon, rare, legendary
 const TIER_NAMES := ["common", "uncommon", "rare", "legendary"]
@@ -263,6 +275,16 @@ func _beam(tier: int) -> Node3D:
 ## a glance: a hex bolt with its nut, a sardine tin rolled open, a pocket watch
 ## on its chain.
 static func model(kind: String) -> Node3D:
+	if KIT_MODELS.has(kind):
+		var km: Array = KIT_MODELS[kind]
+		var holder := Node3D.new()
+		var m := Kit.make(str(km[0]), float(km[1]))
+		if kind == "bottle" or kind == "key":
+			# lying on its side in the mud
+			m.rotation.z = PI / 2
+			m.position.y = Kit.size_of(m).x * 0.5
+		holder.add_child(m)
+		return holder
 	var n := Node3D.new()
 	var rust := Build.mat(Props.RUST, 0.8, 0.3, Build.Pattern.RUST)
 	var rust_dark := Build.mat(Props.RUST_DARK, 0.85, 0.3, Build.Pattern.RUST)
