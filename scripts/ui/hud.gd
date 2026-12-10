@@ -314,8 +314,8 @@ func _process(delta: float) -> void:
 ## Little gold coins that fly from the middle of the screen into the money
 ## counter on a big payday.
 func _fly_coins(count: int) -> void:
-	var target := _money.global_position + Vector2(18, _money.size.y * 0.5)
-	var centre := get_viewport_rect().size * Vector2(0.5, 0.55)
+	var target: Vector2 = _money.global_position + Vector2(18, _money.size.y * 0.5)
+	var centre: Vector2 = get_viewport_rect().size * Vector2(0.5, 0.55)
 	for i in count:
 		var c := Label.new()
 		c.text = "●"
@@ -325,9 +325,9 @@ func _fly_coins(count: int) -> void:
 		c.add_theme_constant_override("outline_size", 6)
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(c)
-		var start := centre + Vector2(randf_range(-80, 80), randf_range(-50, 50))
+		var start: Vector2 = centre + Vector2(randf_range(-80, 80), randf_range(-50, 50))
 		c.position = start
-		var mid := start.lerp(target, 0.5) + Vector2(randf_range(-120, 120), -140)
+		var mid: Vector2 = start.lerp(target, 0.5) + Vector2(randf_range(-120, 120), -140)
 		var tw := c.create_tween()
 		tw.tween_interval(i * 0.05)
 		tw.tween_method(func(t: float) -> void:
