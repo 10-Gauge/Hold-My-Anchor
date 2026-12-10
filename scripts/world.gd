@@ -139,6 +139,11 @@ var _last_shot_ms: Dictionary = {}
 var _rack_gun: Node3D
 
 var scenery: Node3D
+var _deck_extra := 0.0
+## crane boom reach for each barge level
+const BOOM_BY_BARGE := [12.0, 16.0, 20.0]
+## chance that a tide turns up one of the huge pieces, once the deck can take it
+const BIG_CHANCE := 0.35
 ## which salvage spot the barge is moored at (see Sites)
 var site := 0
 var sail_to := -1
@@ -426,11 +431,23 @@ func _build_bell_and_shop() -> void:
 
 
 func _in_drop_zone(p: Vector3) -> bool:
-	return absf(p.x) < 3.6 and p.z > -0.1 and p.z < 5.3 and p.y > DECK_Y - 0.5 and p.y < DECK_Y + 4.0
+	if p.y < DECK_Y - 0.5 or p.y > DECK_Y + 4.0:
+		return false
+	if absf(p.x) < 3.6 and p.z > -0.1 and p.z < 5.3:
+		return true
+	# the heavy-lift zone on the stern extension
+	return _deck_extra > 0.0 and absf(p.x) < 4.4 and p.z > BARGE_SIZE.z * 0.5 + 0.4 \
+		and p.z < BARGE_SIZE.z * 0.5 + _deck_extra - 0.4
 
 
 func on_deck(p: Vector3) -> bool:
-	return absf(p.x) < BARGE_SIZE.x * 0.5 and absf(p.z) < BARGE_SIZE.z * 0.5 and p.y > DECK_Y - 0.3
+	return absf(p.x) < BARGE_SIZE.x * 0.5 and p.z > -BARGE_SIZE.z * 0.5 \
+		and p.z < BARGE_SIZE.z * 0.5 + _deck_extra and p.y > DECK_Y - 0.3
+
+
+## How many metres of extra deck are bolted onto the stern.
+func deck_extra() -> float:
+	return _deck_extra
 
 
 func spawn_point(peer_id: int) -> Vector3:
@@ -914,18 +931,52 @@ func _refresh_salvage() -> void:
 	if Sites.is_dock(site):
 		return
 	var used: Array[Vector3] = []
+	var have_big := false
 	for s in salvage:
 		if s.active:
 			used.append(s.global_position)
+			if SalvageScript.BIG_KINDS.has(s.kind):
+				have_big = true
+	var barge_lvl := int(upgrades.get("barge", 0))
+	var big_kind := ""
+	if not have_big and barge_lvl >= 1 and _rng.randf() < BIG_CHANCE:
+		big_kind = "bus" if barge_lvl >= 2 and _rng.randf() < 0.5 else "wheelhouse"
 	for i in salvage.size():
 		var s := salvage[i]
 		if s.active and not _delivering.has(i):
 			continue
 		_delivering.erase(i)
-		s.set_kind(Sites.pick_kind(site, _rng))
+		if big_kind != "":
+			# the big piece claims the first free slot so it gets first pick of ground
+			s.set_kind(big_kind)
+			var big_spot := _pick_big_spot(used)
+			used.append(big_spot)
+			if big_kind == "bus":
+				used.append(big_spot + Vector3(3.5, 0, 0))
+				used.append(big_spot - Vector3(3.5, 0, 0))
+			s.bury_at(big_spot, PI / 2 if big_kind == "bus" else _rng.randf_range(-0.4, 0.4))
+			big_kind = ""
+			continue
+		var kind := Sites.pick_kind(site, _rng)
+		s.set_kind(kind)
 		var spot := _pick_burial_spot(used)
 		used.append(spot)
 		s.bury_at(spot, _rng.randf_range(-PI, PI))
+
+
+## Big pieces go off the bow, where the crane can reach them square-on.
+func _pick_big_spot(used: Array[Vector3]) -> Vector3:
+	var best := Vector3(0, 0, -13)
+	for attempt in 30:
+		var p := Vector3(_rng.randf_range(-6.0, 6.0), 0, _rng.randf_range(-15.5, -11.0))
+		var ok := true
+		for u in used:
+			if Vector2(p.x - u.x, p.z - u.z).length() < 7.0:
+				ok = false
+				break
+		if ok:
+			return p
+	return best
 
 
 func _pick_burial_spot(used: Array[Vector3]) -> Vector3:
@@ -1078,6 +1129,12 @@ func _apply_upgrades() -> void:
 	crane.max_slings = int(Upgrades.value("rig", int(upgrades.get("rig", 0))))
 	crane.level_assist = int(upgrades.get("rig", 0)) >= 3
 	drones.set_level(int(upgrades.get("drone", 0)))
+	var barge_lvl := clampi(int(upgrades.get("barge", 0)), 0, BOOM_BY_BARGE.size() - 1)
+	crane.boom_max = BOOM_BY_BARGE[barge_lvl]
+	var extra := float(Upgrades.value("barge", barge_lvl)) - BARGE_SIZE.z
+	if not is_equal_approx(extra, _deck_extra):
+		_deck_extra = extra
+		scenery.set_extension(extra)
 	if _shop != null and is_instance_valid(_shop):
 		_shop.refresh(money, upgrades)
 

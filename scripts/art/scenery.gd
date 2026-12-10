@@ -29,6 +29,8 @@ var site := -1
 var _wake: Array[CPUParticles3D] = []
 var _base_fog := 0.0022
 var ramp: Node3D
+## the stern rail comes off when a deck extension is bolted on
+var stern_rail: Node3D
 ## ramp angles about its hinge: resting on the mud, flat onto a quay, stowed up
 const RAMP_MUD := -0.31
 const RAMP_FLAT := 0.0
@@ -302,12 +304,15 @@ func _build_barge() -> void:
 	# bulwark rail: posts + a top rail, with an opening for the ramp
 	var rail_col := Color(0.85, 0.8, 0.68)
 	_rail_run(barge, Vector3(-hx + 0.1, 0, -hz + 0.1), Vector3(hx - 0.1, 0, -hz + 0.1), rail_col)
-	_rail_run(barge, Vector3(-hx + 0.1, 0, hz - 0.1), Vector3(hx - 0.1, 0, hz - 0.1), rail_col)
+	stern_rail = Node3D.new()
+	stern_rail.name = "SternRail"
+	barge.add_child(stern_rail)
+	_rail_run(stern_rail, Vector3(-hx + 0.1, 0, hz - 0.1), Vector3(hx - 0.1, 0, hz - 0.1), rail_col)
 	_rail_run(barge, Vector3(-hx + 0.1, 0, -hz + 0.1), Vector3(-hx + 0.1, 0, hz - 0.1), rail_col)
 	_rail_run(barge, Vector3(hx - 0.1, 0, -hz + 0.1), Vector3(hx - 0.1, 0, -1.6), rail_col)
 	_rail_run(barge, Vector3(hx - 0.1, 0, 1.6), Vector3(hx - 0.1, 0, hz - 0.1), rail_col)
 	# invisible walls along the rails so nobody (or nothing) slides off
-	barge.add_child(Build.static_collider(Vector3(BARGE_SIZE.x, 0.9, 0.2), Vector3(0, DECK_Y + 0.45, hz - 0.1)))
+	stern_rail.add_child(Build.static_collider(Vector3(BARGE_SIZE.x, 0.9, 0.2), Vector3(0, DECK_Y + 0.45, hz - 0.1)))
 	barge.add_child(Build.static_collider(Vector3(BARGE_SIZE.x, 0.9, 0.2), Vector3(0, DECK_Y + 0.45, -hz + 0.1)))
 	barge.add_child(Build.static_collider(Vector3(0.2, 0.9, BARGE_SIZE.z), Vector3(-hx + 0.1, DECK_Y + 0.45, 0)))
 	barge.add_child(Build.static_collider(Vector3(0.2, 0.9, 6.3), Vector3(hx - 0.1, DECK_Y + 0.45, -4.85)))
@@ -358,6 +363,116 @@ func _build_barge() -> void:
 	port_label.position = Vector3(0, 0.55, hz + 0.25)
 	port_label.modulate = Color(0.95, 0.9, 0.78)
 	barge.add_child(port_label)
+
+
+## Bolts `extra` metres of deck onto the stern (0 takes it off again). Its own
+## hull section, planks, rails, colliders and a striped heavy-lift drop zone.
+func set_extension(extra: float) -> void:
+	var barge := get_node_or_null("Barge") as Node3D
+	if barge == null:
+		return
+	var old := barge.get_node_or_null("Extension")
+	if old != null:
+		barge.remove_child(old)
+		old.queue_free()
+	if stern_rail != null:
+		stern_rail.visible = extra <= 0.0
+		for c in stern_rail.get_children():
+			if c is StaticBody3D:
+				for sh in c.get_children():
+					if sh is CollisionShape3D:
+						(sh as CollisionShape3D).disabled = extra > 0.0
+	if extra <= 0.0:
+		return
+	var hx := BARGE_SIZE.x * 0.5
+	var z0 := BARGE_SIZE.z * 0.5
+	var z1 := z0 + extra
+	var ext := Node3D.new()
+	ext.name = "Extension"
+	barge.add_child(ext)
+	# hull section: profile x is -z once the extrusion is turned side-on
+	var profile := PackedVector2Array([
+		Vector2(-(z0 - 0.4), DECK_Y - 0.02), Vector2(-(z0 - 0.9), 0.15),
+		Vector2(-(z1 - 1.3), 0.15), Vector2(-(z1 + 0.15), DECK_Y - 0.02),
+	])
+	var hull := Build.extrude(profile, BARGE_SIZE.x - 0.3, HULL_RED.darkened(0.08), 0.75)
+	hull.rotation.y = PI / 2
+	ext.add_child(hull)
+	var band_profile := PackedVector2Array([
+		Vector2(-(z0 - 0.7), 0.85), Vector2(-(z0 - 0.9), 0.15),
+		Vector2(-(z1 - 1.3), 0.15), Vector2(-(z1 - 0.65), 0.85),
+	])
+	var band := Build.extrude(band_profile, BARGE_SIZE.x - 0.26, HULL_DARK, 0.9)
+	band.rotation.y = PI / 2
+	ext.add_child(band)
+	# weld seam and bolt heads where the new section meets the old stern
+	for sx in [-1, 1]:
+		var seam := Build.box_mesh(Vector3(0.05, 1.7, 0.12), Props.RUST_DARK)
+		seam.position = Vector3(sx * (hx - 0.13), DECK_Y - 0.9, z0 + 0.05)
+		ext.add_child(seam)
+		for i in 6:
+			var bolt := Build.cylinder_mesh(0.045, 0.05, Color(0.3, 0.28, 0.26), 6)
+			bolt.rotation.z = PI / 2
+			bolt.position = Vector3(sx * (hx - 0.11), DECK_Y - 0.25 - i * 0.26, z0 + 0.22)
+			ext.add_child(bolt)
+		var stripe := Build.box_mesh(Vector3(0.04, 0.18, extra - 0.6), Color(0.92, 0.88, 0.78))
+		stripe.position = Vector3(sx * (hx - 0.13), DECK_Y - 0.35, (z0 + z1) * 0.5 - 0.2)
+		ext.add_child(stripe)
+		var t := Props.tire(0.42)
+		t.rotation.z = PI / 2
+		t.position = Vector3(sx * (hx + 0.05), DECK_Y - 0.8, z1 - 1.6)
+		ext.add_child(t)
+	# steel deck plate (different from the wooden planks so it reads as new)
+	var plate := Build.box_mesh(Vector3(BARGE_SIZE.x - 0.3, 0.08, extra + 0.1), Color(0.42, 0.42, 0.4), 0.6)
+	plate.position = Vector3(0, DECK_Y + 0.02, (z0 + z1) * 0.5 - 0.05)
+	ext.add_child(plate)
+	var tread := Color(0.36, 0.36, 0.35)
+	var rows := int(extra / 0.5)
+	for i in rows:
+		var bar := Build.box_mesh(Vector3(BARGE_SIZE.x - 0.6, 0.02, 0.05), tread, 0.5)
+		bar.position = Vector3(0, DECK_Y + 0.07, z0 + 0.25 + i * 0.5)
+		ext.add_child(bar)
+	# heavy-lift drop zone: black and yellow hazard border
+	var zx := 8.8
+	var zz := extra - 0.8
+	var zc := Vector3(0, DECK_Y + 0.08, (z0 + z1) * 0.5)
+	for side in 4:
+		var length := zx if side < 2 else zz
+		var n := int(round(length / 0.5))
+		for k in n:
+			var col := Color(0.95, 0.75, 0.1) if k % 2 == 0 else Color(0.08, 0.08, 0.08)
+			var sq := Build.box_mesh(Vector3(0.5 if side < 2 else 0.18, 0.012, 0.18 if side < 2 else 0.5), col, 0.7)
+			var along := -length * 0.5 + 0.25 + k * (length / n)
+			if side < 2:
+				sq.position = zc + Vector3(along, 0, (zz * 0.5) * (1 if side == 0 else -1))
+			else:
+				sq.position = zc + Vector3((zx * 0.5) * (1 if side == 2 else -1), 0, along)
+			ext.add_child(sq)
+	var label := Label3D.new()
+	label.text = "BIG LOADS"
+	label.font_size = 64
+	label.outline_size = 0
+	label.pixel_size = 0.01
+	label.modulate = Color(0.95, 0.75, 0.1, 0.85)
+	label.rotation.x = -PI / 2
+	label.position = zc + Vector3(0, 0.005, 0)
+	ext.add_child(label)
+	# rails round the new section and walls to match
+	var rail_col := Color(0.85, 0.8, 0.68)
+	_rail_run(ext, Vector3(-hx + 0.1, 0, z0 - 0.1), Vector3(-hx + 0.1, 0, z1 - 0.1), rail_col)
+	_rail_run(ext, Vector3(hx - 0.1, 0, z0 - 0.1), Vector3(hx - 0.1, 0, z1 - 0.1), rail_col)
+	_rail_run(ext, Vector3(-hx + 0.1, 0, z1 - 0.1), Vector3(hx - 0.1, 0, z1 - 0.1), rail_col)
+	ext.add_child(Build.static_collider(Vector3(BARGE_SIZE.x, 2.0, extra), Vector3(0, 1.0, (z0 + z1) * 0.5), "ExtensionHull"))
+	ext.add_child(Build.static_collider(Vector3(BARGE_SIZE.x, 0.9, 0.2), Vector3(0, DECK_Y + 0.45, z1 - 0.1)))
+	ext.add_child(Build.static_collider(Vector3(0.2, 0.9, extra), Vector3(-hx + 0.1, DECK_Y + 0.45, (z0 + z1) * 0.5)))
+	ext.add_child(Build.static_collider(Vector3(0.2, 0.9, extra), Vector3(hx - 0.1, DECK_Y + 0.45, (z0 + z1) * 0.5)))
+	# sternlight on a short pole
+	var pole := Build.cylinder_mesh(0.05, 1.6, rail_col, 6)
+	pole.position = Vector3(hx - 0.4, DECK_Y + 0.8, z1 - 0.3)
+	ext.add_child(pole)
+	var lamp := Build.sphere_mesh(0.12, Color(1.0, 0.95, 0.8), 8)
+	lamp.position = pole.position + Vector3(0, 0.85, 0)
+	ext.add_child(lamp)
 
 
 func _rail_run(parent: Node3D, a: Vector3, b: Vector3, color: Color) -> void:

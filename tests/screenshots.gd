@@ -261,6 +261,36 @@ func _run() -> void:
 	await _capture("%02d_rig_spreader" % i)
 	i += 1
 
+	# bigger barge: the heavy-lift stern deck with a bus parked on it, and a
+	# wheelhouse half dug out off the bow
+	crane.detach()
+	car.set_active(false)
+	world.upgrades["barge"] = 2
+	world._apply_upgrades()
+	var bus = world.salvage[1]
+	bus.set_kind("bus")
+	bus.bury_at(Vector3(0, 0, -30), 0.0)
+	bus.buried = false
+	bus.freeze = false
+	bus.global_transform = Transform3D(Basis(), Vector3(0.0, world.DECK_Y + 1.6, world.BARGE_SIZE.z * 0.5 + world.deck_extra() * 0.5))
+	bus.linear_velocity = Vector3.ZERO
+	bus.refresh_visuals()
+	var wh = world.salvage[2]
+	wh.set_kind("wheelhouse")
+	wh.bury_at(Vector3(-3.0, 0, -13.0), 0.25)
+	wh.add_dig(0.55)
+	await _wait(2.5)
+	cam.global_position = Vector3(11.0, 9.0, 24.0)
+	cam.look_at(Vector3(0.0, 2.0, 8.0), Vector3.UP)
+	await _wait(0.2)
+	await _capture("%02d_big_deck" % i)
+	i += 1
+	cam.global_position = Vector3(6.0, 6.5, -4.0)
+	cam.look_at(wh.global_position, Vector3.UP)
+	await _wait(0.2)
+	await _capture("%02d_wheelhouse_dig" % i)
+	i += 1
+
 	# the other salvage spots, and the sea chart at the wheel
 	world.hauls = 20
 	for spot in [1, 2, 3]:

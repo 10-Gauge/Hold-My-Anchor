@@ -435,6 +435,17 @@ func _sail_phase() -> void:
 					_finish(false, "couldn't buy at the dock shop")
 					return
 				_log("tied up at the dock, %d stands in the shop, bought %s" % [world._stands.size(), Upgrades.tier_name("luck", int(world.upgrades["luck"]))])
+				for tier in 2:
+					world.money = maxi(world.money, Upgrades.next_cost("barge", int(world.upgrades.get("barge", 0))))
+					world.request_buy("barge")
+				if int(world.upgrades.get("barge", 0)) != 2 or not is_equal_approx(world.crane.boom_max, 20.0):
+					_finish(false, "bigger barge didn't fit (level %d, boom %.1f)" % [int(world.upgrades.get("barge", 0)), world.crane.boom_max])
+					return
+				var stern_z: float = world.BARGE_SIZE.z * 0.5 + world.deck_extra()
+				if not world.on_deck(Vector3(0, world.DECK_Y + 0.1, stern_z - 1.0)) or not world._in_drop_zone(Vector3(0, world.DECK_Y + 1.0, stern_z - 3.0)):
+					_finish(false, "stern extension isn't walkable or isn't a drop zone")
+					return
+				_log("barge extended to %.0f m, boom reaches %.0f m" % [stern_z + world.BARGE_SIZE.z * 0.5, world.crane.boom_max])
 				_step = 0
 				_check_saving_and_settings()
 			elif _phase_t > world.SAIL_SECONDS + 4.0:

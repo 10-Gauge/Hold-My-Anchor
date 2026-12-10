@@ -38,7 +38,18 @@ const KINDS := {
 		"size": Vector3(1.2, 0.75, 3.8), "center_y": 0.0, "slop": 900.0,
 		"points": [[Vector3(0.0, 0.3, -1.95), 0.45], [Vector3(0.0, 0.3, 1.9), 0.55],
 			[Vector3(-0.6, 0.28, 0.0), 0.65], [Vector3(0.6, 0.28, 0.0), 0.65]]},
+	# only turn up once the barge is big enough to carry them
+	"wheelhouse": {"name": "trawler wheelhouse", "mass": 2600.0, "suction": 9000.0, "value": 1800,
+		"size": Vector3(3.0, 2.6, 2.6), "center_y": 0.0, "slop": 1200.0, "big": 1,
+		"points": [[Vector3(-1.3, 1.32, -1.1), 0.25], [Vector3(1.3, 1.32, 1.1), 0.3],
+			[Vector3(1.3, 1.32, -1.1), 0.35], [Vector3(-1.3, 1.32, 1.1), 0.4]]},
+	"bus": {"name": "old bus", "mass": 5200.0, "suction": 15000.0, "value": 3500,
+		"size": Vector3(2.5, 2.7, 8.0), "center_y": 0.0, "slop": 2500.0, "big": 2,
+		"points": [[Vector3(-1.0, 1.37, -3.4), 0.3], [Vector3(1.0, 1.37, 3.4), 0.35],
+			[Vector3(1.0, 1.37, -3.4), 0.4], [Vector3(-1.0, 1.37, 3.4), 0.45]]},
 }
+
+const BIG_KINDS := ["wheelhouse", "bus"]
 
 ## How much of the suction each sling count has to beat. Pulling from more
 ## points breaks the mud's grip more evenly.
@@ -130,6 +141,8 @@ func set_kind(new_kind: String) -> void:
 		"safe": _model = _model_safe()
 		"vending": _model = _model_vending()
 		"rowboat": _model = _model_rowboat()
+		"wheelhouse": _model = _model_wheelhouse()
+		"bus": _model = _model_bus()
 		_: _model = _model_car()
 	_model.name = "Model"
 	add_child(_model)
@@ -557,6 +570,116 @@ func _model_rowboat() -> Node3D:
 	holder.add_child(m)
 	_add_grime(holder, 6)
 	return holder
+
+
+func _model_wheelhouse() -> Node3D:
+	# the top of a sunk fishing trawler: cabin, windows, a wheel still inside
+	var m := Node3D.new()
+	var white := Color(0.82, 0.8, 0.72)
+	var blue := Color(0.2, 0.36, 0.5)
+	var body := Build.box_mesh(Vector3(3.0, 2.0, 2.6), white)
+	body.position.y = -0.3
+	m.add_child(body)
+	var skirt := Build.box_mesh(Vector3(3.05, 0.5, 2.65), blue)
+	skirt.position.y = -1.05
+	m.add_child(skirt)
+	var roof := Build.box_mesh(Vector3(3.3, 0.14, 2.9), blue)
+	roof.position.y = 0.77
+	m.add_child(roof)
+	var glass := Build.mat(Color(0.12, 0.18, 0.2), 0.1, 0.3)
+	for x in [-0.95, 0.0, 0.95]:
+		var w := Build.box_mesh(Vector3(0.75, 0.7, 0.04), Color(0.12, 0.18, 0.2))
+		w.material_override = glass
+		w.position = Vector3(x, 0.15, -1.31)
+		m.add_child(w)
+	for sz in [-1.0, 1.0]:
+		var w2 := Build.box_mesh(Vector3(0.04, 0.6, 0.8), Color(0.12, 0.18, 0.2))
+		w2.material_override = glass
+		w2.position = Vector3(sz * 1.51, 0.15, 0.3)
+		m.add_child(w2)
+	var wheel := Props.ships_wheel()
+	wheel.position = Vector3(0, -1.2, -0.5)
+	wheel.scale = Vector3.ONE * 0.9
+	m.add_child(wheel)
+	var mast := Build.cylinder_mesh(0.05, 1.6, Color(0.3, 0.3, 0.3), 6)
+	mast.position = Vector3(0.9, 1.6, 0.6)
+	mast.rotation.z = 0.25
+	m.add_child(mast)
+	var radar := Build.box_mesh(Vector3(0.8, 0.08, 0.15), Color(0.85, 0.85, 0.85))
+	radar.position = Vector3(1.1, 2.3, 0.6)
+	m.add_child(radar)
+	var name_label := Label3D.new()
+	name_label.text = "MARY ROSE II"
+	name_label.font_size = 64
+	name_label.outline_size = 0
+	name_label.pixel_size = 0.005
+	name_label.modulate = Color(0.15, 0.2, 0.3)
+	name_label.position = Vector3(0, -0.85, -1.34)
+	name_label.rotation.y = PI
+	m.add_child(name_label)
+	_add_grime(m, 14)
+	return m
+
+
+func _model_bus() -> Node3D:
+	# an old single-decker that went off the end of the harbour road
+	var m := Node3D.new()
+	var cream := Color(0.85, 0.8, 0.62)
+	var green := Color(0.2, 0.42, 0.3)
+	var lower := Build.box_mesh(Vector3(2.5, 1.2, 8.0), green, 0.6)
+	lower.position.y = -0.55
+	m.add_child(lower)
+	var upper := Build.box_mesh(Vector3(2.45, 1.2, 7.9), cream, 0.6)
+	upper.position.y = 0.6
+	m.add_child(upper)
+	var roof := Build.box_mesh(Vector3(2.3, 0.12, 7.7), cream.darkened(0.15))
+	roof.position.y = 1.26
+	m.add_child(roof)
+	var glass := Build.mat(Color(0.1, 0.15, 0.17), 0.1, 0.3)
+	for sx in [-1.0, 1.0]:
+		for k in 6:
+			var w := Build.box_mesh(Vector3(0.04, 0.75, 1.0), Color(0.1, 0.15, 0.17))
+			w.material_override = glass
+			w.position = Vector3(sx * 1.235, 0.6, -3.0 + k * 1.2)
+			m.add_child(w)
+	var screen := Build.box_mesh(Vector3(2.2, 0.9, 0.04), Color(0.1, 0.15, 0.17))
+	screen.material_override = glass
+	screen.position = Vector3(0, 0.55, -4.0)
+	m.add_child(screen)
+	var dest := Build.box_mesh(Vector3(1.6, 0.25, 0.05), Color(0.05, 0.05, 0.05))
+	dest.position = Vector3(0, 1.1, -4.02)
+	m.add_child(dest)
+	var dest_text := Label3D.new()
+	dest_text.text = "42  SALTMERE"
+	dest_text.font_size = 48
+	dest_text.outline_size = 0
+	dest_text.pixel_size = 0.004
+	dest_text.modulate = Color(1.0, 0.75, 0.2)
+	dest_text.position = Vector3(0, 1.1, -4.05)
+	dest_text.rotation.y = PI
+	m.add_child(dest_text)
+	for sx in [-0.85, 0.85]:
+		var lamp := Build.sphere_mesh(0.12, Color(0.95, 0.9, 0.7), 8)
+		lamp.position = Vector3(sx, -0.6, -4.02)
+		m.add_child(lamp)
+	for z in [-2.8, 2.6, 3.4]:
+		for sx in [-1.2, 1.2]:
+			var wheel_mesh := Build.cylinder_mesh(0.48, 0.3, Color(0.08, 0.08, 0.08), 14)
+			wheel_mesh.rotation.z = PI / 2
+			wheel_mesh.position = Vector3(sx, -1.05, z)
+			m.add_child(wheel_mesh)
+	var door := Build.box_mesh(Vector3(0.05, 1.9, 0.9), Color(0.1, 0.15, 0.17))
+	door.position = Vector3(1.255, -0.1, -3.1)
+	m.add_child(door)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4343
+	for i in 9:
+		var side := -1 if i % 2 == 0 else 1
+		var patch := Build.box_mesh(Vector3(0.03, rng.randf_range(0.2, 0.5), rng.randf_range(0.4, 1.2)), Props.RUST.darkened(rng.randf() * 0.3))
+		patch.position = Vector3(side * 1.26, rng.randf_range(-0.9, 0.2), rng.randf_range(-3.5, 3.5))
+		m.add_child(patch)
+	_add_grime(m, 22)
+	return m
 
 
 ## Barnacles and weed so everything looks like it's been down there a while.

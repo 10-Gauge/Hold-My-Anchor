@@ -11,7 +11,7 @@ extends Node3D
 
 const MAST_HEIGHT := 6.0
 const BOOM_MIN := 4.0
-const BOOM_MAX := 12.0
+const BOOM_MAX := 12.0  # standard boom; the bigger barge upgrades lengthen it
 const ROPE_MIN := 0.8
 const ROPE_MAX := 14.0
 const SWING_SPEED := 0.55    # rad/s
@@ -37,6 +37,7 @@ var tension_kg := 0.0
 var stalled := false
 ## how many points can be rigged to the hook at once (Rigging upgrades)
 var max_slings := 1
+var boom_max := BOOM_MAX
 ## the spreader bar keeps a properly rigged load riding level
 var level_assist := false
 
@@ -514,7 +515,7 @@ func _animate_cab(delta: float) -> void:
 	_sticks[1].rotation.x = lerpf(_sticks[1].rotation.x, -reel * 0.4, t)
 	var load_k := clampf(tension_kg / maxf(capacity_kg, 1.0), 0.0, 1.2)
 	_needles[0].rotation.y = lerpf(_needles[0].rotation.y, 2.2 - load_k * 3.6, t)
-	_needles[1].rotation.y = 2.2 - (boom_length - BOOM_MIN) / (BOOM_MAX - BOOM_MIN) * 4.4
+	_needles[1].rotation.y = 2.2 - (boom_length - BOOM_MIN) / (boom_max - BOOM_MIN) * 4.4
 	_needles[2].rotation.y = 2.2 - (rope_length - ROPE_MIN) / (ROPE_MAX - ROPE_MIN) * 4.4
 	_stall_lamp_mat.emission_energy_multiplier = 3.0 if stalled and fmod(Time.get_ticks_msec() / 250.0, 2.0) < 1.0 else 0.0
 	_freshener.rotation.z = sin(Time.get_ticks_msec() / 700.0) * 0.15 - swing * 0.3
@@ -579,7 +580,7 @@ func server_step(delta: float) -> void:
 		inp = _input
 
 	yaw = wrapf(yaw + inp.x * SWING_SPEED * delta, -PI, PI)
-	boom_length = clampf(boom_length + inp.y * BOOM_SPEED * delta, BOOM_MIN, BOOM_MAX)
+	boom_length = clampf(boom_length + inp.y * BOOM_SPEED * delta, BOOM_MIN, boom_max)
 
 	var reel := inp.z  # +1 raises the hook, -1 lowers it
 	stalled = reel > 0.0 and tension_kg > capacity_kg

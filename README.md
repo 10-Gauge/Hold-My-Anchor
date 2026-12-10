@@ -43,7 +43,7 @@ Press F5 and two windows open, already connected.
 
 Every round is one tide.
 
-- **High tide.** The barge floats and nothing's reachable. Spend your money at the shop board on the wheelhouse (E), plan, then ring the tide bell (E) when the crew's ready.
+- **High tide.** The barge floats and nothing's reachable. Sail to the harbour dock at the ship's wheel (E) to shop, plan, then ring the tide bell (E) when the crew's ready.
 - **Low tide.** The sea drains away for 12 minutes (longer with upgrades, or double with the host's Slack Tide setting). Three pieces of salvage are buried within crane reach: a rusty car, an upright piano, a ship's safe, a vending machine or a sunken rowboat. Small finds glint all over the mud. The sea starts creeping back with a minute's warning.
 - **Flood.** Anyone still on the mud gets plonked back on deck, the crew gets a tide report, and anything half-dug stays put for next time. Nothing is ever lost.
 
@@ -56,9 +56,9 @@ Hauling something big:
 5. **Haul.** Reel in. If the winch stalls, it's still too stuck, so keep digging. Cars and boats come up full of mud and weigh more until it pours out, so hold them up for a few seconds. Once the mud lets go, swing it over the deck and lower it onto the yellow drop zone.
 6. **Unclip.** Operator presses X to let go, or the spotter unclips with E. It has to be sitting still in the zone, unclipped, to pay out. Set it down the right way up for a 20% tidy-work bonus. Safes sometimes have cash inside.
 
-Small finds get picked up just by walking over them. Your bag holds 6 to start; walk up to the **FINDS** crate by the wheelhouse and they tip in for cash. The crate fills up over the whole voyage. Every big haul that pays out gets cut up and thrown on the **junk heap** at the stern, so the barge slowly turns into a floating scrapyard.
+Small finds get picked up by looking at them and pressing E. Your bag holds 6 to start; walk up to the **FINDS** crate by the wheelhouse and they tip in for cash. The crate fills up over the whole voyage. Every big haul that pays out gets cut up and thrown on the **junk heap** at the stern, so the barge slowly turns into a floating scrapyard.
 
-The shop sells ten upgrade tracks for the whole crew: bigger bags, better shovels, a faster winch, crane capacity, rigging (two-leg sling, four-leg bridle, spreader bar), a longer low tide, a magnet rake, lucky charms, a sonar buoy (more finds per tide) and **salvage drones**. Drones fly out on their own at low tide, grab small finds off the mud and drop them in the crate (one drone, then a claw that carries three, then a second drone, then a swarm of four).
+The shop is a walk-in store on the harbour dock: drop the ramp with the lever, walk up to any item on display to see what it does and what it costs, and press E to buy. It sells eleven upgrade tracks for the whole crew: bigger bags, better shovels, a faster winch, crane capacity, rigging (two-leg sling, four-leg bridle, spreader bar), a longer low tide, a magnet rake, lucky charms, a sonar buoy (more finds per tide), a **bigger barge** and **salvage drones**. The bigger barge bolts a steel heavy-lift deck onto the stern (5 m, then 9 m) with its own drop zone and a longer crane boom, and once it's fitted the flats start giving up huge pieces off the bow: a trawler's wheelhouse, then a whole bus. Drones fly out on their own at low tide, grab small finds off the mud and drop them in the crate (one drone, then a claw that carries three, then a second drone, then a swarm of four).
 
 **Sailing.** At high tide, press E at the ship's wheel in front of the wheelhouse to open the sea chart and pick a salvage spot. Each spot has its own mix of big salvage and pays more the further out it is: Mudlark Bay (home), Bonehulk Shoal (opens after 3 big hauls), Rustbucket Reach (8) and Saltmere Edge (15). Half-dug salvage stays where you left it until you sail back.
 
