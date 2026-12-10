@@ -147,7 +147,7 @@ void fragment() {
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
 	// two bands and a soft terminator
-	float band = smoothstep(-0.02, 0.06, ndl) * 0.72 + smoothstep(0.42, 0.5, ndl) * 0.28;
+	float band = smoothstep(-0.02, 0.06, ndl) * 0.55 + smoothstep(0.32, 0.38, ndl) * 0.25 + smoothstep(0.66, 0.72, ndl) * 0.2;
 	float atten = ATTENUATION;
 	if (LIGHT_IS_DIRECTIONAL) {
 		atten = smoothstep(0.25, 0.45, ATTENUATION);
