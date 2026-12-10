@@ -623,7 +623,7 @@ func _animate_ramp(delta: float) -> void:
 ## Puts the stock out on its stands while we're at the dock, keeps the price
 ## tags right, and shows the card for whatever the local sailor is eyeing.
 func _update_store() -> void:
-	var want := scenery.site == Sites.DOCK
+	var want: bool = scenery.site == Sites.DOCK
 	if want and _store == null:
 		_build_store_stock()
 	elif not want and _store != null:
