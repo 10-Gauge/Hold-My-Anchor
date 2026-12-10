@@ -293,6 +293,30 @@ func _run() -> void:
 	await _wait(0.2)
 	await _capture("%02d_big_deck" % i)
 	i += 1
+	# the mini excavator off the bow ramp, scooping at the half-dug wheelhouse
+	world.upgrades["excavator"] = 1
+	world._apply_upgrades()
+	var ex = world.excavator
+	ex.ramp_k = 1.0
+	ex.position = Vector3(-3.0, 0.0, -9.2)
+	ex.yaw = PI
+	ex.rotation.y = PI
+	ex.scoop_t = 0.42
+	await _wait(0.5)
+	ex.scoop_t = 0.42
+	cam.global_position = Vector3(4.5, 3.4, -6.0)
+	cam.look_at(Vector3(-3.0, 1.0, -11.0), Vector3.UP)
+	await _wait(0.2)
+	ex.scoop_t = 0.42
+	await _capture("%02d_excavator" % i)
+	i += 1
+	ex.park()
+	ex.scoop_t = 0.0
+	cam.global_position = Vector3(9.5, 5.5, 26.0)
+	cam.look_at(Vector3(2.0, 2.0, 15.0), Vector3.UP)
+	await _wait(0.3)
+	await _capture("%02d_excavator_parked" % i)
+	i += 1
 	cam.global_position = Vector3(6.0, 6.5, -4.0)
 	cam.look_at(wh.global_position, Vector3.UP)
 	await _wait(0.2)

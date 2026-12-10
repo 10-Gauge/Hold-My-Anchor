@@ -12,6 +12,7 @@ const TURN := 1.0           # rad/s, spinning on the spot
 const REACH := 4.6          # how far from the bucket tip it can dig into salvage
 const SCOOP_TIME := 1.2     # one full scoop: reach, curl, lift, dump
 const SCOOP_DIG := 0.16     # dig progress per scoop (a steel spade does 0.07)
+const RAMP_X := 3.0         # the bow ramp sits off to starboard, clear of the drop zone
 const RAMP_LEN := 6.2
 const RAMP_HALF_W := 1.45
 const RAMP_DROP := 2.05     # deck down to the mud
@@ -298,7 +299,7 @@ func _build_ramp() -> void:
 
 ## Where it sits on the heavy-lift deck, facing the bow ramp.
 func park_position() -> Vector3:
-	return Vector3(0.0, DECK_Y, deck_max_z - 2.4)
+	return Vector3(RAMP_X, DECK_Y, deck_max_z - 2.2)
 
 
 func set_deck(half_x: float, min_z: float, max_z: float) -> void:
@@ -363,7 +364,7 @@ func set_operator_input(v: Vector2) -> void:
 
 ## Height of whatever's under the tracks at p, or NAN if it can't go there.
 func ground_at(p: Vector3, from: Vector3, low_tide: bool) -> float:
-	var on_ramp_lane := absf(p.x) < RAMP_HALF_W - 0.55
+	var on_ramp_lane := absf(p.x - RAMP_X) < RAMP_HALF_W - 0.55
 	var dz := p.z - deck_max_z
 	var deck_footprint := absf(p.x) < deck_half_x + 0.3 and p.z > deck_min_z - 0.3 and p.z < deck_max_z
 	var was_on_deck := from.y > DECK_Y - 0.4
@@ -472,7 +473,7 @@ func _process(delta: float) -> void:
 	# the bow ramp hangs off the end of the heavy-lift deck
 	_ramp.visible = deck_max_z > 9.0
 	var parent3d := get_parent() as Node3D
-	var base := Transform3D(Basis.IDENTITY, Vector3(0, DECK_Y - 0.06, deck_max_z))
+	var base := Transform3D(Basis.IDENTITY, Vector3(RAMP_X, DECK_Y - 0.06, deck_max_z))
 	if parent3d != null:
 		base = parent3d.global_transform * base
 	var angle := lerpf(-1.45, asin(RAMP_DROP / RAMP_LEN), ramp_k)
