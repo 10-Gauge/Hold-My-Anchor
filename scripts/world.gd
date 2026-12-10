@@ -1522,7 +1522,9 @@ func _process(delta: float) -> void:
 	_update_audio(delta)
 	for p in players_root.get_children():
 		if p is PlayerScript:
-			(p as PlayerScript).set_gun(gun_holder == (p as PlayerScript).peer_id)
+			var ps := p as PlayerScript
+			ps.set_gun(gun_holder == ps.peer_id)
+			ps.set_health_fraction(float(health.get(ps.peer_id, MAX_HEALTH)) / MAX_HEALTH)
 	_rack_gun.visible = has_shotgun and gun_holder == 0
 	if whales_saved > 0:
 		for p in players_root.get_children():

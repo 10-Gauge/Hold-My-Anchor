@@ -195,6 +195,8 @@ func _run() -> void:
 	clam.position = world.whale.to_global(Vector3(3.9, 0, 4.4))
 	clam.position.y = 0.0
 	world.health[1] = 45
+	world.health[955] = 35  # Mags has had a rough tide
+	world.health[960] = 80
 	world.hud.splat()
 	cam.global_position = world.whale.to_global(Vector3(8.6, 1.7, 7.4))
 	cam.look_at(world.whale.to_global(Vector3(1.8, 1.6, 2.2)), Vector3.UP)

@@ -27,7 +27,7 @@ const TRACKS := [
 		"base": 18.0, "tiers": [[150, "Rabbit's foot", 28.0], [500, "Mermaid's comb", 42.0]]},
 	{"id": "sonar", "name": "Sonar Buoy", "unit": "finds per tide",
 		"desc": "How many small finds turn up on the mud each low tide.",
-		"base": 30, "tiers": [[200, "Sonar buoy", 45], [650, "Metal detector", 65], [1500, "Side-scan sonar", 90]]},
+		"base": 120, "tiers": [[200, "Sonar buoy", 170], [650, "Metal detector", 230], [1500, "Side-scan sonar", 320]]},
 	{"id": "drone", "name": "Salvage Drones", "unit": "drones",
 		"desc": "Little bucket-copters that fly out at low tide, grab small finds and drop them in the crate. Upgrades carry more and fly faster.",
 		"base": 0, "tiers": [[650, "Bucket drone", 1], [1500, "Grabby claw (carries 3)", 1], [3200, "Second drone", 2], [6500, "Drone swarm", 4]]},

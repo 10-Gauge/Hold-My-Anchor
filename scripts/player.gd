@@ -45,6 +45,12 @@ var _gun_kick := 0.0
 var _shot_cd := 0.0
 var _splat: Node3D
 var _splat_t := 0.0
+var _hp_root: Node3D
+var _hp_fill: MeshInstance3D
+var _hp_fill_mesh: QuadMesh
+var _hp_shown := 1.0
+var _hp_target := 1.0
+const HP_BAR_W := 0.62
 
 
 func _ready() -> void:
@@ -78,6 +84,9 @@ func _ready() -> void:
 	_signal_label.visible = false
 	add_child(_signal_label)
 
+	if not is_multiplayer_authority():
+		_build_health_bar()
+
 	if is_multiplayer_authority():
 		camera = Camera3D.new()
 		camera.position = Vector3(0, EYE_HEIGHT, 0)
@@ -110,6 +119,14 @@ func _process(delta: float) -> void:
 		_gun_kick = move_toward(_gun_kick, 0.0, delta * 5.0)
 		_gun.position = _gun.get_meta("rest") + Vector3(0, _gun_kick * 0.05, _gun_kick * 0.14)
 		_gun.rotation.x = _gun_kick * 0.35
+	if _hp_root != null:
+		_hp_shown = move_toward(_hp_shown, _hp_target, delta * 1.5)
+		_hp_fill_mesh.size.x = HP_BAR_W * _hp_shown
+		_hp_fill_mesh.center_offset.x = -HP_BAR_W * (1.0 - _hp_shown) * 0.5
+		var mat := _hp_fill.material_override as StandardMaterial3D
+		mat.albedo_color = Color(0.3, 0.85, 0.35).lerp(Color(0.9, 0.2, 0.15), 1.0 - _hp_shown) if _hp_shown > 0.35 \
+			else Color(0.9, 0.2, 0.15).lerp(Color(1.0, 0.8, 0.2), 0.5 + sin(_t * 8.0) * 0.5)
+		_hp_root.visible = not knocked
 	if _splat != null:
 		_splat_t -= delta
 		if _splat_t <= 0.0:
@@ -150,6 +167,42 @@ func add_necklace() -> void:
 ## Screen shake (0..1). Adds up, so a big bang on top of digging hits harder.
 func add_shake(amount: float) -> void:
 	_shake = clampf(_shake + amount, 0.0, 1.0)
+
+
+## Teammates see a little health bar under your name.
+func _build_health_bar() -> void:
+	_hp_root = Node3D.new()
+	_hp_root.position = Vector3(0, 2.2, 0)
+	add_child(_hp_root)
+	var back := MeshInstance3D.new()
+	var bm := QuadMesh.new()
+	bm.size = Vector2(HP_BAR_W + 0.05, 0.1)
+	back.mesh = bm
+	back.material_override = _bar_mat(Color(0.08, 0.05, 0.04, 0.85), 0)
+	back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hp_root.add_child(back)
+	_hp_fill_mesh = QuadMesh.new()
+	_hp_fill_mesh.size = Vector2(HP_BAR_W, 0.06)
+	_hp_fill = MeshInstance3D.new()
+	_hp_fill.mesh = _hp_fill_mesh
+	_hp_fill.material_override = _bar_mat(Color(0.3, 0.85, 0.35), 1)
+	_hp_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hp_root.add_child(_hp_fill)
+
+
+func _bar_mat(color: Color, priority: int) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.albedo_color = color
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.render_priority = priority
+	m.no_depth_test = false
+	return m
+
+
+func set_health_fraction(k: float) -> void:
+	_hp_target = clampf(k, 0.0, 1.0)
 
 
 func set_knocked(on: bool) -> void:

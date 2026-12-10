@@ -5,6 +5,14 @@ extends Node3D
 
 ## name, value, weight (how common), builder
 const KINDS := [
+	["a rusty bolt", 1, 16, "bolt"],
+	["a bent spoon", 1, 11, "spoon"],
+	["a bit of sea glass", 2, 12, "seaglass"],
+	["a length of chain", 2, 10, "chain"],
+	["a bit of copper pipe", 3, 9, "pipe"],
+	["a brass button", 3, 7, "button"],
+	["a fishing lure", 4, 5, "lure"],
+	["an old padlock", 5, 4, "padlock"],
 	["a bottle", 2, 10, "bottle"],
 	["a soggy boot", 1, 10, "boot"],
 	["a tin of mystery fish", 3, 8, "tin"],
@@ -53,11 +61,20 @@ func spawn(seed_value: int, count: int) -> void:
 		total_weight += int(k[2])
 	var placed := 0
 	var tries := 0
+	var cluster_centre := Vector3.ZERO
+	var cluster_left := 0
 	while placed < count and tries < count * 20:
 		tries += 1
-		var a := rng.randf() * TAU
-		var r := sqrt(rng.randf_range(AREA_MIN_R * AREA_MIN_R, AREA_MAX_R * AREA_MAX_R))
-		var pos := Vector3(cos(a) * r, 0.0, sin(a) * r * 0.8 - 6.0)
+		# finds come in little patches (a spilled toolbox, a burst bag) plus strays
+		if cluster_left <= 0:
+			var a := rng.randf() * TAU
+			var r := sqrt(rng.randf_range(AREA_MIN_R * AREA_MIN_R, AREA_MAX_R * AREA_MAX_R))
+			cluster_centre = Vector3(cos(a) * r, 0.0, sin(a) * r * 0.8 - 6.0)
+			cluster_left = 1 if rng.randf() < 0.35 else rng.randi_range(3, 7)
+		var pos := cluster_centre
+		if placed > 0 and cluster_left > 0:
+			pos += Vector3(rng.randf_range(-2.2, 2.2), 0.0, rng.randf_range(-2.2, 2.2))
+		cluster_left -= 1
 		if _blocked(pos):
 			continue
 		var pick := rng.randi() % total_weight
@@ -158,6 +175,70 @@ func _glint() -> MeshInstance3D:
 static func model(kind: String) -> Node3D:
 	var n := Node3D.new()
 	match kind:
+		"bolt":
+			var shaft := Build.cylinder_mesh(0.018, 0.14, Props.RUST, 6)
+			shaft.material_override = Build.mat(Props.RUST, 0.8, 0.3, Build.Pattern.RUST)
+			shaft.rotation.z = PI / 2
+			n.add_child(shaft)
+			var head := Build.cylinder_mesh(0.035, 0.03, Props.RUST_DARK, 6)
+			head.rotation.z = PI / 2
+			head.position.x = 0.075
+			n.add_child(head)
+		"spoon":
+			var handle := Build.box_mesh(Vector3(0.16, 0.008, 0.02), Color(0.78, 0.78, 0.8), 0.3)
+			handle.rotation.z = 0.25
+			n.add_child(handle)
+			var bowl := Build.sphere_mesh(0.035, Color(0.8, 0.8, 0.82), 8)
+			bowl.material_override = Build.mat(Color(0.8, 0.8, 0.82), 0.25, 0.8)
+			bowl.scale = Vector3(1.3, 0.35, 1.0)
+			bowl.position.x = -0.1
+			n.add_child(bowl)
+		"seaglass":
+			for i in 3:
+				var c: Color = [Color(0.4, 0.75, 0.6), Color(0.55, 0.75, 0.85), Color(0.75, 0.85, 0.7)][i]
+				var g := Build.sphere_mesh(0.03, c, 6)
+				g.material_override = Build.mat(c, 0.15, 0.0)
+				g.scale = Vector3(1.3, 0.5, 1.0)
+				g.position = Vector3(i * 0.05 - 0.05, 0, (i % 2) * 0.04)
+				n.add_child(g)
+		"chain":
+			for i in 4:
+				var link := Build.torus_mesh(0.012, 0.035, Props.RUST, 8)
+				link.material_override = Build.mat(Props.RUST, 0.85, 0.3, Build.Pattern.RUST)
+				link.position.x = i * 0.05 - 0.075
+				link.rotation.x = PI / 2 if i % 2 == 0 else 0.0
+				n.add_child(link)
+		"pipe":
+			var cp := Build.cylinder_mesh(0.025, 0.24, Color(0.72, 0.42, 0.25), 8)
+			cp.material_override = Build.mat(Color(0.72, 0.42, 0.25), 0.35, 0.8)
+			cp.rotation.z = PI / 2
+			n.add_child(cp)
+			var verdigris := Build.cylinder_mesh(0.027, 0.06, Color(0.35, 0.6, 0.5), 8)
+			verdigris.rotation.z = PI / 2
+			verdigris.position.x = 0.07
+			n.add_child(verdigris)
+		"button":
+			var b := Build.cylinder_mesh(0.04, 0.015, Color(0.85, 0.65, 0.25), 12)
+			b.material_override = Build.mat(Color(0.85, 0.65, 0.25), 0.25, 0.9)
+			n.add_child(b)
+			var anchor_mark := Build.box_mesh(Vector3(0.012, 0.018, 0.04), Color(0.5, 0.35, 0.12))
+			n.add_child(anchor_mark)
+		"lure":
+			var body := Build.capsule_mesh(0.02, 0.12, Color(0.95, 0.4, 0.15))
+			body.rotation.z = PI / 2
+			n.add_child(body)
+			var stripe := Build.cylinder_mesh(0.021, 0.02, Color(0.95, 0.95, 0.9), 8)
+			stripe.rotation.z = PI / 2
+			n.add_child(stripe)
+			var hook := Build.torus_mesh(0.004, 0.02, Color(0.6, 0.6, 0.62), 6)
+			hook.position = Vector3(0.07, -0.015, 0)
+			n.add_child(hook)
+		"padlock":
+			var lock := Build.box_mesh(Vector3(0.09, 0.08, 0.04), Color(0.55, 0.45, 0.25), 0.4)
+			n.add_child(lock)
+			var shackle := Build.torus_mesh(0.008, 0.035, Props.RUST, 8)
+			shackle.position.y = 0.05
+			n.add_child(shackle)
 		"bottle":
 			var b := Build.cylinder_mesh(0.07, 0.24, Color(0.25, 0.55, 0.3, 0.85), 8)
 			b.material_override = Build.mat(Color(0.25, 0.55, 0.3), 0.1)

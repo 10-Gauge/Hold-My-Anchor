@@ -31,6 +31,7 @@ func _ready() -> void:
 	_build_barge()
 	_build_harbour()
 	_build_flats_dressing()
+	_build_seabed_junk()
 	_build_gulls()
 	Settings.changed.connect(_apply_quality)
 	_apply_quality()
@@ -728,6 +729,161 @@ func _build_flats_dressing() -> void:
 		var clump := Props.seaweed_clump(_rng)
 		clump.position = Vector3(_rng.randf_range(-8, 8), 0, _rng.randf_range(-19, -10))
 		dressing.add_child(clump)
+
+
+# --- Seabed clutter -------------------------------------------------------------------
+# Half-sunk junk, weed and a carpet of shells and worm casts around the dig
+# area, so the flats look like a tide has actually been going in and out.
+# None of it is collectable or solid; it's there to look at.
+
+func _seabed_spot(min_r: float, max_r: float, keep_clear_of_dig: bool) -> Vector3:
+	for attempt in 30:
+		var a := _rng.randf() * TAU
+		var r := sqrt(_rng.randf_range(min_r * min_r, max_r * max_r))
+		var p := Vector3(cos(a) * r, 0.0, sin(a) * r * 0.85 - 6.0)
+		if absf(p.x) < 7.5 and p.z > -10.5 and p.z < 11.0:
+			continue  # the barge and right round it
+		if p.x > 4.0 and p.x < 13.5 and absf(p.z) < 3.0:
+			continue  # the ramp
+		if keep_clear_of_dig and absf(p.x) < 12.5 and p.z > -17.5 and p.z < 2.5:
+			continue  # where the big salvage gets buried
+		return p
+	return Vector3(40, 0, 40)
+
+
+func _build_seabed_junk() -> void:
+	var junk := Node3D.new()
+	junk.name = "SeabedJunk"
+	add_child(junk)
+	var paint := [Color(0.2, 0.42, 0.55), Color(0.7, 0.25, 0.15), Color(0.3, 0.45, 0.3), Color(0.75, 0.6, 0.2)]
+
+	for i in 26:
+		var t := Props.tire(_rng.randf_range(0.35, 0.5))
+		t.position = _seabed_spot(9.0, 48.0, true) + Vector3(0, -0.12, 0)
+		t.rotation = Vector3(_rng.randf_range(-0.35, 0.35), _rng.randf() * TAU, _rng.randf_range(-0.35, 0.35))
+		junk.add_child(t)
+	for i in 22:
+		var plank := Build.box_mesh(Vector3(_rng.randf_range(0.8, 1.8), 0.06, _rng.randf_range(0.14, 0.24)), Props.WOOD.darkened(_rng.randf_range(0.1, 0.4)))
+		plank.position = _seabed_spot(9.0, 48.0, false) + Vector3(0, 0.0, 0)
+		plank.rotation = Vector3(_rng.randf_range(-0.15, 0.15), _rng.randf() * TAU, _rng.randf_range(-0.25, 0.25))
+		junk.add_child(plank)
+	for i in 14:
+		var b := Props.barrel(paint[_rng.randi() % paint.size()].darkened(0.25))
+		b.position = _seabed_spot(11.0, 48.0, true) + Vector3(0, 0.12, 0)
+		b.rotation = Vector3(PI / 2 + _rng.randf_range(-0.2, 0.2), _rng.randf() * TAU, 0)
+		junk.add_child(b)
+	for i in 10:
+		var c := Props.crate(_rng.randf_range(0.5, 0.8), Props.WOOD.darkened(0.25))
+		c.position = _seabed_spot(11.0, 48.0, true) + Vector3(0, -0.25, 0)
+		c.rotation = Vector3(_rng.randf_range(-0.3, 0.3), _rng.randf() * TAU, _rng.randf_range(-0.3, 0.3))
+		junk.add_child(c)
+	for i in 10:
+		junk.add_child(_lobster_pot(_seabed_spot(10.0, 48.0, true)))
+	for i in 10:
+		var buoy := Build.sphere_mesh(_rng.randf_range(0.2, 0.32), [Color(0.95, 0.45, 0.1), Color(0.9, 0.85, 0.2), Color(0.9, 0.9, 0.88)][_rng.randi() % 3], 12)
+		buoy.position = _seabed_spot(9.0, 48.0, false) + Vector3(0, 0.08, 0)
+		junk.add_child(buoy)
+	for i in 8:
+		var pipe := Build.cylinder_mesh(_rng.randf_range(0.12, 0.2), _rng.randf_range(1.5, 3.0), Props.RUST, 10)
+		pipe.material_override = Build.mat(Props.RUST, 0.85, 0.3, Build.Pattern.RUST)
+		pipe.position = _seabed_spot(12.0, 48.0, true) + Vector3(0, 0.05, 0)
+		pipe.rotation = Vector3(PI / 2, _rng.randf() * TAU, _rng.randf_range(-0.1, 0.1))
+		junk.add_child(pipe)
+	for i in 50:
+		var s := _rng.randf_range(0.15, 0.6)
+		var shade := _rng.randf_range(0.32, 0.5)
+		var r := Props.rock(Vector3(s, s * _rng.randf_range(0.4, 0.8), s * _rng.randf_range(0.7, 1.2)), Color(shade, shade * 0.97, shade * 0.9), _rng)
+		r.position = _seabed_spot(8.0, 48.0, false)
+		junk.add_child(r)
+	for i in 70:
+		var clump := Props.seaweed_clump(_rng)
+		clump.position = _seabed_spot(8.0, 48.0, false)
+		junk.add_child(clump)
+
+	# carpets of tiny stuff, drawn in one go each
+	_scatter(junk, _shell_mesh(), 2600, [Color(0.93, 0.9, 0.82), Color(0.85, 0.75, 0.62), Color(0.7, 0.62, 0.6), Color(0.95, 0.85, 0.75)], 0.6, 1.4)
+	_scatter(junk, _pebble_mesh(), 1800, [Color(0.45, 0.43, 0.4), Color(0.35, 0.33, 0.3), Color(0.55, 0.5, 0.45)], 0.5, 1.8)
+	_scatter(junk, _wormcast_mesh(), 600, [Color(0.36, 0.28, 0.2), Color(0.42, 0.33, 0.24)], 0.7, 1.3)
+
+
+func _lobster_pot(at: Vector3) -> Node3D:
+	var n := Node3D.new()
+	n.position = at + Vector3(0, 0.05, 0)
+	n.rotation = Vector3(0, _rng.randf() * TAU, _rng.randf_range(-0.2, 0.2))
+	var base := Build.box_mesh(Vector3(0.7, 0.04, 0.45), Props.WOOD_DARK)
+	n.add_child(base)
+	for k in 4:
+		var hoop := Build.torus_mesh(0.2, 0.23, Color(0.25, 0.3, 0.28), 12)
+		hoop.rotation.z = PI / 2
+		hoop.position = Vector3(-0.27 + k * 0.18, 0.02, 0)
+		n.add_child(hoop)
+	var net := Build.cylinder_mesh(0.21, 0.66, Color(0.3, 0.32, 0.26, 0.45), 10)
+	net.rotation.z = PI / 2
+	net.position.y = 0.02
+	n.add_child(net)
+	var rope := Build.torus_mesh(0.02, 0.18, Props.ROPE, 10)
+	rope.position = Vector3(0.5, -0.02, 0.2)
+	n.add_child(rope)
+	return n
+
+
+func _scatter(parent: Node3D, mesh: Mesh, count: int, colors: Array, min_s: float, max_s: float) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = count
+	for i in count:
+		var p := _seabed_spot(6.0, 52.0, false)
+		var s := _rng.randf_range(min_s, max_s)
+		var b := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s, s))
+		mm.set_instance_transform(i, Transform3D(b, p + Vector3(0, 0.01, 0)))
+		mm.set_instance_color(i, colors[_rng.randi() % colors.size()])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mmi)
+
+
+func _scatter_mat() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.roughness = 0.6
+	return m
+
+
+func _shell_mesh() -> Mesh:
+	# a little ribbed cockle: a squashed half-sphere
+	var m := SphereMesh.new()
+	m.radius = 0.05
+	m.height = 0.04
+	m.radial_segments = 8
+	m.rings = 3
+	m.is_hemisphere = true
+	m.material = _scatter_mat()
+	return m
+
+
+func _pebble_mesh() -> Mesh:
+	var m := SphereMesh.new()
+	m.radius = 0.04
+	m.height = 0.045
+	m.radial_segments = 6
+	m.rings = 3
+	m.material = _scatter_mat()
+	return m
+
+
+func _wormcast_mesh() -> Mesh:
+	# lugworm casts: little coiled squiggles of sand
+	var m := TorusMesh.new()
+	m.inner_radius = 0.015
+	m.outer_radius = 0.05
+	m.rings = 10
+	m.ring_segments = 5
+	m.material = _scatter_mat()
+	return m
 
 
 func _build_gulls() -> void:
