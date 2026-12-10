@@ -13,6 +13,7 @@ const ShopMenu := preload("res://scripts/ui/shop_menu.gd")
 const JunkHeap := preload("res://scripts/art/junk_heap.gd")
 const StashCrate := preload("res://scripts/art/stash_crate.gd")
 const DronesScript := preload("res://scripts/drones.gd")
+const WhaleScript := preload("res://scripts/whale.gd")
 
 const DECK_Y := 2.0
 const BARGE_SIZE := Vector3(10.0, 2.0, 16.0)
@@ -85,6 +86,8 @@ var finds_stashed := 0  # all-time small finds in the crate
 var heap: JunkHeap
 var stash_crate: StashCrate
 var drones: DronesScript
+var whale: WhaleScript
+var whales_saved := 0
 
 var tide_state := "high"  # high, draining, low, flooding
 var tide_time_left := 0.0
@@ -144,6 +147,9 @@ func _ready() -> void:
 	drones.dock_pos = DOCK_POS
 	drones.stash_pos = STASH_POS
 	add_child(drones)
+	whale = WhaleScript.new()
+	whale.name = "Whale"
+	add_child(whale)
 	heap = JunkHeap.new()
 	heap.name = "JunkHeap"
 	heap.position = HEAP_POS
@@ -326,6 +332,39 @@ func nearest_buried(pos: Vector3, reach: float) -> int:
 	return best
 
 
+func _player_nodes() -> Dictionary:
+	var out := {}
+	for id in Net.roster.keys():
+		var p := player_node(id)
+		if p != null and crane.operator_id != id:
+			out[id] = p
+	return out
+
+
+func _whale_saved() -> void:
+	var reward := 1500 + 250 * tide_number
+	money += reward
+	whales_saved += 1
+	_whale_event.rpc("saved", reward)
+	save_now(false)
+
+
+@rpc("authority", "call_local", "reliable")
+func _whale_event(kind: String, amount: int) -> void:
+	match kind:
+		"saved":
+			whale.spout()
+			Sfx.play("whale", whale.global_position + Vector3(0, 2, 0), 4.0, 0.0)
+			Sfx.play("fanfare", null, 0.0, 0.0)
+			Fx.confetti(self, whale.global_position + Vector3(0, 3, 0))
+			Fx.cash_text(self, whale.global_position + Vector3(0, 4, 0), amount)
+			hud.banner("WHALE SAVED!", "It left you a giant pearl (+$%d) and a whale-tooth necklace for the crew" % amount)
+			_shake_near(whale.global_position, 0.4)
+		"splash":
+			Fx.splash_water(self, whale.global_position + Vector3(0, 2.0, 0))
+			Sfx.play("splash", whale.global_position, -4.0)
+
+
 ## Host: a drone snatched a find. Returns what it's worth (0 if gone).
 func drone_grab(index: int) -> int:
 	if not finds.is_available(index):
@@ -430,6 +469,8 @@ func _physics_process(delta: float) -> void:
 	_server_hook_guiding()
 	_server_check_break_free()
 	drones.server_step(delta)
+	if whale.server_step(delta, _player_nodes()):
+		_whale_saved()
 	_check_accum += delta
 	if _check_accum >= 0.25:
 		_check_accum = 0.0
@@ -499,7 +540,14 @@ func _begin_low_tide() -> void:
 	_spawn_finds.rpc(_finds_seed, _finds_count)
 	_toast.rpc(BARKS_TIDE_OUT.pick_random())
 	_fx.rpc("horn", Vector3.ZERO)
-	_banner.rpc("LOW TIDE!", "Dig, haul, grab everything")
+	# now and then something big washes up
+	if tide_number == 2 or (tide_number > 2 and _rng.randf() < 0.3):
+		var spot := Vector3(_rng.randf_range(-22.0, 22.0), 0, _rng.randf_range(-52.0, -44.0))
+		whale.spawn(spot)
+		_banner.rpc("A WHALE IS STRANDED!", "Push it back to the sea, and keep it wet")
+		_toast.rpc("There's a whale beached out past the dig site! All hands, push it back to sea!")
+	else:
+		_banner.rpc("LOW TIDE!", "Dig, haul, grab everything")
 
 
 func _end_tide() -> void:
@@ -510,6 +558,9 @@ func _end_tide() -> void:
 		var p := player_node(id)
 		if p != null and not on_deck(p.global_position) and crane.operator_id != id:
 			_wash_aboard.rpc_id(id)
+	if whale.active and not whale.leaving:
+		whale.release()
+		_toast.rpc("The tide floated the whale off. Push it out yourselves next time for a reward!")
 	var left := finds.remaining()
 	_clear_finds.rpc()
 	var earned := money - _tide_start_money
@@ -718,6 +769,11 @@ func request_interact() -> void:
 			_fx.rpc("bell", BELL_POS + Vector3(0.22, 0.1, 0))
 		elif tide_state == "low":
 			_private_toast.rpc_id(id, "The tide's already out. Get haulin'!")
+		return
+
+	if whale.active and not whale.leaving and whale._skin_distance(p.global_position) < 2.5:
+		whale.splash()
+		_whale_event.rpc("splash", 0)
 		return
 
 	var hand: Vector3 = p.hand_position()
@@ -1012,6 +1068,7 @@ func get_save_data() -> Dictionary:
 		"money": money,
 		"hauls": hauls,
 		"finds_stashed": finds_stashed,
+		"whales_saved": whales_saved,
 		"tide_number": tide_number,
 		"upgrades": upgrades,
 		"crane": {"yaw": crane.yaw, "boom": crane.boom_length, "rope": crane.rope_length},
@@ -1043,6 +1100,7 @@ func _load_from_save() -> bool:
 	money = int(w.get("money", 0))
 	hauls = int(w.get("hauls", 0))
 	finds_stashed = int(w.get("finds_stashed", 0))
+	whales_saved = int(w.get("whales_saved", 0))
 	stash_crate.set_total(finds_stashed)
 	tide_number = int(w.get("tide_number", 0))
 	var saved_upgrades: Dictionary = w.get("upgrades", {})
@@ -1092,7 +1150,7 @@ func _send_snapshot() -> void:
 		crane.yaw, crane.boom_length, crane.rope_length, crane.hook.global_transform,
 		items, attached_index, crane.operator_id, hook_holder, crane.tension_kg, crane.stalled,
 		money, hauls, tide_state, tide_time_left, tide_total, tide_number,
-		finds_stashed, drones_state(),
+		finds_stashed, drones_state(), whale.state(), whales_saved,
 	]
 	for id in Net.roster.keys():
 		if id == 1:
@@ -1142,6 +1200,8 @@ func _snapshot(s: Array) -> void:
 		if stash_crate.total() == 0 or absi(stash_crate.total() - finds_stashed) > 12:
 			stash_crate.set_total(finds_stashed)
 	apply_drones_state(s[17])
+	whale.apply_state(s[18])
+	whales_saved = s[19]
 	if not _has_snapshot:
 		_has_snapshot = true
 		crane.hook.global_transform = _net_hook_xf
@@ -1164,6 +1224,10 @@ func _process(delta: float) -> void:
 	_update_hud()
 	_update_heap()
 	_update_audio(delta)
+	if whales_saved > 0:
+		for p in players_root.get_children():
+			if p is PlayerScript and not (p as PlayerScript).has_necklace():
+				(p as PlayerScript).add_necklace()
 
 
 func _update_heap() -> void:
@@ -1251,6 +1315,8 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	var pos := me.global_position
 	if near_shop(pos):
 		return "[E] Browse the shop"
+	if whale.active and not whale.leaving and whale._skin_distance(pos) < 4.0:
+		return "THE WHALE!  Walk into it to push it toward the sea (%d pushing)   ·   [E] Splash it with water (%d%% wet)" % [whale.pushers, int(whale.wetness * 100.0)]
 	if near_stash(pos) and my_bag_count == 0:
 		return "The finds crate. Walk up to it with a full bag to empty it."
 	if crane.operator_id == 0 and pos.distance_to(crane.cab_seat_global()) < CAB_REACH:

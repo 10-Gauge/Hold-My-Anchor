@@ -91,6 +91,31 @@ func _process(delta: float) -> void:
 		camera.v_offset = (sin(_t * 53.0 + 1.0) + sin(_t * 23.0)) * 0.08 * k
 
 
+func has_necklace() -> bool:
+	return _model != null and _model.has_meta("necklace")
+
+
+## The whale-tooth necklace, for crews that have saved a whale.
+func add_necklace() -> void:
+	if _model == null or _model.torso == null:
+		return
+	_model.set_meta("necklace", true)
+	var n := Node3D.new()
+	n.position = Vector3(0, 0.72, -0.12)
+	_model.torso.add_child(n)
+	for k in 9:
+		var a := lerpf(-1.1, 1.1, k / 8.0)
+		var bead := Build.sphere_mesh(0.03, Color(0.3, 0.55, 0.65) if k % 2 == 0 else Color(0.85, 0.75, 0.5), 6)
+		bead.position = Vector3(sin(a) * 0.32, -cos(a) * 0.12 + 0.05, -cos(a) * 0.3)
+		n.add_child(bead)
+	var tooth := Build.cylinder_mesh(0.045, 0.16, Color(0.97, 0.95, 0.88), 8, 0.0)
+	tooth.position = Vector3(0, -0.12, -0.33)
+	tooth.rotation.x = PI
+	n.add_child(tooth)
+	if is_multiplayer_authority():
+		_model._shadow_only(n)
+
+
 ## Screen shake (0..1). Adds up, so a big bang on top of digging hits harder.
 func add_shake(amount: float) -> void:
 	_shake = clampf(_shake + amount, 0.0, 1.0)

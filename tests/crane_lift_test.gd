@@ -197,10 +197,25 @@ func _physics_process(delta: float) -> void:
 				return
 			if world.finds_stashed >= _money_before + 3:
 				_log("drones stashed %d finds" % (world.finds_stashed - _money_before))
-				world.tide_time_left = 0.05
-				_goto("flood")
+				# a whale right at the water's edge, with our sailor shoving its tail
+				world.whale.spawn(Vector3(0, 0, -79.4))
+				world.whale.rotation.y = 0.0
+				var me = world.player_node(1)
+				me.global_position = world.whale.global_position + Vector3(0, 0.2, world.whale.LENGTH * 0.45 + 1.3 + 0.45)
+				me.rotation.y = 0.0
+				me.velocity = Vector3.ZERO
+				_money_before = world.money
+				_goto("whale")
 			elif _phase_t > 40.0:
 				_finish(false, "drones only stashed %d finds" % (world.finds_stashed - _money_before))
+
+		"whale":
+			if world.whales_saved == 1 and world.money > _money_before:
+				_log("whale saved, +$%d" % (world.money - _money_before))
+				world.tide_time_left = 0.05
+				_goto("flood")
+			elif _phase_t > 15.0:
+				_finish(false, "whale never got back to sea (z %.1f, pushers %d)" % [world.whale.global_position.z, world.whale.pushers])
 
 		"flood":
 			if world.tide_state == "high":
@@ -232,6 +247,9 @@ func _check_saving_and_settings() -> void:
 	var w: Dictionary = data.get("world", {})
 	var meta: Dictionary = data.get("meta", {})
 	var saved_upgrades: Dictionary = w.get("upgrades", {})
+	if int(w.get("whales_saved", -1)) != 1:
+		_finish(false, "save lost the whale")
+		return
 	if int(w.get("finds_stashed", -1)) != world.finds_stashed:
 		_finish(false, "save lost the finds crate count")
 		return

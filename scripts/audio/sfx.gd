@@ -402,6 +402,19 @@ func _build_all() -> void:
 	_normalize(gull, 0.5)
 	_streams["gull"] = _to_wav(gull)
 
+	# whale song: a low, wobbly moan that bends up at the end
+	var whale := _buf(2.4)
+	ph = 0.0
+	for i in whale.size():
+		var t := float(i) / RATE
+		var f := 150.0 - 40.0 * sin(t / 2.4 * PI) + 60.0 * smoothstep(1.6, 2.3, t)
+		f *= 1.0 + 0.012 * sin(t * TAU_F * 4.5)
+		ph += TAU_F * f / RATE
+		whale[i] = (sin(ph) + 0.45 * sin(ph * 2.0) + 0.2 * sin(ph * 3.0)) * minf(1.0, t / 0.3) * clampf((2.4 - t) / 0.5, 0.0, 1.0)
+	_bandpass(whale, 420.0, 0.9)
+	_normalize(whale, 0.75)
+	_streams["whale"] = _to_wav(whale)
+
 	# loops: winch motor, drone buzz, ambient waves
 	var winch := _buf(1.0)
 	ph = 0.0

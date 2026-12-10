@@ -141,3 +141,10 @@ static func cash_text(parent: Node, pos: Vector3, amount: int) -> void:
 	tw.chain().tween_property(label, "modulate:a", 0.0, 0.4)
 	tw.tween_property(label, "outline_modulate:a", 0.0, 0.4)
 	tw.chain().tween_callback(label.queue_free)
+
+
+## A bucket of seawater thrown over something.
+static func splash_water(parent: Node, pos: Vector3) -> void:
+	_burst(parent, pos, 40, 1.0, _blob_mesh(0.08),
+		_grad([Color(0.75, 0.9, 1.0, 0.9), Color(0.55, 0.75, 0.85, 0.7)]),
+		Vector2(2.0, 5.0), 60.0, Vector3(0, -12, 0), Vector2(0.6, 1.6))

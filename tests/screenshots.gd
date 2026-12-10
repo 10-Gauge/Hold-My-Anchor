@@ -113,6 +113,29 @@ func _run() -> void:
 	await _capture("%02d_drone" % i)
 	i += 1
 
+	# a stranded whale with the crew shoving it
+	world.whale.spawn(Vector3(-14.0, 0, -30.0))
+	world.whale.rotation.y = 0.3
+	world.whale.wetness = 0.4
+	for k in 3:
+		var w = PlayerScript.new()
+		w.name = "Pusher%d" % k
+		w.peer_id = 950 + k * 5
+		w.display_name = ["Gus", "Mags", "Old Pete"][k]
+		w.crew_color = [Color(0.85, 0.2, 0.2), Color(0.2, 0.5, 0.9), Color(0.95, 0.65, 0.15)][k]
+		w.world = world
+		w.peg_leg = 1 if k == 1 else 0
+		w.set_multiplayer_authority(950 + k * 5)
+		world.players_root.add_child(w)
+		var spot: Vector3 = world.whale.to_global(Vector3(-1.4 + k * 1.4, 0, 4.6))
+		w.global_position = Vector3(spot.x, 0.0, spot.z)
+		w.look_at(Vector3(world.whale.global_position.x, 0.0, world.whale.global_position.z), Vector3.UP)
+	cam.global_position = Vector3(-4.0, 4.0, -21.0)
+	cam.look_at(Vector3(-13.5, 1.0, -29.0), Vector3.UP)
+	await _wait(1.0)
+	await _capture("%02d_whale" % i)
+	i += 1
+
 	# crew line-up on deck, for checking faces
 	var names := ["Barnacle Bill", "Squid", "Nan", "Gristle", "Moby"]
 	for k in names.size():
