@@ -71,6 +71,11 @@ func _handle_cmdline() -> void:
 			_join(arg.trim_prefix("--join="))
 		elif arg.begins_with("--quit-after="):
 			get_tree().create_timer(float(arg.trim_prefix("--quit-after="))).timeout.connect(_quit)
+	for arg in args:
+		if arg.begins_with("--shots="):
+			var shots: Node = load("res://tests/screenshots.gd").new()
+			shots.name = "Screenshots"
+			add_child(shots)
 	if "--autotest" in args:
 		var test: Node = load("res://tests/crane_lift_test.gd").new()
 		test.name = "Autotest"
