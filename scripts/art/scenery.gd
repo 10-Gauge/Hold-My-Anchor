@@ -823,21 +823,20 @@ func _build_deck_clutter(barge: Node3D) -> void:
 	var hz := BARGE_SIZE.z * 0.5
 	# barrels by the stern rail
 	var barrel_spots := [Vector3(-4.1, 0, 7.2), Vector3(-3.45, 0, 7.3), Vector3(-4.0, 0, 6.55), Vector3(4.1, 0, 7.25)]
-	var barrel_colors := [Color(0.2, 0.42, 0.55), Color(0.75, 0.3, 0.15), Color(0.2, 0.42, 0.55), Color(0.3, 0.5, 0.3)]
 	for i in barrel_spots.size():
-		var b := Props.barrel(barrel_colors[i])
+		var b := Kit.make(["dungeon/barrel_large.gltf.glb", "medieval/decoration/props/barrel.gltf"][i % 2], 0.95, Kit.HEIGHT)
 		b.position = barrel_spots[i] + Vector3(0, DECK_Y + 0.06, 0)
 		b.rotation.y = _rng.randf() * TAU
 		barge.add_child(b)
 		barge.add_child(Build.static_collider(Vector3(0.64, 0.9, 0.64), b.position + Vector3(0, 0.45, 0)))
 	# crates at the bow corners, clear of the crane's turntable
 	for spot in [Vector3(-4.0, 0, -7.0), Vector3(-3.15, 0, -7.1), Vector3(4.0, 0, -7.0)]:
-		var c := Props.crate(0.8)
+		var c := Kit.make("medieval/decoration/props/crate_A_big.gltf", 0.8, Kit.WIDTH)
 		c.position = spot + Vector3(0, DECK_Y + 0.06, 0)
 		c.rotation.y = _rng.randf_range(-0.2, 0.2)
 		barge.add_child(c)
 		barge.add_child(Build.static_collider(Vector3(0.8, 0.8, 0.8), c.position + Vector3(0, 0.4, 0)))
-	var top := Props.crate(0.6, Props.WOOD.lightened(0.1))
+	var top := Kit.make("medieval/decoration/props/crate_B_small.gltf", 0.6, Kit.WIDTH)
 	top.position = Vector3(-3.6, DECK_Y + 0.86, -7.05)
 	top.rotation.y = 0.4
 	barge.add_child(top)
@@ -846,7 +845,7 @@ func _build_deck_clutter(barge: Node3D) -> void:
 		var coil := Props.rope_coil()
 		coil.position = spot + Vector3(0, DECK_Y + 0.06, 0)
 		barge.add_child(coil)
-	var bucket := Props.bucket()
+	var bucket := Kit.make("medieval/decoration/props/bucket_water.gltf", 0.45, Kit.HEIGHT)
 	bucket.position = Vector3(3.3, DECK_Y + 0.06, 7.3)
 	barge.add_child(bucket)
 	# spare shovels stood in a rack against the starboard rail
@@ -918,29 +917,51 @@ func _build_harbour() -> void:
 	land.position = Vector3(-15, 1.7, 125)
 	town.add_child(land)
 
-	# row of cottages along the waterfront
-	var walls := [Color(0.95, 0.88, 0.7), Color(0.6, 0.78, 0.82), Color(0.95, 0.75, 0.65), Color(0.9, 0.9, 0.88),
-		Color(0.75, 0.82, 0.62), Color(0.98, 0.82, 0.45), Color(0.82, 0.68, 0.78)]
-	var roofs := [Color(0.35, 0.3, 0.32), Color(0.62, 0.28, 0.2), Color(0.3, 0.38, 0.45)]
+	# row of houses along the waterfront, then a higher row up the hill
+	var houses := ["A", "B", "C", "D", "E", "F", "G", "H"]
 	var x := -70.0
 	while x < 45.0:
-		var w := _rng.randf_range(4.5, 7.0)
-		var h := _rng.randf_range(4.0, 7.5)
-		var hs := Props.house(w, h, 6.0, walls[_rng.randi() % walls.size()], roofs[_rng.randi() % roofs.size()])
+		var w := _rng.randf_range(6.5, 8.5)
+		var hs := Kit.make("city/building_%s_withoutBase.gltf" % houses[_rng.randi() % houses.size()], w, Kit.WIDTH)
 		hs.position = Vector3(x + w * 0.5, 3.5, 85.0 + _rng.randf_range(-0.5, 0.5))
 		hs.rotation.y = PI  # face the sea
 		town.add_child(hs)
-		x += w + _rng.randf_range(0.2, 1.2)
-	# a second, higher row up the hill
+		x += w + _rng.randf_range(0.4, 1.6)
 	x = -60.0
 	while x < 30.0:
-		var w := _rng.randf_range(5.0, 8.0)
-		var h := _rng.randf_range(4.0, 6.0)
-		var hs := Props.house(w, h, 6.0, walls[_rng.randi() % walls.size()], roofs[_rng.randi() % roofs.size()])
+		var w := _rng.randf_range(7.0, 9.0)
+		var hs := Kit.make("city/building_%s_withoutBase.gltf" % houses[_rng.randi() % houses.size()], w, Kit.WIDTH)
 		hs.position = Vector3(x + w * 0.5, 7.5, 98.0)
 		hs.rotation.y = PI
 		town.add_child(hs)
 		x += w + _rng.randf_range(2.0, 6.0)
+	# street furniture along the top of the quay
+	for i in 12:
+		var lamp := Kit.make("city/streetlight.gltf", 5.2, Kit.HEIGHT)
+		lamp.position = Vector3(-80 + i * 12.0, 3.5, 76.6)
+		lamp.rotation.y = PI
+		town.add_child(lamp)
+	var street_bits := ["city/bench.gltf", "city/firehydrant.gltf", "city/dumpster.gltf", "city/trash_A.gltf", "city/trash_B.gltf", "city/box_A.gltf", "city/box_B.gltf"]
+	var street_sizes := [2.0, 0.9, 2.2, 1.0, 1.0, 0.9, 0.9]
+	for i in 18:
+		var k := _rng.randi() % street_bits.size()
+		var bit := Kit.make(street_bits[k], street_sizes[k])
+		bit.position = Vector3(_rng.randf_range(-78, 52), 3.5, _rng.randf_range(77.5, 81.0))
+		bit.rotation.y = PI + _rng.randf_range(-0.3, 0.3)
+		town.add_child(bit)
+	for i in 3:
+		var car := Kit.make(["city/car_hatchback.gltf", "city/car_stationwagon.gltf", "city/car_taxi.gltf"][i], 4.2)
+		car.position = Vector3(-40 + i * 26.0, 3.5, 81.5)
+		car.rotation.y = PI / 2 + _rng.randf_range(-0.1, 0.1)
+		town.add_child(car)
+	var tower := Kit.make("city/watertower.gltf", 14.0, Kit.HEIGHT)
+	tower.position = Vector3(-42, 7.5, 108)
+	town.add_child(tower)
+	for i in 14:
+		var tree := Kit.make(["medieval/decoration/nature/tree_single_A.gltf", "medieval/decoration/nature/tree_single_B.gltf"][i % 2], _rng.randf_range(6.0, 9.0), Kit.HEIGHT)
+		tree.position = Vector3(_rng.randf_range(-85, 50), 7.5, _rng.randf_range(102, 112))
+		tree.rotation.y = _rng.randf() * TAU
+		town.add_child(tree)
 	var terrace := Build.box_mesh(Vector3(160, 4.0, 20), Color(0.45, 0.5, 0.3))
 	terrace.position = Vector3(-15, 5.5, 104)
 	town.add_child(terrace)
@@ -962,19 +983,14 @@ func _build_harbour() -> void:
 	clock.position = Vector3(12, 14.5, 100.65)
 	town.add_child(clock)
 
-	# hills behind
-	for i in 9:
-		var hill_outline := PackedVector2Array()
-		var width := _rng.randf_range(40, 80)
-		var height := _rng.randf_range(14, 30)
-		var steps := 7
-		hill_outline.append(Vector2(-width * 0.5, 0))
-		for s in range(1, steps):
-			var t := float(s) / steps
-			hill_outline.append(Vector2(lerpf(-width * 0.5, width * 0.5, t), sin(t * PI) * height * _rng.randf_range(0.8, 1.1)))
-		hill_outline.append(Vector2(width * 0.5, 0))
-		var hill := Build.extrude(hill_outline, _rng.randf_range(30, 50), GRASS.darkened(_rng.randf_range(0.0, 0.25)), 1.0)
-		hill.position = Vector3(-110 + i * 28, 3.0, 140 + _rng.randf_range(0, 30))
+	# green hills and wooded headlands behind the town
+	var hills := ["hills_A_trees", "hills_B_trees", "hills_C_trees", "mountain_A_grass_trees", "mountain_B_grass_trees", "mountain_C_grass_trees"]
+	for i in 10:
+		var hill_name: String = hills[_rng.randi() % hills.size()]
+		var big := hill_name.begins_with("mountain")
+		var hill := Kit.make("medieval/decoration/nature/%s.gltf" % hill_name, _rng.randf_range(55, 80) if big else _rng.randf_range(45, 65), Kit.WIDTH)
+		hill.position = Vector3(-120 + i * 26 + _rng.randf_range(-6, 6), 3.0, 140 + _rng.randf_range(0, 30))
+		hill.rotation.y = _rng.randf() * TAU
 		town.add_child(hill)
 
 	# pier reaching out across the mud towards the barge
@@ -1057,10 +1073,9 @@ func _flats_rocks_and_weed(dressing: Node3D) -> void:
 		var pos := Vector3(_rng.randf_range(-90, 90), 0, _rng.randf_range(-60, 60))
 		if _near_play_area(pos, 2.0):
 			continue
-		var s := _rng.randf_range(0.3, 1.8)
-		var shade := _rng.randf_range(0.3, 0.5)
-		var r := Props.rock(Vector3(s, s * _rng.randf_range(0.4, 0.8), s * _rng.randf_range(0.7, 1.2)), Color(shade, shade * 0.97, shade * 0.9), _rng)
-		r.position = pos
+		var r := Kit.make("medieval/decoration/nature/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][_rng.randi() % 5], _rng.randf_range(0.5, 2.6))
+		r.rotation.y = _rng.randf() * TAU
+		r.position = pos + Vector3(0, -0.08, 0)
 		dressing.add_child(r)
 	for i in 70:
 		var pos := Vector3(_rng.randf_range(-70, 70), 0, _rng.randf_range(-50, 50))
@@ -1100,7 +1115,6 @@ func _build_seabed_junk() -> void:
 	var junk := Node3D.new()
 	junk.name = "SeabedJunk"
 	_site_root.add_child(junk)
-	var paint := [Color(0.2, 0.42, 0.55), Color(0.7, 0.25, 0.15), Color(0.3, 0.45, 0.3), Color(0.75, 0.6, 0.2)]
 
 	for i in 26:
 		var t := Props.tire(_rng.randf_range(0.35, 0.5))
@@ -1113,15 +1127,27 @@ func _build_seabed_junk() -> void:
 		plank.rotation = Vector3(_rng.randf_range(-0.15, 0.15), _rng.randf() * TAU, _rng.randf_range(-0.25, 0.25))
 		junk.add_child(plank)
 	for i in 14:
-		var b := Props.barrel(paint[_rng.randi() % paint.size()].darkened(0.25))
-		b.position = _seabed_spot(11.0, 48.0, true) + Vector3(0, 0.12, 0)
+		var b := Kit.make(["dungeon/barrel_large.gltf.glb", "medieval/decoration/props/barrel.gltf", "dungeon/keg.gltf.glb"][i % 3], 0.9, Kit.HEIGHT)
+		b.position = _seabed_spot(11.0, 48.0, true) + Vector3(0, 0.35, 0)
 		b.rotation = Vector3(PI / 2 + _rng.randf_range(-0.2, 0.2), _rng.randf() * TAU, 0)
 		junk.add_child(b)
-	for i in 10:
-		var c := Props.crate(_rng.randf_range(0.5, 0.8), Props.WOOD.darkened(0.25))
-		c.position = _seabed_spot(11.0, 48.0, true) + Vector3(0, -0.25, 0)
+	var crates := ["medieval/decoration/props/crate_A_big.gltf", "medieval/decoration/props/crate_B_big.gltf", "medieval/decoration/props/crate_open.gltf", "dungeon/box_large.gltf.glb", "restaurant/crate.gltf"]
+	for i in 12:
+		var c := Kit.make(crates[i % crates.size()], _rng.randf_range(0.6, 0.9), Kit.WIDTH)
+		c.position = _seabed_spot(11.0, 48.0, true) + Vector3(0, -0.2, 0)
 		c.rotation = Vector3(_rng.randf_range(-0.3, 0.3), _rng.randf() * TAU, _rng.randf_range(-0.3, 0.3))
 		junk.add_child(c)
+	# bigger rubbish the tide's dumped: bins, a fridge, a sofa, a sunk car or two
+	var big := [["city/dumpster.gltf", 2.0], ["restaurant/fridge_A.gltf", 1.8], ["furniture/couch.gltf", 2.1], ["furniture/armchair.gltf", 1.0],
+		["city/car_hatchback.gltf", 3.9], ["city/trash_A.gltf", 1.0], ["furniture/bed_single_A.gltf", 2.0], ["restaurant/stove_multi.gltf", 1.1],
+		["spacebase/containers_A.gltf", 3.0], ["furniture/lamp_standing.gltf", 1.6], ["city/firehydrant.gltf", 0.8], ["furniture/table_medium.gltf", 1.4]]
+	for i in big.size():
+		var e: Array = big[i]
+		var m := Kit.make(str(e[0]), float(e[1]))
+		var sunk := Kit.size_of(m).y * _rng.randf_range(0.15, 0.4)
+		m.position = _seabed_spot(14.0, 52.0, true) + Vector3(0, -sunk, 0)
+		m.rotation = Vector3(_rng.randf_range(-0.25, 0.25), _rng.randf() * TAU, _rng.randf_range(-0.3, 0.3))
+		junk.add_child(m)
 	for i in 10:
 		junk.add_child(_lobster_pot(_seabed_spot(10.0, 48.0, true)))
 	for i in 10:
@@ -1134,11 +1160,12 @@ func _build_seabed_junk() -> void:
 		pipe.position = _seabed_spot(12.0, 48.0, true) + Vector3(0, 0.05, 0)
 		pipe.rotation = Vector3(PI / 2, _rng.randf() * TAU, _rng.randf_range(-0.1, 0.1))
 		junk.add_child(pipe)
+	var rocks := ["medieval/decoration/nature/rock_single_A.gltf", "medieval/decoration/nature/rock_single_B.gltf", "medieval/decoration/nature/rock_single_C.gltf",
+		"medieval/decoration/nature/rock_single_D.gltf", "medieval/decoration/nature/rock_single_E.gltf", "spacebase/rock_A.gltf", "spacebase/rock_B.gltf"]
 	for i in 50:
-		var s := _rng.randf_range(0.15, 0.6)
-		var shade := _rng.randf_range(0.32, 0.5)
-		var r := Props.rock(Vector3(s, s * _rng.randf_range(0.4, 0.8), s * _rng.randf_range(0.7, 1.2)), Color(shade, shade * 0.97, shade * 0.9), _rng)
-		r.position = _seabed_spot(8.0, 48.0, false)
+		var r := Kit.make(rocks[_rng.randi() % rocks.size()], _rng.randf_range(0.3, 1.2))
+		r.position = _seabed_spot(8.0, 48.0, false) + Vector3(0, -0.05, 0)
+		r.rotation.y = _rng.randf() * TAU
 		junk.add_child(r)
 	for i in 70:
 		var clump := Props.seaweed_clump(_rng)
