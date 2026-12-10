@@ -33,7 +33,7 @@ const KO_SECONDS := 4.5
 const MEDKIT_POS := Vector3(-3.85, DECK_Y + 1.0, -0.02)  # on the front of the wheelhouse
 const MEDKIT_REACH := 1.5
 const MEDKIT_COST := 5
-const RACK_POS := Vector3(-1.75, DECK_Y + 0.95, 0.0)
+const RACK_POS := Vector3(-1.88, DECK_Y + 0.55, 0.0)  # under the window, right of the life ring
 const RACK_REACH := 1.5
 const METAL_KINDS := ["car", "safe", "vending"]
 const BARKS_PECKED := [
@@ -337,15 +337,15 @@ func _build_bell_and_shop() -> void:
 	rack.name = "GunRack"
 	rack.position = RACK_POS
 	add_child(rack)
-	var board2 := Build.box_mesh(Vector3(1.0, 0.3, 0.04), Props.WOOD_DARK)
+	var board2 := Build.box_mesh(Vector3(0.9, 0.26, 0.04), Props.WOOD_DARK)
 	rack.add_child(board2)
 	for sx in [-0.32, 0.32]:
 		var peg := Build.box_mesh(Vector3(0.05, 0.06, 0.16), Props.WOOD)
 		peg.position = Vector3(sx, -0.04, 0.09)
 		rack.add_child(peg)
 	_rack_gun = Props.shotgun()
-	_rack_gun.rotation.y = PI / 2
-	_rack_gun.position = Vector3(0.1, 0.02, 0.12)
+	_rack_gun.rotation.y = -PI / 2
+	_rack_gun.position = Vector3(-0.21, 0.02, 0.12)
 	_rack_gun.visible = false
 	rack.add_child(_rack_gun)
 	var rack_label := Label3D.new()
@@ -353,7 +353,7 @@ func _build_bell_and_shop() -> void:
 	rack_label.font_size = 26
 	rack_label.outline_size = 8
 	rack_label.pixel_size = 0.005
-	rack_label.position = Vector3(0, 0.26, 0.04)
+	rack_label.position = Vector3(0, 0.22, 0.04)
 	rack.add_child(rack_label)
 
 

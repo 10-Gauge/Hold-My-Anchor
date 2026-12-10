@@ -415,13 +415,15 @@ class _Splats extends Control:
 
 	func add() -> void:
 		var vp := get_viewport_rect().size
-		var c := Vector2(randf_range(0.2, 0.8) * vp.x, randf_range(0.15, 0.6) * vp.y)
-		_blobs.append([c, randf_range(70.0, 120.0), 0.0, randi()])
+		# somewhere off to one side, so you can still just about see
+		var side := -1.0 if randf() < 0.5 else 1.0
+		var c := Vector2(vp.x * (0.5 + side * randf_range(0.12, 0.34)), vp.y * randf_range(0.18, 0.55))
+		_blobs.append([c, randf_range(55.0, 85.0), 0.0, randi()])
 
 	func _process(delta: float) -> void:
 		for b in _blobs:
 			b[2] += delta
-		_blobs = _blobs.filter(func(b: Array) -> bool: return b[2] < 7.0)
+		_blobs = _blobs.filter(func(b: Array) -> bool: return b[2] < 8.0)
 		queue_redraw()
 
 	func _draw() -> void:
@@ -429,20 +431,39 @@ class _Splats extends Control:
 			var c: Vector2 = b[0]
 			var r: float = b[1]
 			var age: float = b[2]
-			var a := clampf(1.0 - (age - 4.0) / 3.0, 0.0, 1.0) * 0.92
+			var a := clampf(1.0 - (age - 5.0) / 3.0, 0.0, 1.0)
 			var rng := RandomNumberGenerator.new()
 			rng.seed = b[3]
-			var white := Color(0.97, 0.97, 0.92, a)
-			draw_circle(c, r, white)
-			for k in 9:
-				var ang := rng.randf() * TAU
-				var d := r * rng.randf_range(0.7, 1.15)
-				draw_circle(c + Vector2(cos(ang), sin(ang)) * d, r * rng.randf_range(0.18, 0.4), white)
-			# drips running down
+			var white := Color(0.95, 0.95, 0.9, a)
+			var grey := Color(0.72, 0.72, 0.66, a)
+			# lumpy outline: a few bumps of different sizes round the edge
+			var lumps := []
+			for k in 7:
+				lumps.append([rng.randf() * TAU, rng.randf_range(0.15, 0.45), rng.randf_range(2.0, 5.0)])
+			var outline := PackedVector2Array()
+			var steps := 48
+			for i in steps:
+				var ang := TAU * i / steps
+				var rr := r
+				for l in lumps:
+					rr += r * float(l[1]) * pow(maxf(0.0, cos(ang - float(l[0]))), float(l[2]) * 4.0)
+				outline.append(c + Vector2(cos(ang), sin(ang) * 0.85) * rr)
+			# drips sliding down, drawn first so the blob sits over their tops
 			for k in 4:
-				var x := c.x + rng.randf_range(-0.7, 0.7) * r
-				var length := minf(age * rng.randf_range(25.0, 60.0), 220.0)
-				var top := c.y + r * 0.5
-				draw_line(Vector2(x, top), Vector2(x, top + length), white, rng.randf_range(10.0, 18.0))
-				draw_circle(Vector2(x, top + length), rng.randf_range(7.0, 11.0), white)
-			draw_circle(c + Vector2(r * 0.2, -r * 0.15), r * 0.22, Color(0.45, 0.42, 0.33, a))
+				var x := c.x + rng.randf_range(-0.65, 0.65) * r
+				var length := minf(age * rng.randf_range(20.0, 45.0), r * 2.6)
+				var w := rng.randf_range(9.0, 15.0)
+				var top := c.y + r * 0.3
+				draw_rect(Rect2(x - w * 0.5, top, w, length), white)
+				draw_circle(Vector2(x, top + length), w * 0.62, white)
+			draw_colored_polygon(outline, white)
+			draw_polyline(outline + PackedVector2Array([outline[0]]), grey, 3.0, true)
+			# the grey-green middle bit, and a glossy highlight
+			var inner := PackedVector2Array()
+			var ic := c + Vector2(rng.randf_range(-0.2, 0.2), rng.randf_range(-0.15, 0.1)) * r
+			for i in 20:
+				var ang := TAU * i / 20.0
+				inner.append(ic + Vector2(cos(ang), sin(ang) * 0.7) * r * (0.32 + sin(ang * 3.0 + rng.randf()) * 0.06))
+			draw_colored_polygon(inner, Color(0.5, 0.5, 0.36, a))
+			draw_circle(c + Vector2(-0.35, -0.38) * r, r * 0.13, Color(1, 1, 1, a))
+			draw_circle(c + Vector2(-0.18, -0.48) * r, r * 0.06, Color(1, 1, 1, a))

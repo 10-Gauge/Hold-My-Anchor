@@ -175,7 +175,7 @@ func _run() -> void:
 	for k in mini(3, world.gulls._gulls.size()):
 		var g: Dictionary = world.gulls._gulls[k]
 		g["mode"] = 99  # parked for the photo
-		g["pos"] = world.whale.to_global(Vector3(2.2 + k * 0.9, 2.7 + k * 0.6, 1.6 + k * 0.9))
+		g["pos"] = world.whale.to_global(Vector3(1.2 + k * 1.3, 3.3 + k * 0.6, 2.0 + k * 1.1))
 		g["net_pos"] = g["pos"]
 		var gn: Node3D = g["node"]
 		gn.position = g["pos"]
@@ -183,7 +183,7 @@ func _run() -> void:
 	var critters: Node = world.get_node("Critters")
 	for k in 4:
 		var crab: Node3D = critters._crabs[k][0]
-		crab.position = world.whale.to_global(Vector3(3.6 + k * 0.5, 0, 3.0 + (k % 2) * 0.8))
+		crab.position = world.whale.to_global(Vector3(4.2 + k * 0.7, 0, 3.6 + (k % 2) * 0.9))
 		crab.position.y = 0.0
 		critters._crabs[k][2] = 30.0
 		critters._crabs[k][1] = Vector3.ZERO
@@ -196,18 +196,19 @@ func _run() -> void:
 	clam.position.y = 0.0
 	world.health[1] = 45
 	world.hud.splat()
-	cam.global_position = world.whale.to_global(Vector3(6.2, 1.1, 5.4))
-	cam.look_at(world.whale.to_global(Vector3(1.6, 1.4, 2.4)), Vector3.UP)
+	cam.global_position = world.whale.to_global(Vector3(8.6, 1.7, 7.4))
+	cam.look_at(world.whale.to_global(Vector3(1.8, 1.6, 2.2)), Vector3.UP)
 	await _wait(0.5)
 	await _capture("%02d_gulls" % i)
 	i += 1
 
 	# the shotgun on its rack and the first-aid box on the wheelhouse
+	world.hud._splats._blobs.clear()
 	world.has_shotgun = true
 	world.gun_holder = 0
 	world.health[1] = 100
-	cam.global_position = Vector3(-2.2, world.DECK_Y + 1.7, 2.6)
-	cam.look_at(Vector3(-2.8, world.DECK_Y + 1.0, 0.0), Vector3.UP)
+	cam.global_position = Vector3(-2.6, world.DECK_Y + 1.5, 2.9)
+	cam.look_at(Vector3(-2.8, world.DECK_Y + 0.85, 0.0), Vector3.UP)
 	await _wait(0.5)
 	await _capture("%02d_rack_and_medkit" % i)
 	i += 1
@@ -216,6 +217,8 @@ func _run() -> void:
 	var me = world.local_player()
 	if me != null and me.camera != null:
 		world.gun_holder = 1
+		me.visible = true
+		world.hud.splat()
 		me.global_position = world.whale.to_global(Vector3(7.0, 0.2, 6.5))
 		me.look_at(Vector3(world.whale.global_position.x, me.global_position.y, world.whale.global_position.z), Vector3.UP)
 		me.camera.rotation.x = 0.25
