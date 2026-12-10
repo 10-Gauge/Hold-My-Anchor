@@ -7,6 +7,7 @@ extends Node
 ## Writes PNGs into the given folder (relative to the project, or absolute).
 
 const PlayerScript := preload("res://scripts/player.gd")
+const FindsScript := preload("res://scripts/finds.gd")
 
 ## name, camera position, look-at target
 const SPOTS := [
@@ -56,6 +57,8 @@ func _run() -> void:
 		print("screenshot: world never started")
 		get_tree().quit(1)
 		return
+
+	await _finds_sheet()
 
 	# high tide first: the barge afloat, waiting for someone to ring the bell
 	var cam0 := Camera3D.new()
@@ -390,3 +393,60 @@ func _stage(world: Node) -> void:
 		world.players_root.add_child(p)
 		p.look_at(Vector3(car.global_position.x, p.global_position.y, car.global_position.z), Vector3.UP)
 		n += 1
+
+
+## Every kind of find laid out on a plank table high above the barge, with
+## its name, so the models can be checked up close in one go.
+func _finds_sheet() -> void:
+	var root := Node3D.new()
+	root.position = Vector3(0, 60, 0)
+	add_child(root)
+	var cols := 7
+	var gap := 0.48
+	var count: int = FindsScript.KINDS.size()
+	var rows := int(ceil(float(count) / cols))
+	var table := MeshInstance3D.new()
+	var tm := BoxMesh.new()
+	tm.size = Vector3(cols * gap + 0.3, 0.05, rows * gap + 0.3)
+	table.mesh = tm
+	table.material_override = Build.mat(Color(0.5, 0.4, 0.3), 0.85, 0.0, Build.Pattern.WOOD)
+	table.position.y = -0.025
+	root.add_child(table)
+	for i in count:
+		var k: Array = FindsScript.KINDS[i]
+		var holder := Node3D.new()
+		holder.scale = Vector3.ONE * 1.5
+		holder.position = Vector3((i % cols - (cols - 1) * 0.5) * gap, 0.0, (i / cols - (rows - 1) * 0.5) * gap)
+		holder.rotation.y = 0.5
+		holder.add_child(FindsScript.model(str(k[3])))
+		root.add_child(holder)
+		var label := Label3D.new()
+		label.text = str(k[0])
+		label.pixel_size = 0.0011
+		label.font_size = 40
+		label.outline_size = 10
+		label.rotation.x = -PI / 2
+		label.position = holder.position + Vector3(0, 0.005, 0.19)
+		root.add_child(label)
+	var lamp := OmniLight3D.new()
+	lamp.position = Vector3(0, 2.2, 1.0)
+	lamp.omni_range = 6.0
+	lamp.light_energy = 1.2
+	root.add_child(lamp)
+	var cam := Camera3D.new()
+	cam.fov = 50
+	root.add_child(cam)
+	cam.position = Vector3(0, 2.9, 2.0)
+	cam.look_at(root.global_position, Vector3.UP)
+	cam.make_current()
+	await _wait(0.6)
+	await _capture("finds_sheet")
+	# then two closer looks at each half of the table
+	for half in 2:
+		var x := (-0.9 if half == 0 else 0.9)
+		cam.position = Vector3(x, 1.35, 1.0)
+		cam.look_at(root.global_position + Vector3(x, 0, 0.05), Vector3.UP)
+		await _wait(0.4)
+		await _capture("finds_close_%d" % half)
+	root.queue_free()
+	await _wait(0.2)

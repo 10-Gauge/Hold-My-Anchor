@@ -136,6 +136,12 @@ var health: Dictionary = {}  # peer -> hp
 var knocked: Dictionary = {}  # host: peer -> true while out cold
 var has_shotgun := false
 var shells := 0  # shared by the crew
+## every kind of find the crew has ever picked up, for the curio cabinet
+var curios: Array = []
+var _cabinet: Node3D
+var _cabinet_shown := -1
+const CABINET_POS := Vector3(-4.55, DECK_Y, 4.4)  # against the port rail, facing in
+const CABINET_REACH := 2.2
 const SHELLS_START := 12
 const SHELL_PACK := 10
 const SHELL_COST := 20
@@ -242,6 +248,7 @@ func _ready() -> void:
 	stash_crate.rotation.y = -PI / 2
 	add_child(stash_crate)
 	add_child(Build.static_collider(Vector3(1.0, 0.7, 1.1), STASH_POS + Vector3(0, 0.35, 0), "StashCollider"))
+	_build_cabinet()
 	drones = DronesScript.new()
 	drones.name = "Drones"
 	drones.world = self
@@ -1455,9 +1462,32 @@ func request_pick(index: int) -> void:
 	_bags[id] = [int(bag[0]) + 1, int(bag[1]) + v]
 	_find_taken.rpc(index)
 	_bag_update.rpc_id(id, _bags[id][0], _bags[id][1])
-	if v >= 14:
-		_toast.rpc("%s found %s! ($%d)" % [Net.player_name(id), finds.find_name(index), v])
-		_fx.rpc("sparkle", finds.position_of(index) + Vector3(0, 0.3, 0))
+	var where := finds.position_of(index) + Vector3(0, 0.3, 0)
+	var who := Net.player_name(id)
+	match finds.tier_of(index):
+		1:
+			_fx.rpc("sparkle", where)
+		2:
+			_toast.rpc("%s found %s! A rare one! ($%d)" % [who, finds.find_name(index), v])
+			_fx.rpc("rare", where)
+		3:
+			_banner.rpc("LEGENDARY FIND!", "%s dug up %s! ($%d)" % [who, finds.find_name(index), v])
+			_fx.rpc("legendary", where)
+	var kid := finds.kind_id(index)
+	if not curios.has(kid):
+		curios.append(kid)
+		var bonus := maxi(5, v * 2)
+		money += bonus
+		_curio_new.rpc(finds.find_name(index), curios.size(), FindsScript.kind_count(), bonus, where)
+
+
+@rpc("authority", "call_local", "reliable")
+func _curio_new(item: String, have: int, total: int, bonus: int, pos: Vector3) -> void:
+	Fx.small_cash(self, pos + Vector3(0, 1.4, 0), "NEW CURIO! +$%d" % bonus, Color(0.75, 0.6, 1.0))
+	Sfx.play("coin", pos, -2.0, 0.0, "SFX", 1.3)
+	hud.toast("New for the curio cabinet: %s (%d of %d) +$%d" % [item, have, total, bonus])
+	if have == total:
+		hud.banner("CABINET COMPLETE!", "Every last curio on the flats. You absolute magpies.")
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -1764,6 +1794,18 @@ func _fx(kind: String, pos: Vector3) -> void:
 			for p in players_root.get_children():
 				if p.has_method("cheer"):
 					p.cheer()
+		"rare":
+			Fx.sparkle(self, pos)
+			Fx.coins(self, pos, 8)
+			Sfx.play("fanfare", pos, -8.0, 0.0, "SFX", 1.25)
+			_shake_near(pos, 0.15)
+		"legendary":
+			Fx.confetti(self, pos)
+			Fx.coins(self, pos, 30)
+			Fx.sparkle(self, pos + Vector3(0, 0.6, 0))
+			Sfx.play("fanfare", null, -2.0, 0.0)
+			Sfx.play("cash", pos, 0.0, 0.0)
+			_shake_near(pos, 0.4)
 		"dust":
 			Fx.dust(self, pos)
 		"bell":
@@ -1819,6 +1861,116 @@ func _dig_reward(pos: Vector3, amount: int, streak: int, bonus: int, trinket: St
 func _stashed(from: Vector3, count: int, total: int, worth: int) -> void:
 	stash_crate.receive(from, count, total)
 	Fx.cash_text(self, STASH_POS + Vector3(0, 1.6, 0), worth)
+
+
+## A glass-fronted display case on deck with a slot for every kind of find.
+const CABINET_COLS := 6
+const CABINET_ROWS := 4
+
+
+func _build_cabinet() -> void:
+	_cabinet = Node3D.new()
+	_cabinet.name = "CurioCabinet"
+	_cabinet.position = CABINET_POS
+	_cabinet.rotation.y = PI / 2  # front faces +x, into the deck
+	add_child(_cabinet)
+	var wood := Build.mat(Color(0.36, 0.22, 0.14), 0.7, 0.0, Build.Pattern.WOOD)
+	var w := 2.5
+	var h := 2.0
+	var d := 0.45
+	var back := Build.box_mesh(Vector3(w, h, 0.05), Color(0.36, 0.22, 0.14))
+	back.material_override = wood
+	back.position = Vector3(0, h * 0.5 + 0.1, -d * 0.5)
+	_cabinet.add_child(back)
+	var felt := Build.box_mesh(Vector3(w - 0.12, h - 0.12, 0.02), Color(0.35, 0.1, 0.12))
+	felt.position = Vector3(0, h * 0.5 + 0.1, -d * 0.5 + 0.04)
+	_cabinet.add_child(felt)
+	for sx in [-1, 1]:
+		var side := Build.box_mesh(Vector3(0.06, h + 0.1, d), Color(0.36, 0.22, 0.14))
+		side.material_override = wood
+		side.position = Vector3(sx * w * 0.5, h * 0.5 + 0.1, 0)
+		_cabinet.add_child(side)
+	for r in CABINET_ROWS + 1:
+		var shelf := Build.box_mesh(Vector3(w, 0.05, d), Color(0.36, 0.22, 0.14))
+		shelf.material_override = wood
+		shelf.position = Vector3(0, 0.1 + r * (h / CABINET_ROWS), 0)
+		_cabinet.add_child(shelf)
+	var crest := Build.box_mesh(Vector3(w + 0.2, 0.22, d + 0.1), Color(0.3, 0.18, 0.1))
+	crest.material_override = wood
+	crest.position = Vector3(0, h + 0.22, 0)
+	_cabinet.add_child(crest)
+	var title := Label3D.new()
+	title.text = "CURIOS"
+	title.font = UIKit.heading_font()
+	title.font_size = 64
+	title.outline_size = 10
+	title.pixel_size = 0.004
+	title.modulate = Color(1.0, 0.85, 0.35)
+	title.position = Vector3(0, h + 0.22, d * 0.5 + 0.06)
+	_cabinet.add_child(title)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.8, 0.92, 1.0, 0.12)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.roughness = 0.02
+	glass.metallic = 0.3
+	var pane := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(w - 0.06, h, 0.02)
+	pane.mesh = pm
+	pane.material_override = glass
+	pane.position = Vector3(0, h * 0.5 + 0.1, d * 0.5)
+	pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cabinet.add_child(pane)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.9, 0.7)
+	light.light_energy = 0.8
+	light.omni_range = 2.0
+	light.position = Vector3(0, h - 0.1, 0.1)
+	_cabinet.add_child(light)
+	var slots := Node3D.new()
+	slots.name = "Slots"
+	_cabinet.add_child(slots)
+	add_child(Build.static_collider(Vector3(d, h + 0.3, w), CABINET_POS + Vector3(0, (h + 0.3) * 0.5, 0)))
+
+
+func _refresh_cabinet() -> void:
+	if _cabinet == null:
+		return
+	_cabinet_shown = curios.size()
+	var slots := _cabinet.get_node("Slots")
+	for c in slots.get_children():
+		c.queue_free()
+	var w := 2.5
+	var h := 2.0
+	for i in FindsScript.KINDS.size():
+		var k: Array = FindsScript.KINDS[i]
+		var col := i % CABINET_COLS
+		var row := CABINET_ROWS - 1 - int(i / CABINET_COLS)
+		var spot := Vector3(-w * 0.5 + (col + 0.5) * (w / CABINET_COLS), 0.13 + row * (h / CABINET_ROWS), 0.02)
+		if curios.has(str(k[3])):
+			var m := FindsScript.model(str(k[3]))
+			m.scale = Vector3.ONE * 2.2
+			m.position = spot + Vector3(0, 0.06, 0)
+			m.rotation = Vector3(0.5, 0.3, 0)
+			slots.add_child(m)
+			var tier := FindsScript.tier_of_value(int(k[1]))
+			if tier >= 2:
+				var glow := OmniLight3D.new()
+				glow.light_color = FindsScript.TIER_COLORS[tier]
+				glow.light_energy = 0.4
+				glow.omni_range = 0.5
+				glow.position = spot + Vector3(0, 0.15, 0.1)
+				slots.add_child(glow)
+		else:
+			var q := Label3D.new()
+			q.text = "?"
+			q.font = UIKit.heading_font()
+			q.font_size = 64
+			q.outline_size = 0
+			q.pixel_size = 0.004
+			q.modulate = Color(0.9, 0.8, 0.6, 0.35)
+			q.position = spot + Vector3(0, 0.15, 0)
+			slots.add_child(q)
 
 
 ## Camera shake for the local sailor, stronger the closer they are.
@@ -2098,6 +2250,7 @@ func get_save_data() -> Dictionary:
 		"whales_saved": whales_saved,
 		"has_shotgun": has_shotgun,
 		"shells": shells,
+		"curios": curios,
 		"metal_hauls": _metal_hauls,
 		"tide_number": tide_number,
 		"upgrades": upgrades,
@@ -2135,6 +2288,7 @@ func _load_from_save() -> bool:
 	whales_saved = int(w.get("whales_saved", 0))
 	has_shotgun = bool(w.get("has_shotgun", false))
 	shells = int(w.get("shells", SHELLS_START if has_shotgun else 0))
+	curios = Array(w.get("curios", []))
 	_metal_hauls = int(w.get("metal_hauls", 0))
 	stash_crate.set_total(finds_stashed)
 	tide_number = int(w.get("tide_number", 0))
@@ -2179,7 +2333,7 @@ func _send_snapshot() -> void:
 		money, hauls, tide_state, tide_time_left, tide_total, tide_number,
 		finds_stashed, drones_state(), whale.state(), whales_saved,
 		health, has_shotgun, gun_holder, gulls.state(),
-		site, sail_to, sail_progress(), ramp_down, shells,
+		site, sail_to, sail_progress(), ramp_down, shells, curios,
 	]
 	for id in Net.roster.keys():
 		if id == 1:
@@ -2241,6 +2395,7 @@ func _snapshot(s: Array) -> void:
 	sail_to = s[25]
 	ramp_down = s[27]
 	shells = s[28]
+	curios = s[29]
 	var p: float = s[26]
 	if p < 0.0 or absf(p - _sail_p) > 0.08:
 		_sail_p = p
@@ -2256,6 +2411,8 @@ func _snapshot(s: Array) -> void:
 # --- Presentation (all peers) ---------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if _cabinet_shown != curios.size():
+		_refresh_cabinet()
 	if not multiplayer.is_server() and _has_snapshot:
 		var t := 1.0 - exp(-15.0 * delta)
 		crane.hook.global_transform = crane.hook.global_transform.interpolate_with(_net_hook_xf, t)
@@ -2466,6 +2623,8 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return "[Click] Shoot the gulls (%d left)   ·   %d shells   ·   Put it back on the rack to dig" % [gulls.alive_count(), shells]
 	if whale.active and not whale.leaving and whale._skin_distance(pos) < 4.0:
 		return "THE WHALE!  Walk into it to push it toward the sea (%d pushing)   ·   [E] Splash it with water (%d%% wet)" % [whale.pushers, int(whale.wetness * 100.0)]
+	if pos.distance_to(CABINET_POS + Vector3(0.6, 0, 0)) < CABINET_REACH:
+		return "The curio cabinet: %d of %d found. Rare finds glow in the mud, and every new kind pays a bonus." % [curios.size(), FindsScript.kind_count()]
 	if near_stash(pos) and my_bag_count == 0:
 		return "The finds crate. Walk up to it with a full bag to empty it."
 	if crane.operator_id == 0 and pos.distance_to(crane.cab_seat_global()) < CAB_REACH:
