@@ -93,8 +93,8 @@ func _build_body() -> void:
 	# tell each other apart from across the mud.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = peer_id * 7919 + 13
-	var skin := [Color(0.95, 0.76, 0.62), Color(0.85, 0.62, 0.48), Color(0.62, 0.42, 0.3), Color(0.45, 0.3, 0.22)][rng.randi() % 4]
-	var beard_col := [Color(0.3, 0.2, 0.12), Color(0.62, 0.32, 0.15), Color(0.7, 0.7, 0.68), Color(0.15, 0.12, 0.1)][rng.randi() % 4]
+	var skin: Color = [Color(0.95, 0.76, 0.62), Color(0.85, 0.62, 0.48), Color(0.62, 0.42, 0.3), Color(0.45, 0.3, 0.22)][rng.randi() % 4]
+	var beard_col: Color = [Color(0.3, 0.2, 0.12), Color(0.62, 0.32, 0.15), Color(0.7, 0.7, 0.68), Color(0.15, 0.12, 0.1)][rng.randi() % 4]
 	var trousers := Color(0.22, 0.24, 0.3)
 	var striped := rng.randf() < 0.5
 
