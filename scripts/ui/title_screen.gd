@@ -4,6 +4,7 @@ extends Control
 
 signal host_requested(save_id: String)
 signal join_requested(address: String)
+signal steam_join_requested(lobby_id: int)
 
 const SettingsMenu := preload("res://scripts/ui/settings_menu.gd")
 const TitleLogo := preload("res://scripts/ui/title_logo.gd")
@@ -179,7 +180,7 @@ func show_new_game() -> void:
 	var box := UIKit.vbox(12)
 	p.add_child(box)
 	box.add_child(UIKit.title("New Game", 32))
-	box.add_child(UIKit.label("You'll host this crew. Friends can join you any time from \"Join a Friend\".", 15, UIKit.MUTED))
+	box.add_child(UIKit.label("You'll host this crew. Friends can join any time from \"Join a Friend\" or your Steam friends list, and you can invite them from the Esc menu.", 15, UIKit.MUTED))
 
 	var barge := LineEdit.new()
 	barge.text = "The Optimist"
@@ -277,7 +278,24 @@ func show_join() -> void:
 	var box := UIKit.vbox(12)
 	p.add_child(box)
 	box.add_child(UIKit.title("Join a Friend", 32))
-	box.add_child(UIKit.label("Ask the host for their IP address. On the same Wi-Fi it looks like 192.168.x.x. Over the internet they need UDP port %d forwarded (Steam invites replace this later)." % Net.DEFAULT_PORT, 14, UIKit.MUTED))
+	if SteamLink.available:
+		box.add_child(UIKit.label("Friends out on the flats right now. You can also join from your Steam friends list, or accept an invite.", 14, UIKit.MUTED))
+		var list := UIKit.vbox(6)
+		box.add_child(list)
+		var fill := func() -> void:
+			for c in list.get_children():
+				c.queue_free()
+			var crews := SteamLink.friends_at_sea()
+			if crews.is_empty():
+				list.add_child(UIKit.label("Nobody's out yet. Ask a friend to host, then refresh.", 14, UIKit.MUTED))
+			for crew in crews:
+				var id := int(crew["lobby"])
+				list.add_child(UIKit.button("Join %s" % crew["name"], func() -> void: steam_join_requested.emit(id), 16))
+		fill.call()
+		box.add_child(UIKit.button("Refresh", fill, 16))
+		box.add_child(UIKit.label("Or on the same network, by IP address:", 14, UIKit.MUTED))
+	else:
+		box.add_child(UIKit.label("Steam isn't running (%s), so it's IP only. On the same Wi-Fi the host's address looks like 192.168.x.x. Over the internet they need UDP port %d forwarded." % [SteamLink.init_message, Net.DEFAULT_PORT], 14, UIKit.MUTED))
 
 	var ip := LineEdit.new()
 	ip.text = "127.0.0.1"

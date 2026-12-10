@@ -6,12 +6,14 @@ signal resume_requested
 signal save_requested
 signal leave_requested
 signal quit_requested
+signal invite_requested
 
 const SettingsMenu := preload("res://scripts/ui/settings_menu.gd")
 
 var _menu: Control
 var _save_btn: Button
 var _info: Label
+var _invite_btn: Button
 
 
 func _ready() -> void:
@@ -33,6 +35,8 @@ func _ready() -> void:
 	box.add_child(resume)
 	_save_btn = UIKit.button("Save Game", func() -> void: save_requested.emit())
 	box.add_child(_save_btn)
+	_invite_btn = UIKit.button("Invite Friends", func() -> void: invite_requested.emit())
+	box.add_child(_invite_btn)
 	box.add_child(UIKit.button("Settings", _open_settings))
 	box.add_child(UIKit.button("Leave to Title", func() -> void: leave_requested.emit()))
 	box.add_child(UIKit.button("Quit to Desktop", func() -> void: quit_requested.emit()))
@@ -45,6 +49,7 @@ func _on_visibility_changed() -> void:
 		return
 	var hosting := multiplayer.is_server()
 	_save_btn.visible = hosting and not Saves.current_id.is_empty()
+	_invite_btn.visible = SteamLink.in_lobby()
 	if not hosting:
 		_info.text = "The host saves the crew's progress."
 	elif Saves.current_id.is_empty():

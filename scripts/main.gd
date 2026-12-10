@@ -39,6 +39,7 @@ func _ready() -> void:
 	title.name = "TitleScreen"
 	title.host_requested.connect(_host_save)
 	title.join_requested.connect(_join)
+	title.steam_join_requested.connect(_join_steam)
 	ui_layer.add_child(title)
 
 	pause = PauseMenu.new()
@@ -48,6 +49,8 @@ func _ready() -> void:
 	pause.save_requested.connect(_save_from_menu)
 	pause.leave_requested.connect(_leave)
 	pause.quit_requested.connect(_quit)
+	pause.invite_requested.connect(SteamLink.invite_friends)
+	SteamLink.invite_accepted.connect(_join_steam)
 	ui_layer.add_child(pause)
 
 	Net.session_started.connect(_on_session_started)
@@ -64,7 +67,7 @@ func _handle_cmdline() -> void:
 	for arg in args:
 		if arg == "--host":
 			Saves.current_id = ""
-			_start_host()
+			_start_host(true)
 		elif arg == "--continue":
 			var recent := Saves.most_recent()
 			if not recent.is_empty():
@@ -80,6 +83,9 @@ func _handle_cmdline() -> void:
 			var shots: Node = load("res://tests/screenshots.gd").new()
 			shots.name = "Screenshots"
 			add_child(shots)
+	var lobby := SteamLink.take_launch_lobby()
+	if lobby != 0:
+		_join_steam(lobby)
 	if "--autotest" in args:
 		var test: Node = load("res://tests/crane_lift_test.gd").new()
 		test.name = "Autotest"
@@ -90,6 +96,8 @@ func _player_name() -> String:
 	if not _name_override.is_empty():
 		return _name_override
 	var n := str(Settings.get_value("gameplay", "player_name")).strip_edges()
+	if n.is_empty() and SteamLink.available:
+		n = SteamLink.persona
 	return n if not n.is_empty() else "Sailor"
 
 
@@ -103,12 +111,24 @@ func _host_save(save_id: String) -> void:
 	_start_host()
 
 
-func _start_host() -> void:
+## enet: skip Steam even if it's running (command-line hosting for tests and LAN)
+func _start_host(enet: bool = false) -> void:
 	Net.local_name = _player_name()
-	var err := Net.host()
+	var err := Net.host_enet() if enet else Net.host()
 	if err != OK:
 		Saves.current_id = ""
 		title.set_status("Couldn't host (error %d). Is another copy of the game already hosting?" % err)
+	elif SteamLink.available and not enet:
+		title.set_status("Opening a Steam lobby...")
+
+
+func _join_steam(lobby_id: int) -> void:
+	if world != null:
+		_leave()
+	Saves.current_id = ""
+	Net.local_name = _player_name()
+	title.set_status("Rowing out to your friend's barge...")
+	Net.join_steam(lobby_id)
 
 
 func _join(address: String) -> void:

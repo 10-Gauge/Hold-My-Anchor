@@ -1,10 +1,10 @@
 extends Node
 ## Session + roster management on top of Godot's high-level multiplayer.
 ##
-## The prototype connects over ENet (localhost, LAN, or a forwarded port).
-## Steam P2P comes later by swapping the peer in host()/join() for a
-## SteamMultiplayerPeer from GodotSteam. Gameplay code only talks to
-## `multiplayer` and this roster, so nothing else should need to change.
+## With Steam running, hosting opens a friends-only Steam lobby and everyone
+## connects through Steam's relay (see steam_link.gd). Without it (or for LAN
+## and the automated tests) it falls back to ENet on a UDP port. Gameplay
+## code only talks to `multiplayer` and this roster either way.
 
 signal session_started
 signal session_ended(reason: String)
@@ -23,6 +23,9 @@ const CREW_COLORS: Array[Color] = [
 ## peer_id -> {"name": String, "color": Color}
 var roster: Dictionary = {}
 var local_name := "Sailor"
+## true while the session runs over Steam rather than ENet
+var over_steam := false
+var _steam_pending := ""  # "host" or "join" while a lobby is being sorted out
 
 
 func _ready() -> void:
@@ -30,19 +33,55 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
+	SteamLink.lobby_ready.connect(_on_steam_lobby_ready)
+	SteamLink.lobby_failed.connect(_on_steam_lobby_failed)
 
 
+## Hosts over Steam when it's running, otherwise over ENet.
 func host(port: int = DEFAULT_PORT) -> Error:
+	if SteamLink.available:
+		_steam_pending = "host"
+		SteamLink.host_lobby()
+		return OK
+	return host_enet(port)
+
+
+func host_enet(port: int = DEFAULT_PORT) -> Error:
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_CLIENTS)
 	if err != OK:
 		return err
 	multiplayer.multiplayer_peer = peer
+	over_steam = false
+	_start_hosting()
+	return OK
+
+
+func join_steam(lobby_id: int) -> void:
+	_steam_pending = "join"
+	SteamLink.join_lobby(lobby_id)
+
+
+func _start_hosting() -> void:
 	roster = {}
 	roster[1] = _make_entry(local_name, 0)
 	session_started.emit()
 	roster_changed.emit()
-	return OK
+
+
+func _on_steam_lobby_ready(peer: MultiplayerPeer) -> void:
+	var mode := _steam_pending
+	_steam_pending = ""
+	multiplayer.multiplayer_peer = peer
+	over_steam = true
+	if mode == "host":
+		_start_hosting()
+	# joining: connected_to_server fires once the host answers
+
+
+func _on_steam_lobby_failed(reason: String) -> void:
+	_steam_pending = ""
+	connection_failed.emit(reason)
 
 
 func join(address: String, port: int = DEFAULT_PORT) -> Error:
@@ -51,6 +90,7 @@ func join(address: String, port: int = DEFAULT_PORT) -> Error:
 	if err != OK:
 		return err
 	multiplayer.multiplayer_peer = peer
+	over_steam = false
 	return OK
 
 
@@ -59,6 +99,8 @@ func leave(reason: String = "Left the barge.") -> void:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = null
 	roster = {}
+	SteamLink.leave()
+	over_steam = false
 	session_ended.emit(reason)
 
 
@@ -86,12 +128,14 @@ func _on_connected_to_server() -> void:
 
 func _on_connection_failed() -> void:
 	multiplayer.multiplayer_peer = null
+	SteamLink.leave()
 	connection_failed.emit("Couldn't reach the host.")
 
 
 func _on_server_disconnected() -> void:
 	multiplayer.multiplayer_peer = null
 	roster = {}
+	SteamLink.leave()
 	session_ended.emit("The host pulled up anchor.")
 
 

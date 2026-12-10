@@ -7,7 +7,8 @@ This repo is currently an early prototype: one crew, one barge, the tide loop, a
 ## Requirements
 
 - [Godot 4.6](https://godotengine.org/download) (standard build, not .NET)
-- That's it for now. Steam comes in a later prototype.
+- The Steam client, running and logged in, to play over the internet with friends. Without it the game falls back to IP connections.
+- [GodotSteam](https://godotsteam.com) 4.23.2 (MIT) is bundled in `addons/godotsteam` for 64-bit Windows and Linux, so there's nothing extra to install.
 
 ## Running it
 
@@ -33,11 +34,19 @@ In the editor, open **Debug > Customize Run Instances...**, tick **Enable Multip
 
 Press F5 and two windows open, already connected.
 
-### Two players on two PCs
+### Playing with friends over Steam
 
-- Host starts a **New Game** or **Continue**.
+- Everyone needs Steam running and logged in, and the two of you need to be Steam friends.
+- Host starts a **New Game** or **Continue**. That opens a friends-only Steam lobby.
+- Invite friends from the Esc menu (**Invite Friends**), or they can pick **Join a Friend** and click your name, or right-click you in their Steam friends list and choose **Join Game**.
+- Connections go through Steam's relay, so nobody forwards ports.
+- Until the game has its own Steam App ID it runs as Valve's public test app (480, "Spacewar"), so Steam will show you as playing Spacewar. Both of you need a copy of the game running for the in-game list and invites to work.
+
+### Without Steam (same network)
+
 - Friend picks **Join a Friend**, types the host's IP, and clicks **Row out**.
-- On the same Wi-Fi, use the host's local IP (e.g. `192.168.1.20`). Over the internet the host needs to forward UDP port **24680** for now. Steam's relay replaces all of this later.
+- On the same Wi-Fi, use the host's local IP (e.g. `192.168.1.20`). Over the internet the host would need to forward UDP port **24680**.
+- `--host` on the command line always hosts this way, and `--no-steam` turns Steam off entirely.
 
 ## How to play the prototype
 
@@ -124,7 +133,7 @@ Everything is built in code for now so it's easy to diff and review. Scenes and 
 
 The host's game is the source of truth. Each sailor moves themselves and broadcasts their position. Everything physical (crane, hook, salvage, tide) is simulated only on the host; the crane operator sends their stick input and everyone gets a 20 Hz snapshot that's smoothed on their end. Digging, clipping, and climbing into the cab are requests the host checks and approves.
 
-The transport is ENet today. `scripts/net.gd` is the only place that knows that, so switching to Steam P2P is a contained change.
+With Steam running, sessions go over GodotSteam's `SteamMultiplayerPeer` on a friends-only lobby (`scripts/steam_link.gd`). Otherwise they use ENet. `scripts/net.gd` picks the transport; nothing else knows which one is in use. The Steam App ID lives in `SteamLink.APP_ID`.
 
 ## Automated checks
 
