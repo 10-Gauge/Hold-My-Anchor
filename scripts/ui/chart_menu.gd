@@ -1,6 +1,7 @@
 extends Control
-## The sea chart at the ship's wheel. Shows the salvage spots, which ones the
-## crew has opened up, and lets anyone set a course at high tide.
+## The sea chart. Shows the salvage spots, which ones the crew has opened up,
+## where the barge is and which way she's pointing, and lets anyone mark a
+## course for whoever's at the wheel.
 
 signal sail_requested(site_id: int)
 signal closed
@@ -9,6 +10,7 @@ var _current := 0
 var _hauls := 0
 var _can_sail := true
 var _status := ""
+var _course := -1
 var _chart: _Chart
 var _list: VBoxContainer
 var _status_label: Label
@@ -43,7 +45,7 @@ func _ready() -> void:
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_list)
 
-	box.add_child(UIKit.button("Leave the wheel", close, 18))
+	box.add_child(UIKit.button("Close the chart  [M]", close, 18))
 	_rebuild()
 
 
@@ -57,13 +59,23 @@ func refresh(current: int, hauls: int, status: String) -> void:
 		_rebuild()
 
 
+## Where the barge is on the sea, her heading, and the marked course (-1 for none).
+func set_boat(pos: Vector2, yaw: float, course: int) -> void:
+	_course = course
+	_chart.boat_pos = pos
+	_chart.boat_yaw = yaw
+	_chart.course = course
+	if is_inside_tree():
+		_rebuild()
+
+
 func close() -> void:
 	closed.emit()
 	queue_free()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("interact"):
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("interact") or event.is_action_pressed("chart"):
 		get_viewport().set_input_as_handled()
 		close()
 
@@ -72,7 +84,7 @@ func _rebuild() -> void:
 	_chart.current = _current
 	_chart.hauls = _hauls
 	_chart.queue_redraw()
-	_status_label.text = _status if not _can_sail else "Pick a spot and set a course. The whole barge goes, crew and all."
+	_status_label.text = _status if not _can_sail else "Mark a course and whoever's at the wheel gets a heading for it. The red arrow is us."
 	for c in _list.get_children():
 		c.queue_free()
 	for site in Sites.SITES:
@@ -98,9 +110,11 @@ func _row(site: Dictionary) -> Control:
 	var extra := "" if pay == 0 else "   big hauls pay +%d%%" % pay
 	info.add_child(UIKit.label("%s%s" % [site["name"], extra], 18, UIKit.TEXT if open else UIKit.MUTED))
 	info.add_child(UIKit.label(str(site["blurb"]), 13, UIKit.MUTED))
-	var label := "Set course"
+	var label := "Mark course"
 	if id == _current:
 		label = "Moored here"
+	elif id == _course:
+		label = "Course set"
 	elif not open:
 		label = "Haul %d more" % (int(site["unlock"]) - _hauls)
 	var press := func() -> void:
@@ -108,7 +122,7 @@ func _row(site: Dictionary) -> Control:
 		close()
 	var btn := UIKit.button(label, press, 16)
 	btn.custom_minimum_size = Vector2(150, 42)
-	btn.disabled = id == _current or not open or not _can_sail
+	btn.disabled = id == _current or id == _course or not open or not _can_sail
 	h.add_child(btn)
 	return row
 
@@ -117,6 +131,9 @@ func _row(site: Dictionary) -> Control:
 class _Chart extends Control:
 	var current := 0
 	var hauls := 0
+	var boat_pos := Vector2.ZERO
+	var boat_yaw := 0.0
+	var course := -1
 	const INK := Color(0.25, 0.15, 0.07)
 	const INK_FAINT := Color(0.25, 0.15, 0.07, 0.35)
 	const SEA := Color(0.35, 0.5, 0.55, 0.16)
@@ -157,13 +174,10 @@ class _Chart extends Control:
 			var side := Vector2(cos(a + PI / 2), sin(a + PI / 2)) * 5.0
 			draw_colored_polygon(PackedVector2Array([c + side, tip, c - side]), INK if k % 2 == 0 else INK_FAINT)
 		draw_string(font, c + Vector2(-5, -34), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, INK)
-		# routes from where we are
-		var here := _pos(current)
-		for site in Sites.SITES:
-			var id := int(site["id"])
-			if id == current:
-				continue
-			_dashed(here, _pos(id), INK if Sites.unlocked(id, hauls) else INK_FAINT)
+		# the marked course, from where we are
+		var here := _sea_to_chart(boat_pos)
+		if course >= 0:
+			_dashed(here, _pos(course), Color(0.65, 0.12, 0.08))
 		# spots
 		for site in Sites.SITES:
 			var id := int(site["id"])
@@ -184,6 +198,15 @@ class _Chart extends Control:
 			draw_string(font, p + Vector2(-tw * 0.5, 32), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, col)
 			if id == current:
 				draw_string(font, p + Vector2(-34, -22), "YOU ARE HERE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.65, 0.12, 0.08))
+		# the barge: a red arrow pointing the way her bow faces
+		var fwd := Vector2(sin(boat_yaw), cos(boat_yaw))
+		var fwd_px := Vector2(fwd.x * size.x, fwd.y * size.y).normalized()
+		var side := Vector2(-fwd_px.y, fwd_px.x)
+		draw_colored_polygon(PackedVector2Array([here + fwd_px * 14.0, here - fwd_px * 8.0 + side * 7.0, here - fwd_px * 4.0, here - fwd_px * 8.0 - side * 7.0]), Color(0.75, 0.12, 0.08))
+
+	func _sea_to_chart(p: Vector2) -> Vector2:
+		var c := p / Sites.SEA_SCALE + Vector2(0.5, 0.5)
+		return Vector2(c.x * size.x, c.y * size.y)
 
 	func _pos(id: int) -> Vector2:
 		var c: Vector2 = Sites.get_site(id)["chart"]

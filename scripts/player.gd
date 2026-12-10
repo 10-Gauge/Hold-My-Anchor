@@ -21,6 +21,7 @@ var camera: Camera3D
 var _pitch := 0.0
 var _send_accum := 0.0
 var _was_seated := false
+var _was_helm := false
 var _has_net_state := false
 var _target_pos := Vector3.ZERO
 var _target_yaw := 0.0
@@ -361,6 +362,10 @@ func is_seated() -> bool:
 	return world != null and world.crane.operator_id == peer_id
 
 
+func is_at_helm() -> bool:
+	return world != null and world.helm_id == peer_id
+
+
 func hand_position() -> Vector3:
 	var forward := -global_transform.basis.z
 	return global_position + forward * 1.0 + Vector3(0, 1.1, 0)
@@ -396,7 +401,14 @@ func _physics_process(delta: float) -> void:
 	# with a menu open (mouse released) the sailor stands still and listens
 	var active := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	var seated := is_seated()
-	if seated:
+	var helm := is_at_helm()
+	if helm:
+		velocity = Vector3.ZERO
+		if not _was_helm:
+			rotation.y = PI  # face the bow
+		global_position = global_position.lerp(world.HELM_STAND, 0.3)
+		_send_helm_input(active)
+	elif seated:
 		velocity = Vector3.ZERO
 		global_position = world.crane.cab_seat_global()
 		_send_crane_input(active)
@@ -414,6 +426,9 @@ func _physics_process(delta: float) -> void:
 			# hold the button to keep shovelling
 			_try_dig()
 	_was_seated = seated
+	_was_helm = helm
+	if active and not knocked and Input.is_action_just_pressed("chart"):
+		world.open_chart()
 
 	if active and not knocked:
 		if Input.is_action_just_pressed("interact"):
@@ -454,6 +469,21 @@ func _walk(delta: float, active: bool) -> void:
 		velocity.x = move_toward(velocity.x, 0, SPEED * 8.0 * delta)
 		velocity.z = move_toward(velocity.z, 0, SPEED * 8.0 * delta)
 	move_and_slide()
+
+
+func _send_helm_input(active: bool) -> void:
+	var steer := Input.get_axis("move_left", "move_right") if active else 0.0
+	world.rpc_id(1, "helm_input", steer)
+	if not active:
+		return
+	var telegraph := 0
+	if Input.is_action_just_pressed("move_forward"):
+		telegraph = 1
+	elif Input.is_action_just_pressed("move_back"):
+		telegraph = -1
+	var anchor := Input.is_action_just_pressed("let_go")
+	if telegraph != 0 or anchor:
+		world.rpc_id(1, "helm_order", telegraph, anchor)
 
 
 func _send_crane_input(active: bool) -> void:
@@ -526,7 +556,7 @@ func show_signal(index: int) -> void:
 
 ## Arms up, a hop and a whoop. Called locally on every machine.
 func cheer() -> void:
-	if knocked or is_seated():
+	if knocked or is_seated() or is_at_helm():
 		return
 	_cheer_t = CHEER_TIME * randf_range(0.85, 1.0)
 	if randf() < 0.5:

@@ -17,7 +17,25 @@ uniform float sparkle = 1.0;
 uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 
+// where the barge is on the open sea: the barge stays put in the scene and
+// the sea slides past, so the waves are sampled in sea coordinates
+uniform vec2 sea_offset = vec2(0.0);
+uniform float sea_yaw = 0.0;
+
 varying vec3 world_pos;
+varying vec2 sea_xz;
+
+vec2 to_sea(vec2 r) {
+	float c = cos(sea_yaw);
+	float s = sin(sea_yaw);
+	return vec2(r.x * c + r.y * s, -r.x * s + r.y * c) + sea_offset;
+}
+
+vec2 from_sea_dir(vec2 d) {
+	float c = cos(sea_yaw);
+	float s = sin(sea_yaw);
+	return vec2(d.x * c - d.y * s, d.x * s + d.y * c);
+}
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -42,14 +60,15 @@ float waves(vec2 p, float t) {
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	sea_xz = to_sea(world_pos.xz);
 	float t = TIME * wave_speed;
-	vec2 p = world_pos.xz * wave_scale * 10.0;
+	vec2 p = sea_xz * wave_scale * 10.0;
 	VERTEX.y += waves(p, t) * wave_height;
 }
 
 void fragment() {
 	float t = TIME * wave_speed;
-	vec2 p = world_pos.xz * wave_scale * 10.0;
+	vec2 p = sea_xz * wave_scale * 10.0;
 
 	// normal from the wave function
 	float e = 0.15;
@@ -57,10 +76,11 @@ void fragment() {
 	float hz = waves(p + vec2(0.0, e), t) - waves(p - vec2(0.0, e), t);
 	vec3 n_world = normalize(vec3(-hx * wave_height * 4.0, 1.0, -hz * wave_height * 4.0));
 	// small ripples on top
-	float r1 = noise(world_pos.xz * 3.0 + vec2(t * 0.7, t * 0.4));
-	float r2 = noise(world_pos.xz * 5.0 - vec2(t * 0.5, t * 0.9));
+	float r1 = noise(sea_xz * 3.0 + vec2(t * 0.7, t * 0.4));
+	float r2 = noise(sea_xz * 5.0 - vec2(t * 0.5, t * 0.9));
 	float dist_fade = 1.0 - smoothstep(15.0, 120.0, -VERTEX.z);
 	n_world = normalize(n_world + vec3(r1 - 0.5, 0.0, r2 - 0.5) * 0.25 * dist_fade);
+	n_world.xz = from_sea_dir(n_world.xz);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);
 
 	// how deep is the water behind this pixel?
@@ -79,7 +99,7 @@ void fragment() {
 	water = mix(behind * shallow_color.rgb * 1.4, water, clamp(depth_t + (1.0 - clarity), 0.0, 1.0));
 
 	// foam along the edges where it meets mud, hulls, rocks
-	float foam_noise = noise(world_pos.xz * 2.5 + vec2(t * 0.6, -t * 0.4));
+	float foam_noise = noise(sea_xz * 2.5 + vec2(t * 0.6, -t * 0.4));
 	float foam = 1.0 - smoothstep(0.0, foam_width * (0.6 + foam_noise * 0.8), water_depth);
 	foam *= step(0.35, foam_noise + foam * 0.6);
 	water = mix(water, foam_color.rgb, clamp(foam, 0.0, 1.0) * 0.85);

@@ -38,7 +38,14 @@ const RACK_POS := Vector3(-1.88, DECK_Y + 0.55, 0.0)  # under the window, right 
 const RACK_REACH := 1.5
 const WHEEL_POS := Vector3(-2.9, DECK_Y, -1.0)  # ship's wheel pedestal, inside the wheelhouse facing the bow (+z)
 const WHEEL_REACH := 1.9
-const SAIL_SECONDS := 14.0
+## engine telegraph: astern, stop, slow, half, full ahead (m/s)
+const THROTTLE_SPEEDS := [-2.5, 0.0, 3.5, 7.0, 11.0]
+const THROTTLE_NAMES := ["ASTERN", "ALL STOP", "SLOW AHEAD", "HALF AHEAD", "FULL AHEAD"]
+const BOAT_ACCEL := 1.2  # m/s per second
+const TURN_RATE := 0.24  # rad/s at full rudder with way on
+const ANCHOR_MAX_SPEED := 3.6
+const MOOR_SECONDS := 5.0
+const HELM_STAND := Vector3(-2.9, DECK_Y + 0.1, -1.62)  # where the helmsman stands, behind the wheel
 const LEVER_POS := Vector3(4.35, DECK_Y, 2.25)  # ramp lever, by the starboard gangway
 const LEVER_REACH := 1.6
 const RAMP_SPEED := 0.9  # rad/s
@@ -163,8 +170,29 @@ const BIG_CHANCE := 0.35
 ## which salvage spot the barge is moored at (see Sites)
 var site := 0
 var sail_to := -1
-var sail_t := -1.0  # host: seconds into the trip, -1 when moored
-var _sail_p := -1.0  # clients: trip progress from the snapshot
+## the barge on the open sea (see Sites.sea_pos): position, heading (0 = bow
+## pointing +z) and speed. Host-authoritative, sent in the snapshot.
+var boat_pos := Vector2.ZERO
+var boat_yaw := 0.0
+var boat_speed := 0.0
+var throttle := 0  # index into THROTTLE_SPEEDS, minus one (so 0 is all stop)
+var rudder := 0.0
+var helm_id := 0  # who's at the wheel
+var course_to := -1  # spot marked on the chart
+var moor_t := -1.0  # 0..1 while letting go the anchor
+var sail_speed_mult := 1.0  # for tests
+var _moor_site := 0
+var _moor_from_pos := Vector2.ZERO
+var _moor_from_yaw := 0.0
+var _autopilot := -1
+var _last_aground_ms := 0
+var _stragglers_accum := 0.0
+var _boat_ready := false
+var _vis_pos := Vector2.ZERO
+var _vis_yaw := 0.0
+var _net_boat_pos := Vector2.ZERO
+var _net_boat_yaw := 0.0
+var _net_boat_ms := 0
 var _site_salvage: Dictionary = {}  # site id (String) -> salvage left behind there
 var _chart: Control
 var _wheel: Node3D
@@ -328,6 +356,7 @@ func _build_tide_water() -> void:
 	_tide_water.name = "TideWater"
 	_tide_water.mesh = plane
 	_tide_water.material_override = mat
+	scenery.water_mats.append(mat)
 	_tide_water.position = Vector3(0, HIGH_WATER, -20)
 	_tide_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_tide_water)
@@ -865,7 +894,7 @@ func _physics_process(delta: float) -> void:
 		if not Saves.current_id.is_empty():
 			hud.toast("Autosaved.")
 	_server_tide(delta)
-	_server_sail(delta)
+	_server_boat(delta)
 	for s in salvage:
 		s.server_step(delta)
 	crane.server_step(delta)
@@ -1025,7 +1054,7 @@ func _refresh_salvage() -> void:
 		s.bury_at(spot, _rng.randf_range(-PI, PI))
 
 
-## Big pieces go off the bow, where the crane can reach them square-on.
+## Big pieces go off the stern, where the crane can reach them square-on.
 func _pick_big_spot(used: Array[Vector3]) -> Vector3:
 	var best := Vector3(0, 0, -13)
 	for attempt in 30:
@@ -1042,7 +1071,7 @@ func _pick_big_spot(used: Array[Vector3]) -> Vector3:
 
 func _pick_burial_spot(used: Array[Vector3]) -> Vector3:
 	var regions := [
-		[Vector2(-7.0, 7.0), Vector2(-16.0, -10.5)],   # off the bow
+		[Vector2(-7.0, 7.0), Vector2(-16.0, -10.5)],   # off the stern
 		[Vector2(-11.0, -7.5), Vector2(-9.0, 1.0)],    # port side
 		[Vector2(7.5, 11.0), Vector2(-10.0, -3.5)],    # starboard, clear of the ramp
 	]
@@ -1227,14 +1256,14 @@ func local_interact() -> void:
 	var me := local_player()
 	if me == null:
 		return
+	if helm_id == me.peer_id:
+		rpc_id(1, "request_interact")
+		return
 	if crane.operator_id != me.peer_id and docked():
 		var stand := targeted_stand(me)
 		if stand != "":
 			rpc_id(1, "request_buy", stand)
 			return
-	if crane.operator_id != me.peer_id and near_wheel(me.hand_position()):
-		open_chart()
-		return
 	if crane.operator_id != me.peer_id and _try_pick_up(me):
 		return
 	rpc_id(1, "request_interact")
@@ -1253,6 +1282,22 @@ func request_interact() -> void:
 	if crane.operator_id == id:
 		crane.operator_id = 0
 		_toast.rpc("%s climbed out of the cab." % who)
+		return
+
+	if helm_id == id:
+		helm_id = 0
+		rudder = 0.0
+		_toast.rpc("%s let go of the wheel." % who)
+		return
+
+	if near_wheel(p.hand_position()) and crane.operator_id != id:
+		if helm_id != 0:
+			_private_toast.rpc_id(id, "%s has the wheel." % Net.player_name(helm_id))
+			return
+		helm_id = id
+		if hook_holder == id:
+			hook_holder = 0
+		_toast.rpc("%s took the wheel. Hold on to something." % who)
 		return
 
 	if crane.operator_id == 0 and p.global_position.distance_to(crane.cab_seat_global()) < CAB_REACH:
@@ -1831,6 +1876,16 @@ func _fx(kind: String, pos: Vector3) -> void:
 		"rig":
 			Fx.rig(self, pos)
 			Sfx.play("chain", pos, -2.0)
+		"telegraph":
+			Sfx.play("bell", pos, -8.0, 0.02, "SFX", 1.6)
+			Sfx.play("clunk", pos, -6.0)
+		"anchor":
+			Sfx.play("chain", Vector3(0, DECK_Y, 8.0), 0.0)
+			Sfx.play("splash", Vector3(0, 0.5, 10.0), -2.0)
+		"aground":
+			Sfx.play("groan", pos, 0.0, 0.05, "SFX", 0.7)
+			Sfx.play("thud", pos, 0.0)
+			_shake_near(pos, 0.6)
 		"ramp":
 			Sfx.play("clunk", pos, -2.0)
 			Sfx.play("chain", Vector3(BARGE_SIZE.x * 0.5 + 2.0, DECK_Y, 0), 0.0)
@@ -2106,7 +2161,8 @@ func open_chart() -> void:
 	if chart_open():
 		return
 	_chart = ChartMenu.new()
-	_chart.refresh(site, hauls, sail_block_reason())
+	_chart.refresh(-1 if sailing() else site, hauls, "")
+	_chart.set_boat(_vis_pos, _vis_yaw, course_to)
 	_chart.sail_requested.connect(func(id: int) -> void: rpc_id(1, "request_sail", id))
 	_chart.closed.connect(func() -> void:
 		_chart = null
@@ -2115,31 +2171,47 @@ func open_chart() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
-# --- Sailing between salvage spots ------------------------------------------------------
+# --- Sailing the barge ------------------------------------------------------------------
+# The barge sails for real: someone takes the wheel, rings the engine telegraph
+# up with W, steers with A and D, and drops the hook with X once they're over
+# an anchorage. The barge itself never moves in the scene; the sea, the spots
+# and the sun slide and turn round it instead (see Scenery.set_boat), so the
+# crew can walk about the deck without riding a moving platform.
 
+## The chart at the wheel only marks a course now. Host only.
 @rpc("any_peer", "call_local", "reliable")
 func request_sail(to: int) -> void:
 	if not multiplayer.is_server():
 		return
 	var id := _sender()
-	if to < 0 or to >= Sites.count() or to == site:
+	if to < 0 or to >= Sites.count():
 		return
-	var why := sail_block_reason()
-	if why.is_empty() and not Sites.unlocked(to, hauls):
-		why = "We don't know the way there yet. Haul more big stuff first."
-	if not why.is_empty():
-		_private_toast.rpc_id(id, why)
+	if not Sites.unlocked(to, hauls):
+		_private_toast.rpc_id(id, "We don't know the way there yet. Haul more big stuff first.")
 		return
-	start_sail(to, Net.player_name(id))
+	course_to = to
+	_toast.rpc("%s marked a course for %s on the chart." % [Net.player_name(id), Sites.site_name(to)])
 
 
-## Host only.
+## Host only. Puts the barge on autopilot for `to` and casts off if moored.
+## The crew can always grab the wheel back.
 func start_sail(to: int, who: String) -> void:
-	sail_to = to
-	sail_t = 0.0
+	if not Sites.unlocked(to, hauls) and who != "Autotest":
+		return
+	course_to = to
+	_autopilot = to
+	if not sailing():
+		_cast_off(who)
+	throttle = THROTTLE_SPEEDS.size() - 2
+
+
+## Host only. Leaves the current spot: whatever's still out on the mud waits
+## for us to come back.
+func _cast_off(who: String) -> void:
+	sail_to = site
+	moor_t = -1.0
 	hook_holder = 0
 	ramp_down = false
-	# whatever's still out here waits for us to come back
 	var left: Array = []
 	for i in salvage.size():
 		var s := salvage[i]
@@ -2150,29 +2222,204 @@ func start_sail(to: int, who: String) -> void:
 		s.set_active(false)
 		s.global_position = Vector3(0, -30, 0)
 	_site_salvage[str(site)] = left
+	_wash_stragglers()
+	_toast.rpc("%s weighed anchor. We're under way!" % who)
+	_banner.rpc("UNDER WAY", "Steer with [A] [D], speed with [W] [S], [M] for the chart")
+	_fx.rpc("horn", Vector3.ZERO)
+
+
+func _wash_stragglers() -> void:
 	for pid in Net.roster.keys():
 		var p := player_node(pid)
 		if p != null and not on_deck(p.global_position) and crane.operator_id != pid:
 			_wash_aboard.rpc_id(pid)
-	_toast.rpc("%s took the wheel. Setting course for %s!" % [who, Sites.site_name(to)])
-	_banner.rpc("UNDER WAY", "Bound for %s" % Sites.site_name(to))
-	_fx.rpc("horn", Vector3.ZERO)
 
 
-func _server_sail(delta: float) -> void:
-	if sail_t < 0.0:
+@rpc("any_peer", "call_local", "unreliable_ordered")
+func helm_input(steer: float) -> void:
+	if not multiplayer.is_server() or _sender() != helm_id:
 		return
-	sail_t += delta
-	if sail_t >= SAIL_SECONDS * 0.5 and site != sail_to:
-		site = sail_to
-	if sail_t >= SAIL_SECONDS:
-		_arrive()
+	if steer != 0.0:
+		_autopilot = -1
+	if _autopilot < 0:
+		rudder = clampf(steer, -1.0, 1.0)
 
 
-func _arrive() -> void:
-	site = sail_to
+## Telegraph clicks and the anchor: these mustn't get lost, so they're reliable.
+@rpc("any_peer", "call_local", "reliable")
+func helm_order(telegraph: int, anchor: bool) -> void:
+	if not multiplayer.is_server() or _sender() != helm_id:
+		return
+	if telegraph != 0:
+		_autopilot = -1
+		var want := clampi(throttle + telegraph, -1, THROTTLE_SPEEDS.size() - 2)
+		if want != throttle:
+			if not sailing():
+				var why := sail_block_reason()
+				if not why.is_empty():
+					_private_toast.rpc_id(helm_id, why)
+					return
+				if want <= 0:
+					return
+				_cast_off(Net.player_name(helm_id))
+			throttle = want
+			_fx.rpc("telegraph", WHEEL_POS + Vector3(0, 1.2, 0))
+	if anchor:
+		_try_anchor(helm_id)
+
+
+## Host only.
+func _try_anchor(id: int) -> void:
+	if not sailing():
+		return
+	if moor_t >= 0.0:
+		return
+	var near := Sites.nearest(boat_pos)
+	var d := boat_pos.distance_to(Sites.sea_pos(near))
+	if d > Sites.ANCHOR_RADIUS:
+		_private_toast.rpc_id(id, "Nothing here worth anchoring for. %s is %d m off; check the chart [M]." % [Sites.site_name(near), int(d)])
+		return
+	if absf(boat_speed) > ANCHOR_MAX_SPEED:
+		_private_toast.rpc_id(id, "Too fast to drop the hook! Slow her down first [S].")
+		return
+	_start_mooring(near)
+
+
+func _start_mooring(id: int) -> void:
+	moor_t = 0.0
+	_moor_site = id
+	_moor_from_pos = boat_pos
+	_moor_from_yaw = boat_yaw
+	throttle = 0
+	_autopilot = -1
+	_toast.rpc("Letting go the anchor at %s..." % Sites.site_name(id))
+	_fx.rpc("anchor", WHEEL_POS)
+
+
+func _server_boat(delta: float) -> void:
+	if helm_id != 0 and (player_node(helm_id) == null or knocked.has(helm_id)):
+		helm_id = 0
+	if not sailing():
+		boat_speed = 0.0
+		return
+	var steps := maxi(1, int(round(sail_speed_mult)))
+	for k in steps:
+		_boat_step(delta)
+		if not sailing():
+			break
+	_stragglers_accum += delta
+	if _stragglers_accum > 1.0:
+		_stragglers_accum = 0.0
+		_wash_stragglers()
+
+
+func _boat_step(delta: float) -> void:
+	if moor_t >= 0.0:
+		moor_t = minf(moor_t + delta / MOOR_SECONDS, 1.0)
+		var s := smoothstep(0.0, 1.0, moor_t)
+		boat_pos = _moor_from_pos.lerp(Sites.sea_pos(_moor_site), s)
+		boat_yaw = lerp_angle(_moor_from_yaw, 0.0, s)
+		boat_speed = lerpf(boat_speed, 0.0, s)
+		if moor_t >= 1.0:
+			_arrive_at(_moor_site)
+		return
+	if _autopilot >= 0:
+		_steer_autopilot()
+	var target: float = THROTTLE_SPEEDS[throttle + 1]
+	boat_speed = move_toward(boat_speed, target, BOAT_ACCEL * delta)
+	# she answers the helm better with way on, but can still pivot slowly
+	var bite := clampf(absf(boat_speed) / 4.0, 0.35, 1.0) * (-1.0 if boat_speed < -0.2 else 1.0)
+	boat_yaw = wrapf(boat_yaw - rudder * TURN_RATE * bite * delta, -PI, PI)
+	var next := boat_pos + Vector2(sin(boat_yaw), cos(boat_yaw)) * boat_speed * delta
+	var near := Sites.nearest(next)
+	if Sites.on_land(near, next) or next.length() > Sites.SEA_RADIUS:
+		var hard := absf(boat_speed) > 2.0
+		boat_speed = 0.0
+		throttle = 0
+		if Time.get_ticks_msec() - _last_aground_ms > 3000:
+			_last_aground_ms = Time.get_ticks_msec()
+			if next.length() > Sites.SEA_RADIUS:
+				_toast.rpc("That's the edge of the chart. Here be sea monsters. Turn her round!")
+			else:
+				_toast.rpc("AGROUND! %s" % ("Brace!" if hard else "Gently does it."))
+				_fx.rpc("aground", Vector3(0, DECK_Y, 8.0))
+		return
+	boat_pos = next
+	sail_to = near
+
+
+## Host only. Simple autopilot: line up a little to seaward of the spot, run
+## in slowly and anchor, going round any land in the way.
+func _steer_autopilot() -> void:
+	var anchor := Sites.sea_pos(_autopilot)
+	var local := boat_pos - anchor
+	if local.length() <= 25.0:
+		throttle = 0
+		rudder = 0.0
+		if absf(boat_speed) <= ANCHOR_MAX_SPEED:
+			_start_mooring(_autopilot)
+		return
+	var aim := anchor
+	if local.y > -50.0 and absf(local.x) > 20.0:
+		aim = anchor + Vector2(0.0, -70.0)
+	var blocker := _land_between(boat_pos, aim)
+	if blocker >= 0:
+		aim = _round_land(blocker, boat_pos, aim)
+	var to := aim - boat_pos
+	var want := atan2(to.x, to.y)
+	var err := wrapf(want - boat_yaw, -PI, PI)
+	rudder = clampf(-err * 2.0, -1.0, 1.0)
+	var dist := local.length()
+	var full := THROTTLE_SPEEDS.size() - 2
+	throttle = full if dist > 160.0 and absf(err) < 0.8 else (2 if dist > 70.0 else 1)
+	if absf(err) > 1.6:
+		throttle = 1
+
+
+## The first spot whose land lies across the straight line a to b, or -1.
+func _land_between(a: Vector2, b: Vector2) -> int:
+	var n := maxi(8, int(a.distance_to(b) / 8.0))
+	for k in n + 1:
+		var p := a.lerp(b, float(k) / n)
+		for id in Sites.count():
+			if Sites.on_land(id, p):
+				return id
+	return -1
+
+
+## A corner of that spot's land (with sea room) to steer for on the way to b.
+func _round_land(id: int, from: Vector2, to: Vector2) -> Vector2:
+	var o := Sites.sea_pos(id)
+	var lo := Sites.LAND_MIN - Vector2(55.0, 55.0)
+	var hi := Sites.LAND_MAX + Vector2(55.0, 55.0)
+	var best := to
+	var best_cost := INF
+	for c in [Vector2(lo.x, lo.y), Vector2(hi.x, lo.y), Vector2(lo.x, hi.y), Vector2(hi.x, hi.y)]:
+		var corner: Vector2 = o + c
+		if from.distance_to(corner) < 20.0:
+			continue
+		var cost := from.distance_to(corner) + corner.distance_to(to)
+		if _land_between(from, corner) >= 0:
+			cost += 5000.0
+		if cost < best_cost:
+			best_cost = cost
+			best = corner
+	return best
+
+
+func _arrive_at(id: int) -> void:
+	site = id
 	sail_to = -1
-	sail_t = -1.0
+	moor_t = -1.0
+	boat_pos = Sites.sea_pos(id)
+	boat_yaw = 0.0
+	boat_speed = 0.0
+	throttle = 0
+	_autopilot = -1
+	if course_to == id:
+		course_to = -1
+	if scenery.site != site:
+		scenery.build_site(site)
 	var waiting: Array = _site_salvage.get(str(site), [])
 	_site_salvage.erase(str(site))
 	var slot := 0
@@ -2196,11 +2443,64 @@ func _arrive() -> void:
 	save_now(false)
 
 
-## Trip progress 0..1, or -1 when moored.
-func sail_progress() -> float:
+## Where the barge is drawn this frame. The host has the real state; clients
+## run it forward from the last snapshot and ease towards it.
+func _update_boat_visual(delta: float) -> void:
 	if multiplayer.is_server():
-		return sail_t / SAIL_SECONDS if sail_t >= 0.0 else -1.0
-	return _sail_p if sail_to >= 0 else -1.0
+		_vis_pos = boat_pos
+		_vis_yaw = boat_yaw
+	else:
+		var age := (Time.get_ticks_msec() - _net_boat_ms) / 1000.0
+		var guess := _net_boat_pos + Vector2(sin(_net_boat_yaw), cos(_net_boat_yaw)) * boat_speed * minf(age, 0.5)
+		var k := 1.0 - exp(-8.0 * delta)
+		if _vis_pos.distance_to(guess) > 30.0:
+			_vis_pos = guess
+		else:
+			_vis_pos = _vis_pos.lerp(guess, k)
+		_vis_yaw = lerp_angle(_vis_yaw, _net_boat_yaw, k)
+	var built: int = scenery.site
+	if sailing():
+		# rebuild the scenery once we're clearly nearer another spot
+		var near := Sites.nearest(_vis_pos)
+		if near != built and _vis_pos.distance_to(Sites.sea_pos(near)) + 40.0 < _vis_pos.distance_to(Sites.sea_pos(built)):
+			scenery.build_site(near)
+	elif built != site:
+		scenery.build_site(site)
+	scenery.set_boat(_vis_pos, _vis_yaw, absf(boat_speed))
+	_wheel.get_node("Wheel").rotation.z = lerpf(_wheel.get_node("Wheel").rotation.z, rudder * 2.6, 1.0 - exp(-4.0 * delta))
+
+
+## Compass bearing (degrees, 0 = north) of a direction on the sea.
+static func bearing_deg(dir: Vector2) -> int:
+	return int(round(fposmod(rad_to_deg(atan2(dir.x, -dir.y)), 360.0)))
+
+
+func helm_readout() -> String:
+	var lines := PackedStringArray([
+		"HELM   [A] [D] steer   [W] [S] telegraph   [X] drop anchor   [M] chart   [E] let go of the wheel",
+	])
+	var heading := bearing_deg(Vector2(sin(_vis_yaw), cos(_vis_yaw)))
+	var knots := absf(boat_speed) * 1.944
+	lines.append("%s    %.0f knots    heading %03d°" % [THROTTLE_NAMES[throttle + 1], knots, heading])
+	if not sailing():
+		var why := sail_block_reason()
+		lines.append(why if not why.is_empty() else "Moored at %s. Ring her up with [W] to cast off." % Sites.site_name(site))
+		return "\n".join(lines)
+	if moor_t >= 0.0:
+		lines.append("Dropping anchor...")
+		return "\n".join(lines)
+	var target := course_to if course_to >= 0 else Sites.nearest(_vis_pos)
+	var to := Sites.sea_pos(target) - _vis_pos
+	var dist := int(to.length())
+	var rel := wrapi(bearing_deg(to) - heading, -180, 180)
+	var steer := "dead ahead" if absi(rel) < 8 else ("%d° to starboard" % rel if rel > 0 else "%d° to port" % -rel)
+	var mark := "Course" if course_to >= 0 else "Nearest"
+	lines.append("%s: %s, %d m, %s" % [mark, Sites.site_name(target), dist, steer])
+	if dist <= Sites.ANCHOR_RADIUS:
+		lines.append("Over the anchorage! %s" % ("[X] Drop anchor" if absf(boat_speed) <= ANCHOR_MAX_SPEED else "Slow down [S] to drop anchor"))
+	if _autopilot >= 0:
+		lines.append("Autopilot engaged.")
+	return "\n".join(lines)
 
 
 func _salvage_to_dict(s: SalvageScript) -> Dictionary:
@@ -2307,6 +2607,10 @@ func _load_from_save() -> bool:
 
 	site = clampi(int(w.get("site", 0)), 0, Sites.count() - 1)
 	scenery.build_site(site)
+	boat_pos = Sites.sea_pos(site)
+	boat_yaw = 0.0
+	_vis_pos = boat_pos
+	_boat_ready = true
 	_site_salvage = w.get("site_salvage", {})
 	var items: Array = w.get("salvage", [])
 	for i in mini(items.size(), salvage.size()):
@@ -2334,7 +2638,8 @@ func _send_snapshot() -> void:
 		money, hauls, tide_state, tide_time_left, tide_total, tide_number,
 		finds_stashed, drones_state(), whale.state(), whales_saved,
 		health, has_shotgun, gun_holder, gulls.state(),
-		site, sail_to, sail_progress(), ramp_down, shells, curios,
+		site, sail_to, -1.0, ramp_down, shells, curios,
+		boat_pos, boat_yaw, boat_speed, throttle, helm_id, rudder, course_to, moor_t,
 	]
 	for id in Net.roster.keys():
 		if id == 1:
@@ -2397,9 +2702,21 @@ func _snapshot(s: Array) -> void:
 	ramp_down = s[27]
 	shells = s[28]
 	curios = s[29]
-	var p: float = s[26]
-	if p < 0.0 or absf(p - _sail_p) > 0.08:
-		_sail_p = p
+	_net_boat_pos = s[30]
+	_net_boat_yaw = s[31]
+	_net_boat_ms = Time.get_ticks_msec()
+	boat_pos = _net_boat_pos
+	boat_yaw = _net_boat_yaw
+	boat_speed = s[32]
+	throttle = s[33]
+	helm_id = s[34]
+	rudder = s[35]
+	course_to = s[36]
+	moor_t = s[37]
+	if not _boat_ready:
+		_boat_ready = true
+		_vis_pos = boat_pos
+		_vis_yaw = boat_yaw
 	if not _has_snapshot:
 		_has_snapshot = true
 		crane.hook.global_transform = _net_hook_xf
@@ -2420,16 +2737,15 @@ func _process(delta: float) -> void:
 		for i in salvage.size():
 			if salvage[i].active:
 				salvage[i].global_transform = salvage[i].global_transform.interpolate_with(_net_salvage_xf[i], t)
-	if not multiplayer.is_server() and _sail_p >= 0.0:
-		_sail_p = minf(_sail_p + delta / SAIL_SECONDS, 1.0)
-	var trip := sail_progress()
-	if trip >= 0.0:
-		scenery.voyage(trip, sail_to)
-		_wheel.get_node("Wheel").rotation.z = sin(trip * TAU * 2.0) * 2.5
-	else:
-		scenery.voyage(-1.0, site)
-		if scenery.site != site:
-			scenery.build_site(site)
+	if not _boat_ready:
+		# until the host says otherwise, we're at anchor wherever we are
+		boat_pos = Sites.sea_pos(site)
+		boat_yaw = 0.0
+		_net_boat_pos = boat_pos
+		_net_boat_yaw = 0.0
+		_vis_pos = boat_pos
+		_boat_ready = multiplayer.is_server()
+	_update_boat_visual(delta)
 	_animate_ramp(delta)
 	_update_store()
 	var rects := PackedVector4Array()
@@ -2556,7 +2872,9 @@ func _update_hud() -> void:
 		hud.set_crane("", false)
 		return
 	var my_id := me.peer_id
-	if crane.operator_id == my_id:
+	if helm_id == my_id:
+		hud.set_crane(helm_readout(), false)
+	elif crane.operator_id == my_id:
 		var lines := PackedStringArray([
 			"CRANE   [A] [D] swing   [W] [S] boom   [R] raise hook   [F] lower hook   [X] let go   [E] climb out",
 			"Load %.1f t / %.1f t    Boom %.1f m    Rope %.1f m" % [crane.tension_kg / 1000.0, crane.capacity_kg / 1000.0, crane.boom_length, crane.rope_length],
@@ -2583,8 +2901,12 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	if crane.operator_id == my_id or shop_open():
 		return ""
 	var pos := me.global_position
+	if helm_id == my_id:
+		return ""
 	if sailing():
-		return "Under way to %s. Enjoy the sea air." % Sites.site_name(sail_to)
+		if helm_id == 0 and near_wheel(me.hand_position()):
+			return "[E] Take the wheel. Nobody's steering!"
+		return "Under way. %s at the wheel. Enjoy the sea air." % (Net.player_name(helm_id) if helm_id != 0 else "Nobody")
 	if docked():
 		var stand := targeted_stand(me)
 		if stand == "shells":
@@ -2604,7 +2926,9 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	if near_shop(pos):
 		return "Price list. The shop itself is at the harbour dock: sail there with the ship's wheel."
 	if near_wheel(me.hand_position()):
-		return "[E] Take the wheel (sea chart)   ·   moored at %s" % Sites.site_name(site)
+		if helm_id != 0:
+			return "%s has the wheel." % Net.player_name(helm_id)
+		return "[E] Take the wheel   ·   moored at %s   ·   [M] sea chart" % Sites.site_name(site)
 	var hand0 := me.hand_position()
 	if hand0.distance_to(MEDKIT_POS) < MEDKIT_REACH or pos.distance_to(MEDKIT_POS) < MEDKIT_REACH:
 		if int(health.get(my_id, MAX_HEALTH)) >= MAX_HEALTH:

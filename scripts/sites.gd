@@ -64,3 +64,43 @@ static func is_dock(id: int) -> bool:
 static func pick_kind(id: int, rng: RandomNumberGenerator) -> String:
 	var pool: Array = get_site(id)["pool"]
 	return str(pool[rng.randi() % pool.size()])
+
+
+# --- Where everything is on the open sea ---------------------------------------------
+# The barge really sails between spots now. Each spot has an anchorage on one
+# big sea, laid out like the chart: north is -z, the home coast is south (+z).
+# At anchor the barge faces +z, bow towards that spot's shore, and the spot's
+# scenery is built around it.
+
+## metres of sea per chart unit
+const SEA_SCALE := 1800.0
+## how close (m) the barge has to be to its anchorage to drop the hook there
+const ANCHOR_RADIUS := 45.0
+## the shore and the land behind it, relative to the anchorage: no sailing in here
+const LAND_MIN := Vector2(-165.0, 46.0)
+const LAND_MAX := Vector2(165.0, 260.0)
+## the edge of the known world
+const SEA_RADIUS := 1500.0
+
+
+static func sea_pos(id: int) -> Vector2:
+	var c: Vector2 = get_site(id)["chart"]
+	return Vector2((c.x - 0.5) * SEA_SCALE, (c.y - 0.5) * SEA_SCALE)
+
+
+## The spot whose anchorage is nearest to a point on the sea.
+static func nearest(pos: Vector2) -> int:
+	var best := 0
+	var best_d := INF
+	for i in count():
+		var d := pos.distance_to(sea_pos(i))
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+
+## True if this point (barge centre) would be up on the land at spot `id`.
+static func on_land(id: int, pos: Vector2) -> bool:
+	var local := pos - sea_pos(id)
+	return local.x > LAND_MIN.x and local.x < LAND_MAX.x and local.y > LAND_MIN.y and local.y < LAND_MAX.y

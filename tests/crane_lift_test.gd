@@ -372,12 +372,14 @@ func _sail_phase() -> void:
 			if world.sail_block_reason() != "":
 				_finish(false, "can't sail at high tide: %s" % world.sail_block_reason())
 				return
-			world.request_sail(1)
+			world.start_sail(1, "Somebody")
 			if world.sailing():
 				_finish(false, "sailed somewhere still locked")
 				return
 			world.hauls = maxi(world.hauls, int(Sites.get_site(1)["unlock"]))
-			world.request_sail(1)
+			# the autopilot steers the real course; run the sea at 8x so the test stays quick
+			world.sail_speed_mult = 8.0
+			world.start_sail(1, "Autotest")
 			if not world.sailing():
 				_finish(false, "couldn't set sail for spot 1")
 				return
@@ -396,12 +398,15 @@ func _sail_phase() -> void:
 				if left.is_empty():
 					_finish(false, "didn't remember the half-dug piano")
 					return
-				_log("sailed to %s in %.1f s, left %d pieces at home" % [Sites.site_name(1), _phase_t, left.size()])
+				if world.boat_pos.distance_to(Sites.sea_pos(1)) > 0.5 or absf(world.boat_yaw) > 0.01:
+					_finish(false, "anchored but not lined up on the anchorage")
+					return
+				_log("steered to %s in %.1f s, left %d pieces at home" % [Sites.site_name(1), _phase_t, left.size()])
 				world.start_sail(0, "Autotest")
 				_step = 2
 				_phase_t = 0.0
-			elif _phase_t > world.SAIL_SECONDS + 3.0:
-				_finish(false, "trip never ended")
+			elif _phase_t > 45.0:
+				_finish(false, "trip never ended (at %s, %.1f m/s)" % [world.boat_pos, world.boat_speed])
 		2:
 			if not world.sailing():
 				var found := false
@@ -415,8 +420,8 @@ func _sail_phase() -> void:
 				world.start_sail(Sites.DOCK, "Autotest")
 				_step = 3
 				_phase_t = 0.0
-			elif _phase_t > world.SAIL_SECONDS + 3.0:
-				_finish(false, "trip home never ended")
+			elif _phase_t > 45.0:
+				_finish(false, "trip home never ended (at %s)" % world.boat_pos)
 		3:
 			if not world.sailing() and _phase_t > 0.5:
 				if not world.docked():
@@ -444,7 +449,7 @@ func _sail_phase() -> void:
 					return
 				var stern_z: float = world.BARGE_SIZE.z * 0.5 + world.deck_extra()
 				if not world.on_deck(Vector3(0, world.DECK_Y + 0.1, stern_z - 1.0)) or not world._in_drop_zone(Vector3(0, world.DECK_Y + 1.0, stern_z - 3.0)):
-					_finish(false, "stern extension isn't walkable or isn't a drop zone")
+					_finish(false, "bow extension isn't walkable or isn't a drop zone")
 					return
 				_log("barge extended to %.0f m, boom reaches %.0f m" % [stern_z + world.BARGE_SIZE.z * 0.5, world.crane.boom_max])
 				var shells_before: int = world.shells
@@ -467,7 +472,7 @@ func _sail_phase() -> void:
 				_log("bought shells (%d), and the whale can be landed as cargo" % world.shells)
 				_step = 0
 				_check_saving_and_settings()
-			elif _phase_t > world.SAIL_SECONDS + 4.0:
+			elif _phase_t > 45.0:
 				_finish(false, "trip to the dock never ended")
 
 

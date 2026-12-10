@@ -29,6 +29,14 @@ var _site_root: Node3D
 var site := -1
 var _wake: Array[CPUParticles3D] = []
 var _base_fog := 0.0022
+## everything that belongs to the sea and the spot rather than the barge
+## (seabed, open sea, the spot's scenery). Moved and turned as the barge sails
+## so the barge itself can stay put.
+var world_root: Node3D
+## water materials whose waves should drift past as the barge moves
+var water_mats: Array[ShaderMaterial] = []
+var _sun_basis := Basis()
+var _marks: Array[Node3D] = []
 var ramp: Node3D
 ## the bow rail comes off when the barge is lengthened
 var bow_rail: Node3D
@@ -41,11 +49,15 @@ const RAMP_UP := 1.45
 func _ready() -> void:
 	_rng.seed = 20261210
 	_build_sky_and_light()
+	world_root = Node3D.new()
+	world_root.name = "SeaAndSpot"
+	add_child(world_root)
 	_build_ground()
 	_build_sea()
 	_build_barge()
 	_build_wake()
 	_build_gulls()
+	_build_marks()
 	if site < 0:
 		build_site(0)
 	Settings.changed.connect(_apply_quality)
@@ -136,6 +148,7 @@ func _build_sky_and_light() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.light_angular_distance = 1.0
 	add_child(sun)
+	_sun_basis = sun.basis
 
 
 func _apply_quality() -> void:
@@ -174,7 +187,7 @@ func _build_ground() -> void:
 	ground.mesh = plane
 	ground.material_override = mud_mat
 	ground.position = Vector3(0, 0, 20)
-	add_child(ground)
+	world_root.add_child(ground)
 
 	# slope down under the sea so the water has depth (and foam) at its edge
 	var slope := MeshInstance3D.new()
@@ -184,16 +197,16 @@ func _build_ground() -> void:
 	slope.material_override = mud_mat
 	slope.rotation.x = deg_to_rad(-5.5)
 	slope.position = Vector3(0, -2.85, -109.5)
-	add_child(slope)
+	world_root.add_child(slope)
 	var deep := MeshInstance3D.new()
 	var dp := PlaneMesh.new()
 	dp.size = Vector2(800, 400)
 	deep.mesh = dp
 	deep.material_override = Build.mat(Color(0.18, 0.2, 0.17))
 	deep.position = Vector3(0, -5.8, -340)
-	add_child(deep)
+	world_root.add_child(deep)
 
-	add_child(Build.static_collider(Vector3(320, 2, 200), Vector3(0, -1, 20), "SeabedCollider"))
+	world_root.add_child(Build.static_collider(Vector3(320, 2, 200), Vector3(0, -1, 20), "SeabedCollider"))
 
 
 func _build_sea() -> void:
@@ -211,7 +224,8 @@ func _build_sea() -> void:
 	sea.material_override = _sea_mat
 	sea.position = Vector3(0, -0.35, -290)
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(sea)
+	world_root.add_child(sea)
+	water_mats.append(_sea_mat)
 
 
 func _build_tide_pools() -> void:
@@ -1242,7 +1256,7 @@ func build_site(id: int) -> void:
 	site = id
 	_site_root = Node3D.new()
 	_site_root.name = "Site"
-	add_child(_site_root)
+	world_root.add_child(_site_root)
 	_rng.seed = 20261210 + id * 7919
 	var info := Sites.get_site(id)
 	if _mud_mat != null:
@@ -1264,32 +1278,83 @@ func build_site(id: int) -> void:
 	_build_seabed_junk()
 
 
-## Sailing between spots. progress runs 0 to 1 over the trip, or -1 when
-## moored. The old spot slides away astern (-z) into a sea mist, the new one
-## is built while nobody can see, then slides in from ahead (+z).
-func voyage(progress: float, to_site: int) -> void:
-	var sailing := progress >= 0.0
+## Where the barge is on the open sea (see Sites.sea_pos) and which way she
+## points. The spot's scenery, the seabed, the sun and the waves are all placed
+## relative to her; at anchor everything sits exactly where it was built.
+func set_boat(pos: Vector2, yaw: float, speed: float) -> void:
+	var boat := Transform3D(Basis(Vector3.UP, yaw), Vector3(pos.x, 0.0, pos.y))
+	var inv := boat.affine_inverse()
+	if site >= 0:
+		var here := Sites.sea_pos(site)
+		world_root.transform = inv * Transform3D(Basis(), Vector3(here.x, 0.0, here.y))
+	if sun != null:
+		sun.basis = Basis(Vector3.UP, -yaw) * _sun_basis
+	for m in water_mats:
+		m.set_shader_parameter("sea_offset", pos)
+		m.set_shader_parameter("sea_yaw", yaw)
 	for w in _wake:
-		w.emitting = sailing and progress < 0.94
-	if _site_root == null:
-		return
-	if not sailing:
-		_site_root.position = Vector3.ZERO
-		if environment != null:
-			environment.fog_density = _base_fog
-		return
-	if progress >= 0.5 and site != to_site:
-		build_site(to_site)
-	var dist := 90.0
-	if progress < 0.5:
-		var t := progress * 2.0
-		_site_root.position = Vector3(0, 0, -dist * t * t)
-	else:
-		var t := (progress - 0.5) * 2.0
-		_site_root.position = Vector3(0, 0, dist * (1.0 - t) * (1.0 - t))
-	if environment != null:
-		var mist := 1.0 - absf(progress - 0.5) * 2.0
-		environment.fog_density = lerpf(_base_fog, 0.06, smoothstep(0.2, 1.0, mist))
+		w.emitting = speed > 0.6
+	# a sea mist rolls in between spots, which hides the scenery being swapped
+	if environment != null and site >= 0:
+		var away := pos.distance_to(Sites.sea_pos(site))
+		environment.fog_density = lerpf(_base_fog, 0.0065, smoothstep(140.0, 300.0, away))
+	var moored := speed < 0.01 and site >= 0 and pos.distance_to(Sites.sea_pos(site)) < 1.0
+	for i in _marks.size():
+		var at: Vector2 = Sites.sea_pos(i) + MARK_OFFSET
+		_marks[i].transform = inv * Transform3D(Basis(), Vector3(at.x, 0.0, at.y))
+		var label := _marks[i].get_node("Name") as Label3D
+		label.visible = not (moored and i == site)
+		var d := pos.distance_to(at)
+		label.text = "%s\n%d m" % [Sites.site_name(i), int(d)] if d > 60.0 else Sites.site_name(i)
+
+
+## a channel marker sits off each anchorage (to port and a little astern)
+const MARK_OFFSET := Vector2(-34.0, -22.0)
+
+
+## Tall striped marker buoys with a light and the spot's name, one per spot,
+## so there's something to steer for across open water.
+func _build_marks() -> void:
+	for i in Sites.count():
+		var m := Node3D.new()
+		m.name = "Mark%d" % i
+		add_child(m)
+		var dock := Sites.is_dock(i)
+		var col := Color(0.15, 0.6, 0.25) if dock else Color(0.85, 0.15, 0.1)
+		var float_body := Build.cylinder_mesh(0.9, 1.6, col, 14, 0.6)
+		float_body.position.y = 0.9
+		m.add_child(float_body)
+		for k in 3:
+			var stripe := Build.cylinder_mesh(0.62 - k * 0.05, 0.35, Color(0.95, 0.93, 0.88), 12)
+			stripe.position.y = 2.0 + k * 0.9
+			m.add_child(stripe)
+			var band := Build.cylinder_mesh(0.6 - k * 0.05, 0.55, col, 12)
+			band.position.y = 2.45 + k * 0.9
+			m.add_child(band)
+		var cage := Build.torus_mesh(0.3, 0.38, Color(0.2, 0.2, 0.2), 12)
+		cage.position.y = 4.9
+		m.add_child(cage)
+		var lamp := Build.sphere_mesh(0.22, Color.WHITE, 10)
+		lamp.material_override = Build.emissive(Color(1.0, 0.9, 0.5) if not dock else Color(0.5, 1.0, 0.6), 3.0)
+		lamp.position.y = 5.2
+		m.add_child(lamp)
+		var flag := Build.box_mesh(Vector3(0.03, 0.6, 0.9), col.lightened(0.15))
+		flag.position = Vector3(0, 5.9, 0.45)
+		m.add_child(flag)
+		_flags.append(flag)
+		var label := Label3D.new()
+		label.name = "Name"
+		label.text = Sites.site_name(i)
+		label.font = UIKit.heading_font()
+		label.font_size = 64
+		label.outline_size = 14
+		label.pixel_size = 0.0006
+		label.fixed_size = true
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.modulate = Color(1.0, 0.95, 0.8)
+		label.position.y = 8.0
+		m.add_child(label)
+		_marks.append(m)
 
 
 ## Foam peeling off the bow and down both sides while under way.
