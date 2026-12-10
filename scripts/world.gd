@@ -173,6 +173,8 @@ var _groan_cd := 0.0
 var _gull_cd := 4.0
 var _heap_ready := false
 var _shop_money := -1
+var _shop_text: Label3D
+var _board_t := 0.0
 
 # client-side smoothing targets
 var _net_hook_xf := Transform3D()
@@ -327,25 +329,46 @@ func _build_bell_and_shop() -> void:
 	shop.position = SHOP_POS
 	shop.rotation.y = PI / 2
 	add_child(shop)
-	var board := Build.box_mesh(Vector3(1.6, 1.0, 0.08), Color(0.12, 0.18, 0.15))
-	board.position.y = 0.3
-	shop.add_child(board)
+	# chalkboard faces the deck (local +z), the frame sits behind it
 	var frame := Build.box_mesh(Vector3(1.75, 1.15, 0.06), Props.WOOD)
-	frame.position = Vector3(0, 0.3, 0.03)
+	frame.position = Vector3(0, 0.3, -0.03)
 	shop.add_child(frame)
+	var board := Build.box_mesh(Vector3(1.6, 1.0, 0.04), Color(0.12, 0.18, 0.15))
+	board.position = Vector3(0, 0.3, 0.02)
+	shop.add_child(board)
 	for sx in [-0.75, 0.75]:
 		var leg := Build.box_mesh(Vector3(0.08, 1.2, 0.08), Props.WOOD_DARK)
-		leg.position = Vector3(sx, -0.5, 0.05)
+		leg.position = Vector3(sx, -0.5, -0.03)
 		shop.add_child(leg)
-	var text := Label3D.new()
-	text.text = "HARBOUR SUPPLY CO.\nupgrades & bits\n(press E)"
-	text.font_size = 40
-	text.outline_size = 0
-	text.pixel_size = 0.005
-	text.modulate = Color(0.95, 0.95, 0.9)
-	text.position = Vector3(0, 0.3, -0.05)
-	text.rotation.y = PI
-	shop.add_child(text)
+	# painted plank sign on top
+	var plank := Build.box_mesh(Vector3(1.3, 0.34, 0.06), Color(0.75, 0.2, 0.12))
+	plank.position = Vector3(0, 1.05, -0.02)
+	shop.add_child(plank)
+	for sx in [-0.5, 0.5]:
+		var chain := Build.box_mesh(Vector3(0.03, 0.18, 0.03), Color(0.3, 0.3, 0.3))
+		chain.position = Vector3(sx, 0.85, -0.02)
+		shop.add_child(chain)
+	var head := Label3D.new()
+	head.text = "SHOP"
+	head.font = UIKit.heading_font()
+	head.font_size = 96
+	head.outline_size = 14
+	head.outline_modulate = Color(0.2, 0.08, 0.03)
+	head.modulate = Color(1.0, 0.86, 0.35)
+	head.pixel_size = 0.0034
+	head.position = Vector3(0, 1.05, 0.015)
+	shop.add_child(head)
+	_shop_text = Label3D.new()
+	_shop_text.font_size = 32
+	_shop_text.outline_size = 0
+	_shop_text.pixel_size = 0.0032
+	_shop_text.modulate = Color(0.95, 0.95, 0.9)
+	_shop_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_shop_text.width = 460.0
+	_shop_text.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_shop_text.position = Vector3(0, 0.3, 0.05)
+	shop.add_child(_shop_text)
+	_refresh_shop_board()
 	add_child(Build.static_collider(Vector3(0.3, 1.6, 1.7), SHOP_POS + Vector3(0, -0.3, 0)))
 
 	# first-aid box on the front of the wheelhouse
@@ -910,6 +933,8 @@ func local_interact() -> void:
 	if crane.operator_id != me.peer_id and near_wheel(me.hand_position()):
 		open_chart()
 		return
+	if crane.operator_id != me.peer_id and _try_pick_up(me):
+		return
 	rpc_id(1, "request_interact")
 
 
@@ -1459,6 +1484,30 @@ func open_shop() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+## Chalks the next upgrade of each track and its price on the board.
+func _refresh_shop_board() -> void:
+	if _shop_text == null:
+		return
+	var lines := PackedStringArray(["Harbour Supply Co.   [E] to buy", ""])
+	var shown := 0
+	for t in Upgrades.TRACKS:
+		var id: String = t["id"]
+		var level := int(upgrades.get(id, 0))
+		var cost := Upgrades.next_cost(id, level)
+		if cost < 0:
+			continue
+		var mark := "*" if money >= cost else " "
+		lines.append("%s %-22s $%d" % [mark, Upgrades.tier_name(id, level + 1), cost])
+		shown += 1
+		if shown >= 8:
+			break
+	if shown == 0:
+		lines.append("Sold out! You've bought the lot.")
+	lines.append("")
+	lines.append("* = you can afford it")
+	_shop_text.text = "\n".join(lines)
+
+
 func shop_open() -> bool:
 	return (_shop != null and is_instance_valid(_shop)) or chart_open()
 
@@ -1782,6 +1831,16 @@ func _process(delta: float) -> void:
 		scenery.voyage(-1.0, site)
 		if scenery.site != site:
 			scenery.build_site(site)
+	var rects := PackedVector4Array()
+	var yaws := PackedFloat32Array()
+	for sv in salvage:
+		rects.append(sv.hole_rect())
+		yaws.append(sv.hole_yaw())
+	scenery.set_holes(rects, yaws)
+	_board_t -= delta
+	if _board_t <= 0.0:
+		_board_t = 1.0
+		_refresh_shop_board()
 	_local_pickups(delta)
 	_update_hud()
 	_update_heap()
@@ -1839,15 +1898,42 @@ func _update_audio(delta: float) -> void:
 ## The local sailor hoovers up finds they walk over (the host has the final say).
 func _local_pickups(delta: float) -> void:
 	_pick_cooldown -= delta
-	if _pick_cooldown > 0.0 or tide_state != "low":
-		return
-	var me := local_player()
-	if me == null or me.knocked or my_bag_count >= bag_capacity():
-		return
-	var idx := finds.nearest(me.global_position, pickup_radius())
-	if idx >= 0:
-		_pick_cooldown = 0.15
-		rpc_id(1, "request_pick", idx)
+
+
+## How close a find has to be to grab it with E.
+func grab_reach() -> float:
+	return maxf(1.7, pickup_radius())
+
+
+## The find the local sailor would pick up with E, or -1.
+func targeted_find(me: PlayerScript) -> int:
+	if tide_state != "low" or me.knocked:
+		return -1
+	if me.hand_position().distance_to(crane.hook.global_position) <= HOOK_REACH:
+		return -1
+	return finds.nearest(me.hand_position(), grab_reach())
+
+
+## E on a find: pick it up (with the magnet rake, everything in reach).
+func _try_pick_up(me: PlayerScript) -> bool:
+	var idx := targeted_find(me)
+	if idx < 0 or _pick_cooldown > 0.0:
+		return false
+	_pick_cooldown = 0.2
+	if my_bag_count >= bag_capacity():
+		hud.toast("Your bag's full! Empty it into the FINDS crate on deck.")
+		return true
+	rpc_id(1, "request_pick", idx)
+	me.play_pick_up.rpc()
+	if pickup_radius() > 1.7:
+		var room := bag_capacity() - my_bag_count - 1
+		for i in finds.count():
+			if room <= 0:
+				break
+			if i != idx and finds.is_available(i) and finds.position_of(i).distance_to(me.hand_position()) < pickup_radius():
+				rpc_id(1, "request_pick", i)
+				room -= 1
+	return true
 
 
 func _update_hud() -> void:
@@ -1945,6 +2031,11 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		if hook_holder == my_id:
 			return "Guiding the hook. Walk it to a hook point.   [E] Let go"
 		return "[E] Grab the hook and guide it"
+	var grab := targeted_find(me)
+	if grab >= 0:
+		if my_bag_count >= bag_capacity():
+			return "%s. Your bag's full! Empty it at the FINDS crate." % finds.find_name(grab).capitalize()
+		return "[E] Pick up %s ($%d)" % [finds.find_name(grab), finds.find_value(grab)]
 	var idx := nearest_buried(pos, 3.6)
 	if idx >= 0:
 		var s := salvage[idx]

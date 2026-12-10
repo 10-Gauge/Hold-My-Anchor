@@ -490,6 +490,13 @@ func show_signal(index: int) -> void:
 
 
 @rpc("authority", "call_local", "unreliable")
+func play_pick_up() -> void:
+	# a quick bend down and grab, reusing the first half of the shovel stab
+	_dig_t = DIG_ANIM_TIME * 0.45
+	Sfx.play("pop", global_position, -6.0, 0.15)
+
+
+@rpc("authority", "call_local", "unreliable")
 func play_dig() -> void:
 	_dig_t = DIG_ANIM_TIME
 	var spot := global_position - global_transform.basis.z * 0.9 + Vector3(0, 0.15, 0)

@@ -913,6 +913,17 @@ func _build_gulls() -> void:
 
 # --- Salvage spots and sailing ---------------------------------------------------------
 
+## Holes dug in the flats (see mud.gdshader), up to three.
+func set_holes(rects: PackedVector4Array, yaws: PackedFloat32Array) -> void:
+	if _mud_mat == null:
+		return
+	while rects.size() < 3:
+		rects.append(Vector4.ZERO)
+		yaws.append(0.0)
+	_mud_mat.set_shader_parameter("holes", rects)
+	_mud_mat.set_shader_parameter("hole_yaw", yaws)
+
+
 ## Tears down the old spot and builds the shore and flats for another one.
 ## Same seed per spot, so every machine builds the same thing.
 func build_site(id: int) -> void:

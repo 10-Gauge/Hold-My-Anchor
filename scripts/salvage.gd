@@ -1,9 +1,11 @@
 extends RigidBody3D
 ## A big buried salvage item: car, piano, safe, vending machine or rowboat.
 ##
-## While buried it's frozen in place and the mud adds "suction" on top of its
-## real weight. Digging lowers the suction and uncovers its rigging points one
-## by one. The crane can only rip it free once suction + weight is under what
+## It starts properly buried, with just a corner poking out of the flats.
+## Digging opens a hole in the ground and lowers the mud inside it, so the
+## thing comes into view a shovelful at a time. While buried it's frozen in
+## place and the mud adds "suction" on top of its real weight. Digging lowers
+## the suction and uncovers its rigging points one by one. The crane can only rip it free once suction + weight is under what
 ## the winch can pull.
 ##
 ## Rigging: the hook clips onto one point, and with better slings the crew can
@@ -14,26 +16,26 @@ extends RigidBody3D
 
 signal broke_free
 
-## name, mass, suction, value, collider size, collider y offset, sink depth,
+## name, mass, suction, value, collider size, collider y offset,
 ## mud slopping about inside once it's free (kg), and rigging points as
 ## [local position, how dug it has to be before that point shows]
 const KINDS := {
 	"car": {"name": "rusty hatchback", "mass": 1200.0, "suction": 4800.0, "value": 600,
-		"size": Vector3(1.8, 1.3, 4.1), "center_y": 0.15, "sink": 0.4, "slop": 900.0,
+		"size": Vector3(1.8, 1.3, 4.1), "center_y": 0.15, "slop": 900.0,
 		"points": [[Vector3(-0.55, 0.98, -0.35), 0.3], [Vector3(0.55, 0.98, -0.35), 0.35],
 			[Vector3(0.0, 0.25, -2.12), 0.6], [Vector3(0.0, 0.3, 2.08), 0.7]]},
 	"piano": {"name": "upright piano", "mass": 380.0, "suction": 2600.0, "value": 450,
-		"size": Vector3(1.55, 1.3, 0.7), "center_y": 0.0, "sink": 0.45, "slop": 250.0,
+		"size": Vector3(1.55, 1.3, 0.7), "center_y": 0.0, "slop": 250.0,
 		"points": [[Vector3(-0.68, 0.7, 0.05), 0.3], [Vector3(0.68, 0.7, 0.05), 0.45]]},
 	"safe": {"name": "ship's safe", "mass": 850.0, "suction": 3200.0, "value": 800,
-		"size": Vector3(1.0, 1.1, 1.0), "center_y": 0.0, "sink": 0.45, "slop": 0.0,
+		"size": Vector3(1.0, 1.1, 1.0), "center_y": 0.0, "slop": 0.0,
 		"points": [[Vector3(-0.38, 0.62, -0.38), 0.35], [Vector3(0.38, 0.62, 0.38), 0.45],
 			[Vector3(0.38, 0.62, -0.38), 0.5], [Vector3(-0.38, 0.62, 0.38), 0.55]]},
 	"vending": {"name": "vending machine", "mass": 450.0, "suction": 3000.0, "value": 500,
-		"size": Vector3(1.0, 1.9, 0.85), "center_y": 0.0, "sink": 0.6, "slop": 400.0,
+		"size": Vector3(1.0, 1.9, 0.85), "center_y": 0.0, "slop": 400.0,
 		"points": [[Vector3(-0.36, 1.0, 0.0), 0.3], [Vector3(0.36, 1.0, 0.0), 0.4]]},
 	"rowboat": {"name": "sunken rowboat", "mass": 280.0, "suction": 3600.0, "value": 350,
-		"size": Vector3(1.2, 0.75, 3.8), "center_y": 0.0, "sink": 0.35, "slop": 900.0,
+		"size": Vector3(1.2, 0.75, 3.8), "center_y": 0.0, "slop": 900.0,
 		"points": [[Vector3(0.0, 0.3, -1.95), 0.45], [Vector3(0.0, 0.3, 1.9), 0.55],
 			[Vector3(-0.6, 0.28, 0.0), 0.65], [Vector3(0.6, 0.28, 0.0), 0.65]]},
 }
@@ -64,13 +66,20 @@ var dry_mass := 1200.0
 var max_suction := 4800.0
 var size := Vector3(1.8, 1.3, 4.1)
 var center_y := 0.15
-var sink_depth := 0.4
 
 var _model: Node3D
 var _shape: CollisionShape3D
-var _mound: MeshInstance3D
+## how far above the flats the top of a buried item pokes out
+const POKE_OUT := 0.12
+const PIT_MARGIN := 0.4
+
+var _pit: Node3D
+var _pit_walls: MeshInstance3D
+var _pit_fill: MeshInstance3D
+var _spoil: Array[MeshInstance3D] = []
+var _ghost := false  # just pulled free: no collision until it's clear of the ground
+var _buried_y := 0.0
 var _rings: Array[MeshInstance3D] = []
-var _mud_mat: Material
 var _ring_mat: Material
 var _ring_rigged_mat: Material
 var _drip_t := 0.0
@@ -85,24 +94,7 @@ func _init() -> void:
 	_ring_mat = Build.mat(Color(1.0, 0.85, 0.2), 0.4)
 	_ring_rigged_mat = Build.mat(Color(1.0, 0.45, 0.1), 0.4)
 
-	_mound = MeshInstance3D.new()
-	var mound_mesh := SphereMesh.new()
-	mound_mesh.radius = 0.5
-	mound_mesh.height = 1.0
-	mound_mesh.radial_segments = 14
-	mound_mesh.rings = 7
-	mound_mesh.is_hemisphere = true
-	_mud_mat = Build.mat(Color(0.3, 0.22, 0.15), 0.7)
-	mound_mesh.material = _mud_mat
-	_mound.mesh = mound_mesh
-	add_child(_mound)
-	# a few lumps so it isn't a perfect dome
-	for i in 5:
-		var lump := Build.sphere_mesh(0.4, Color(0.27, 0.2, 0.13), 8)
-		var a := TAU * i / 5.0
-		lump.position = Vector3(cos(a) * 0.38, 0.0, sin(a) * 0.42)
-		lump.scale = Vector3(1.0, 0.45, 1.0)
-		_mound.add_child(lump)
+	_build_pit()
 	set_kind("car")
 
 
@@ -123,7 +115,6 @@ func set_kind(new_kind: String) -> void:
 	value = k["value"]
 	size = k["size"]
 	center_y = k["center_y"]
-	sink_depth = k["sink"]
 	max_slop = k["slop"]
 	slop_kg = 0.0
 	points = k["points"]
@@ -190,7 +181,8 @@ func bury_at(ground_pos: Vector3, yaw: float) -> void:
 	freeze = true
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
-	var center := ground_pos + Vector3(0, bottom_offset() - sink_depth, 0)
+	_ghost = false
+	var center := Vector3(ground_pos.x, POKE_OUT - center_y - size.y * 0.5, ground_pos.z)
 	global_transform = Transform3D(Basis(Vector3.UP, yaw), center)
 	set_active(true)
 	refresh_visuals()
@@ -296,13 +288,26 @@ func uprightness() -> float:
 
 ## Host only, every physics tick.
 func server_step(delta: float) -> void:
-	if not active or buried or slop_kg <= 0.0:
+	if not active or buried:
+		return
+	if _ghost:
+		var bottom := global_position.y + center_y - size.y * 0.5
+		if bottom > 0.08:
+			_ghost = false
+			_shape.disabled = false
+		elif global_position.y < _buried_y:
+			# no ground under it yet: don't let it sink back past where it was
+			global_position.y = _buried_y
+			linear_velocity.y = maxf(linear_velocity.y, 0.0)
+	if slop_kg <= 0.0:
 		return
 	slop_kg = maxf(slop_kg - max_slop / DRAIN_SECONDS * delta, 0.0)
 	mass = dry_mass + slop_kg
 
 
 func _process(delta: float) -> void:
+	if buried and _pit != null:
+		_place_pit()
 	# mud pouring out of it while it hangs
 	if not active or buried or slop_kg <= 1.0 or not is_inside_tree():
 		return
@@ -331,8 +336,12 @@ func break_free() -> void:
 	freeze = false
 	slop_kg = max_slop
 	mass = dry_mass + slop_kg
-	# a little hop so it unsticks from the mud collider instead of grinding
-	linear_velocity = Vector3(0, 1.2, 0)
+	# it's sat inside the ground's collider, so let it come up through the
+	# ground and only turn collisions back on once it's out of the hole
+	_ghost = true
+	_buried_y = global_position.y
+	_shape.disabled = true
+	linear_velocity = Vector3.ZERO
 	refresh_visuals()
 	broke_free.emit()
 
@@ -341,12 +350,110 @@ func refresh_visuals() -> void:
 	for i in _rings.size():
 		_rings[i].visible = point_exposed(i)
 		_rings[i].material_override = _ring_rigged_mat if rigged.has(i) else _ring_mat
-	var h := (size.y * 0.55 + 0.2) * (1.0 - dig)
-	_mound.visible = buried and h > 0.02
-	if _mound.visible:
-		var mud_line := -bottom_offset() + sink_depth
-		_mound.scale = Vector3(size.x + 1.2, h * 2.0, size.z + 1.3)
-		_mound.position = Vector3(0, mud_line - 0.05, 0)
+	_refresh_pit()
+
+
+# --- The hole -----------------------------------------------------------------------
+
+func _build_pit() -> void:
+	_pit = Node3D.new()
+	_pit.name = "Pit"
+	_pit.top_level = true
+	add_child(_pit)
+	var wet := StandardMaterial3D.new()
+	wet.albedo_color = Color(0.5, 0.42, 0.34)
+	var tex := Build.texture("mud", "albedo")
+	if tex != null:
+		wet.albedo_texture = tex
+		wet.normal_enabled = true
+		wet.normal_texture = Build.texture("mud", "normal")
+		wet.uv1_triplanar = true
+		wet.uv1_scale = Vector3.ONE * 0.6
+	else:
+		wet.albedo_color = Color(0.27, 0.2, 0.13)
+	wet.roughness = 0.45
+	wet.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var walls_mesh := CylinderMesh.new()
+	walls_mesh.top_radius = 1.0
+	walls_mesh.bottom_radius = 0.92
+	walls_mesh.height = 1.0
+	walls_mesh.radial_segments = 28
+	walls_mesh.cap_top = false
+	walls_mesh.cap_bottom = false
+	_pit_walls = MeshInstance3D.new()
+	_pit_walls.mesh = walls_mesh
+	_pit_walls.material_override = wet
+	_pit.add_child(_pit_walls)
+	# the mud still in the hole: drops as the crew digs
+	var fill_mesh := CylinderMesh.new()
+	fill_mesh.top_radius = 1.0
+	fill_mesh.bottom_radius = 1.0
+	fill_mesh.height = 0.04
+	fill_mesh.radial_segments = 28
+	_pit_fill = MeshInstance3D.new()
+	_pit_fill.mesh = fill_mesh
+	var fill_mat := wet.duplicate() as StandardMaterial3D
+	fill_mat.albedo_color = Color(0.42, 0.34, 0.27)
+	fill_mat.roughness = 0.25
+	fill_mat.cull_mode = BaseMaterial3D.CULL_BACK
+	_pit_fill.material_override = fill_mat
+	_pit.add_child(_pit_fill)
+	# shovelled-out mud heaped round the edge
+	for i in 7:
+		var lump := Build.sphere_mesh(0.5, Color(0.3, 0.22, 0.15), 10)
+		lump.material_override = fill_mat
+		_pit.add_child(lump)
+		_spoil.append(lump)
+
+
+## While it's buried the hole sits where the item is (clients get the item's
+## position from the host, so follow it rather than set it once).
+func _place_pit() -> void:
+	var yaw := global_transform.basis.get_euler().y
+	_pit.global_transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(global_position.x, 0.0, global_position.z))
+
+
+func pit_depth() -> float:
+	return size.y - POKE_OUT + 0.12
+
+
+func hole_open() -> bool:
+	return active and dig > 0.0
+
+
+## For the ground shader: centre xz and half-size of the hole, or zero.
+func hole_rect() -> Vector4:
+	if not hole_open():
+		return Vector4.ZERO
+	return Vector4(_pit.global_position.x, _pit.global_position.z, size.x * 0.5 + PIT_MARGIN, size.z * 0.5 + PIT_MARGIN)
+
+
+func hole_yaw() -> float:
+	return _pit.global_transform.basis.get_euler().y
+
+
+func _refresh_pit() -> void:
+	if _pit == null:
+		return
+	if buried:
+		_place_pit()
+	_pit.visible = hole_open()
+	if not _pit.visible:
+		return
+	var rx := size.x * 0.5 + PIT_MARGIN
+	var rz := size.z * 0.5 + PIT_MARGIN
+	var depth := pit_depth()
+	_pit_walls.scale = Vector3(rx, depth + 0.02, rz)
+	_pit_walls.position.y = -depth * 0.5 + 0.005
+	var level := -depth * dig
+	_pit_fill.scale = Vector3(rx * lerpf(1.0, 0.92, dig), 1.0, rz * lerpf(1.0, 0.92, dig))
+	_pit_fill.position.y = level - 0.02
+	for i in _spoil.size():
+		var a := TAU * i / _spoil.size() + 0.4
+		var lump := _spoil[i]
+		lump.position = Vector3(cos(a) * (rx + 0.45), 0.0, sin(a) * (rz + 0.45))
+		var h := 0.15 + dig * 0.55
+		lump.scale = Vector3(0.9 + (i % 3) * 0.25, h, 0.8 + (i % 2) * 0.3)
 
 
 # --- Models -------------------------------------------------------------------------

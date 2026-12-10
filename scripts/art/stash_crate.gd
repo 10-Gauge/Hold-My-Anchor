@@ -33,9 +33,12 @@ func _ready() -> void:
 			var post := Build.box_mesh(Vector3(0.09, 0.7, 0.09), wood.darkened(0.3))
 			post.position = Vector3(cx * 0.52, 0.35, cz * 0.42)
 			add_child(post)
-	var band := Build.box_mesh(Vector3(1.1, 0.06, 0.9), Color(0.3, 0.3, 0.32), 0.4)
-	band.position.y = 0.55
-	add_child(Build.with_pattern(band, Build.Pattern.RUST))
+	# iron strapping round the outside (four strips, so the inside stays open)
+	for strap in [[Vector3(0, 0.55, 0.46), Vector3(1.1, 0.06, 0.02)], [Vector3(0, 0.55, -0.46), Vector3(1.1, 0.06, 0.02)],
+			[Vector3(0.56, 0.55, 0), Vector3(0.02, 0.06, 0.9)], [Vector3(-0.56, 0.55, 0), Vector3(0.02, 0.06, 0.9)]]:
+		var band := Build.box_mesh(strap[1], Color(0.3, 0.3, 0.32), 0.4)
+		band.position = strap[0]
+		add_child(Build.with_pattern(band, Build.Pattern.RUST))
 	# stencilled sign
 	var label := Label3D.new()
 	label.text = "FINDS"
@@ -67,13 +70,14 @@ func _ready() -> void:
 	dome.height = 1.0
 	_pile_mesh = MeshInstance3D.new()
 	_pile_mesh.mesh = dome
-	_pile_mesh.material_override = Build.mat(Color(0.86, 0.66, 0.26), 0.4, 0.7, Build.Pattern.PLAIN)
+	# a heap of mixed junk under the shiny bits, matte so it never mirrors the sky
+	_pile_mesh.material_override = Build.mat(Color(0.46, 0.37, 0.26), 0.92, 0.1, Build.Pattern.RUST)
 	_pile_mesh.scale = Vector3(0.98, 0.55, 0.78)
 	_pile.add_child(_pile_mesh)
 	# a crust of loose coins over the mound, then the actual finds on top
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
-	var gold := Build.mat(Color(0.95, 0.76, 0.28), 0.3, 0.85)
+	var gold := Build.mat(Color(0.95, 0.76, 0.28), 0.5, 0.5)
 	for i in 46:
 		var coin := Build.cylinder_mesh(0.045, 0.012, Color(0.95, 0.76, 0.28), 10)
 		coin.material_override = gold

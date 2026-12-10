@@ -20,6 +20,11 @@ uniform sampler2D sand_albedo : source_color, filter_linear_mipmap_anisotropic, 
 uniform sampler2D sand_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tex_scale = 0.33;
 
+// dig holes cut through the flats where big salvage is being dug out:
+// xz centre, half-size along the item's own x and z, and its yaw
+uniform vec4 holes[3];
+uniform float hole_yaw[3];
+
 varying vec3 world_pos;
 
 float hash(vec2 p) {
@@ -51,6 +56,22 @@ void vertex() {
 
 void fragment() {
 	vec2 p = world_pos.xz;
+	// open holes where the crew is digging, with a dark wet ring round each
+	float rim = 0.0;
+	for (int h = 0; h < 3; h++) {
+		if (holes[h].z <= 0.0) {
+			continue;
+		}
+		vec2 d = p - holes[h].xy;
+		float c = cos(hole_yaw[h]);
+		float s = sin(hole_yaw[h]);
+		vec2 l = vec2(c * d.x - s * d.y, s * d.x + c * d.y);
+		float e = length(l / holes[h].zw);
+		if (e < 1.0) {
+			discard;
+		}
+		rim = max(rim, 1.0 - smoothstep(1.0, 1.35, e));
+	}
 	float big = fbm(p * 0.04);
 	float mid = fbm(p * 0.25 + 3.0);
 	float fine = noise(p * 4.0);
@@ -102,6 +123,10 @@ void fragment() {
 	// footprint-ish scuffs and a darker skirt around the barge
 	float near_barge = 1.0 - smoothstep(6.0, 14.0, length((p - barge_center.xz) * vec2(1.0, 0.7)));
 	col *= 1.0 - near_barge * 0.15;
+
+	// freshly dug mud round a hole: darker and wetter
+	col *= 1.0 - rim * 0.4;
+	wet = max(wet, rim * 0.9);
 
 	ALBEDO = col;
 	ROUGHNESS = mix(0.95, 0.12, wet);

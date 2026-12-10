@@ -1,7 +1,8 @@
 extends Node3D
-## Small finds scattered over the mud at low tide: bottles, boots, coins,
-## crabs, the odd gold ring. Every peer spawns the same set from a seed the
-## host picks, then the host says which ones have been picked up.
+## Small finds lying in the mud at low tide: bolts, bottles, boots, coins,
+## the odd gold ring. Each kind has its own model so you can tell what you're
+## looking at; walk up and press E to pick one up. Every peer spawns the same
+## set from a seed the host picks, then the host says which have been taken.
 
 ## name, value, weight (how common), builder
 const KINDS := [
@@ -38,10 +39,9 @@ func _process(delta: float) -> void:
 	for i in _items.size():
 		var n := _items[i]
 		if n != null and n.visible:
-			n.rotation.y += delta * 0.8
-			n.get_child(0).position.y = 0.12 + sin(_t * 2.0 + i) * 0.04
-			var tw := maxf(0.0, sin(_t * 3.0 + i * 1.7))
-			(n.get_child(1) as Node3D).scale = Vector3.ONE * (0.3 + tw * 1.2)
+			# now and then the sun catches it
+			var tw := maxf(0.0, sin(_t * 1.3 + i * 1.7)) ** 12
+			(n.get_child(1) as Node3D).scale = Vector3.ONE * (tw * 1.4)
 
 
 func clear() -> void:
@@ -89,6 +89,10 @@ func spawn(seed_value: int, count: int) -> void:
 		node.position = pos
 		node.rotation.y = rng.randf() * TAU
 		var holder := Node3D.new()
+		# lying in the mud at an angle, a little sunk in, big enough to spot
+		holder.position.y = 0.02
+		holder.rotation = Vector3(rng.randf_range(-0.35, 0.35), 0.0, rng.randf_range(-0.35, 0.35))
+		holder.scale = Vector3.ONE * 1.5
 		holder.add_child(model(str(KINDS[kind_index][3])))
 		node.add_child(holder)
 		node.add_child(_glint())
@@ -166,7 +170,7 @@ func _glint() -> MeshInstance3D:
 	# a little twinkle above each find so they catch your eye across the mud
 	var g := Build.sphere_mesh(0.035, Color(1, 0.95, 0.7), 6)
 	g.material_override = Build.emissive(Color(1.0, 0.92, 0.6), 4.0)
-	g.position.y = 0.4
+	g.position.y = 0.16
 	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return g
 
