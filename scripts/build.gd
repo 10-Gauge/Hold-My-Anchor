@@ -14,7 +14,6 @@ static var _tex_cache: Dictionary = {}
 const TEXTURE_SETS := {
 	Pattern.WOOD: ["wood", 0.45, 1.0, 1.0],
 	Pattern.RUST: ["rust", 0.5, 1.0, 0.9],
-	Pattern.PAINTED_METAL: ["paint", 0.35, 0.8, 0.75],
 	Pattern.STONE: ["stone", 0.6, 1.0, 0.8],
 }
 

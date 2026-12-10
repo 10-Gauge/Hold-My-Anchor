@@ -8,7 +8,6 @@ to 1K JPG.
 |---|---|
 | wood_ | weathered_planks |
 | rust_ | rust_coarse_01 |
-| paint_ | rusty_painted_metal |
 | stone_ | dark_rock |
 | mud_ | brown_mud_02 |
 | sand_ | damp_beach_sand |

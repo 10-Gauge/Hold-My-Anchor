@@ -162,8 +162,8 @@ func _run() -> void:
 		var spot: Vector3 = world.whale.to_global([Vector3(1.05, 0, 1.0), Vector3(0.8, 0, 2.2), Vector3(0.0, 0, 5.5)][k])
 		w.global_position = Vector3(spot.x, 0.0, spot.z)
 		w.look_at(Vector3(world.whale.global_position.x, 0.0, world.whale.global_position.z), Vector3.UP)
-	cam.global_position = Vector3(-4.0, 4.0, -21.0)
-	cam.look_at(Vector3(-13.5, 1.0, -29.0), Vector3.UP)
+	cam.global_position = world.whale.to_global(Vector3(8.5, 3.2, -1.5))
+	cam.look_at(world.whale.to_global(Vector3(0, 0.9, 0.3)), Vector3.UP)
 	await _wait(1.0)
 	await _capture("%02d_whale" % i)
 	i += 1

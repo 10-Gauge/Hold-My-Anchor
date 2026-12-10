@@ -51,7 +51,7 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	var cx := WIDTH * 0.5
 	# a big anchor standing behind the words, rocking very slightly
-	_anchor(Vector2(cx, -18), sin(_t * 0.9) * 0.025, 2.35, 0.9)
+	_anchor(Vector2(cx, -10), sin(_t * 0.9) * 0.025, 2.2, 0.55)
 
 	# ribbon banner under the words, symmetric about the centre line
 	var y := RIBBON_Y
