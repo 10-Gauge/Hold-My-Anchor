@@ -89,6 +89,44 @@ func _run() -> void:
 		await _capture("%02d_%s" % [i, spot[0]])
 		i += 1
 
+	# crew line-up on deck, for checking faces
+	var names := ["Barnacle Bill", "Squid", "Nan", "Gristle", "Moby"]
+	for k in names.size():
+		var p = PlayerScript.new()
+		p.name = "LineUp%d" % k
+		p.peer_id = 910 + k * 3
+		p.display_name = names[k]
+		p.crew_color = [Color(0.85, 0.2, 0.2), Color(0.2, 0.5, 0.9), Color(0.3, 0.7, 0.3), Color(0.95, 0.65, 0.15), Color(0.6, 0.35, 0.75)][k]
+		p.world = world
+		p.set_multiplayer_authority(910 + k * 3)
+		p.position = Vector3(-2.4 + k * 1.2, 2.0, 4.6)
+		p.rotation.y = PI + (k - 2) * 0.12
+		world.players_root.add_child(p)
+	cam.fov = 50
+	cam.global_position = Vector3(0.0, 3.4, 8.2)
+	cam.look_at(Vector3(0.0, 3.0, 4.6), Vector3.UP)
+	await _wait(1.0)
+	await _capture("%02d_crew" % i)
+	i += 1
+	cam.global_position = Vector3(3.2, 3.2, 7.0)
+	cam.look_at(Vector3(-0.6, 3.0, 4.6), Vector3.UP)
+	await _wait(0.6)
+	await _capture("%02d_crew_side" % i)
+	i += 1
+
+	# debug views of the ink-line pass
+	var ink = world.find_child("InkLines", true, false)
+	if ink != null:
+		cam.global_position = Vector3(7.5, 2.6, -8.5)
+		cam.look_at(Vector3(1.5, 0.6, -14), Vector3.UP)
+		for dv in [1, 2]:
+			ink.material_override.set_shader_parameter("debug_view", dv)
+			await _wait(0.5)
+			await _capture("zz_ink_debug_%d" % dv)
+		ink.material_override.set_shader_parameter("debug_view", 0)
+	else:
+		print("screenshot: no InkLines node")
+
 	# the shop board, from the deck
 	world.money = 640
 	world.open_shop()

@@ -160,11 +160,11 @@ void light() {
 	// chunky highlight, bigger on rougher things
 	vec3 h = normalize(LIGHT + VIEW);
 	float shine = 1.0 - roughness;
-	if (shine > 0.25) {
+	if (shine > 0.45) {
 		float spec = smoothstep(0.5, 0.52, pow(max(dot(NORMAL, h), 0.0), mix(8.0, 90.0, shine)));
 		SPECULAR_LIGHT += LIGHT_COLOR * spec * shine * 0.45 * lit;
 	}
 	// rim light on the lit side for that cel look
 	float rim = smoothstep(0.62, 0.68, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * smoothstep(0.0, 0.3, ndl);
-	SPECULAR_LIGHT += LIGHT_COLOR * rim * 0.22 * atten;
+	SPECULAR_LIGHT += LIGHT_COLOR * rim * 0.14 * atten;
 }

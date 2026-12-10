@@ -12,6 +12,7 @@ uniform float depth_threshold = 0.08;
 uniform float normal_threshold = 0.45;
 uniform float fade_start = 35.0;
 uniform float fade_end = 110.0;
+uniform int debug_view = 0;
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
@@ -56,4 +57,11 @@ void fragment() {
 	}
 	ALBEDO = line_color;
 	ALPHA = edge * strength;
+	if (debug_view == 1) {
+		ALBEDO = vec3(1.0, 0.0, 1.0);
+		ALPHA = 1.0;
+	} else if (debug_view == 2) {
+		ALBEDO = vec3(depth_edge, normal_edge, clamp(c / 50.0, 0.0, 1.0));
+		ALPHA = 1.0;
+	}
 }
