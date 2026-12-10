@@ -812,6 +812,16 @@ func wheel_hub() -> Vector3:
 	return WHEEL_POS + Vector3(0, 1.15, 0.22)
 
 
+## Standing inside the wheelhouse and reaching for the wheel (not reaching
+## through the wall from the deck outside).
+func at_wheel(p: Node3D) -> bool:
+	var c: Vector3 = SceneryScript.HOUSE_CENTER
+	var h: Vector2 = SceneryScript.HOUSE_HALF
+	var q := p.global_position
+	var inside := absf(q.x - c.x) < h.x and absf(q.z - c.z) < h.y and q.y > DECK_Y - 0.5
+	return inside and near_wheel(p.hand_position())
+
+
 func near_wheel(pos: Vector3) -> bool:
 	return pos.distance_to(wheel_hub()) < WHEEL_REACH
 
@@ -1290,7 +1300,7 @@ func request_interact() -> void:
 		_toast.rpc("%s let go of the wheel." % who)
 		return
 
-	if near_wheel(p.hand_position()) and crane.operator_id != id:
+	if at_wheel(p) and crane.operator_id != id:
 		if helm_id != 0:
 			_private_toast.rpc_id(id, "%s has the wheel." % Net.player_name(helm_id))
 			return
@@ -2904,7 +2914,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	if helm_id == my_id:
 		return ""
 	if sailing():
-		if helm_id == 0 and near_wheel(me.hand_position()):
+		if helm_id == 0 and at_wheel(me):
 			return "[E] Take the wheel. Nobody's steering!"
 		return "Under way. %s at the wheel. Enjoy the sea air." % (Net.player_name(helm_id) if helm_id != 0 else "Nobody")
 	if docked():
@@ -2925,7 +2935,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return "[E] %s the ramp" % ("Raise" if ramp_down else "Lower")
 	if near_shop(pos):
 		return "Price list. The shop itself is at the harbour dock: sail there with the ship's wheel."
-	if near_wheel(me.hand_position()):
+	if at_wheel(me):
 		if helm_id != 0:
 			return "%s has the wheel." % Net.player_name(helm_id)
 		return "[E] Take the wheel   ·   moored at %s   ·   [M] sea chart" % Sites.site_name(site)
