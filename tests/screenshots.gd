@@ -233,6 +233,7 @@ func _run() -> void:
 
 	# rigging: the car hung off one tow ring, then rigged properly with the
 	# four-leg bridle and spreader bar
+	world.hud._splats._blobs.clear()
 	var crane = world.crane
 	var car = world.salvage[0]
 	car.add_dig(1.0)
@@ -251,7 +252,7 @@ func _run() -> void:
 	world._apply_upgrades()
 	car.rigged = [0, 1, 2, 3]
 	car.refresh_visuals()
-	crane.rope_length = crane.tip_global().y - car.hook_position_global().y - 0.1
+	crane.rope_length = crane.tip_global().y - car.hook_position_global().y - 1.6
 	await _wait(4.5)
 	look = car.global_position
 	cam.global_position = look + Vector3(7.0, 1.6, 3.0)
