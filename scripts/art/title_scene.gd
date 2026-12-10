@@ -43,7 +43,7 @@ func _ready() -> void:
 		p.peer_id = c[0]
 		p.crew_color = c[1]
 		p.display_name = ""
-		p.set("peg_leg", 1 if c[0] == 902 else 0)
+		p.set("character", [2, 0, 6][c[0] - 901])
 		p.set_multiplayer_authority(c[0])
 		p.position = c[2]
 		p.rotation.y = c[3]

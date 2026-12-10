@@ -10,6 +10,7 @@ const SceneryScript := preload("res://scripts/art/scenery.gd")
 const FindsScript := preload("res://scripts/finds.gd")
 const HudScript := preload("res://scripts/ui/hud.gd")
 const ShopMenu := preload("res://scripts/ui/shop_menu.gd")
+const CrewLobby := preload("res://scripts/ui/character_select.gd")
 const ChartMenu := preload("res://scripts/ui/chart_menu.gd")
 const JunkHeap := preload("res://scripts/art/junk_heap.gd")
 const StashCrate := preload("res://scripts/art/stash_crate.gd")
@@ -157,6 +158,8 @@ var _cabinet: Node3D
 var _cabinet_shown := -1
 const CABINET_POS := Vector3(-4.55, DECK_Y, 4.4)  # against the port rail, facing in
 const CABINET_REACH := 2.2
+const CHEST_POS := Vector3(3.95, DECK_Y, 4.7)  # sea chest against the starboard rail
+const CHEST_REACH := 1.9
 const SHELLS_START := 12
 const SHELL_PACK := 10
 const SHELL_COST := 20
@@ -240,6 +243,7 @@ var _tide_finds := 0
 var _known_peers: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
 var _shop: Control
+var _lobby: Control
 var _pick_cooldown := 0.0
 var _waves_player: AudioStreamPlayer
 var _winch_player: AudioStreamPlayer3D
@@ -295,6 +299,7 @@ func _ready() -> void:
 	add_child(stash_crate)
 	add_child(Build.static_collider(Vector3(1.0, 0.7, 1.1), STASH_POS + Vector3(0, 0.35, 0), "StashCollider"))
 	_build_cabinet()
+	_build_sea_chest()
 	drones = DronesScript.new()
 	drones.name = "Drones"
 	drones.world = self
@@ -356,7 +361,11 @@ func _ready() -> void:
 		_apply_upgrades()
 
 	Net.roster_changed.connect(_sync_players)
+	Net.voyage_started.connect(_on_voyage_started)
+	Net.pick_refused.connect(func(reason: String) -> void: hud.toast(reason))
 	_sync_players()
+	if Net.my_character() < 0 and not Net.auto_pick:
+		open_crew_lobby.call_deferred()
 
 
 # --- World building ---------------------------------------------------------------
@@ -878,12 +887,16 @@ func _sync_players() -> void:
 	for id in Net.roster.keys():
 		var node_name := str(id)
 		if players_root.has_node(node_name):
+			var existing := players_root.get_node(node_name) as PlayerScript
+			if existing.character != Net.character_of(id):
+				existing.apply_character(Net.character_of(id))
 			continue
 		var p: PlayerScript = PlayerScript.new()
 		p.name = node_name
 		p.peer_id = id
 		p.display_name = Net.roster[id]["name"]
 		p.crew_color = Net.roster[id]["color"]
+		p.character = Net.character_of(id)
 		p.world = self
 		p.set_multiplayer_authority(id)
 		p.position = spawn_point(id)
@@ -1282,6 +1295,9 @@ func local_interact() -> void:
 	var me := local_player()
 	if me == null:
 		return
+	if helm_id != me.peer_id and crane.operator_id != me.peer_id and near_chest(me.global_position):
+		open_crew_lobby()
+		return
 	if helm_id == me.peer_id:
 		rpc_id(1, "request_interact")
 		return
@@ -1314,6 +1330,10 @@ func request_interact() -> void:
 		helm_id = 0
 		rudder = 0.0
 		_toast.rpc("%s let go of the wheel." % who)
+		return
+
+	if at_wheel(p) and crane.operator_id != id and not Net.crew_ready:
+		_private_toast.rpc_id(id, "Not yet! The crew's still picking sailors. Press [C] for the crew lobby.")
 		return
 
 	if at_wheel(p) and crane.operator_id != id:
@@ -1362,7 +1382,9 @@ func request_interact() -> void:
 		return
 
 	if near_bell(p.hand_position()):
-		if sailing():
+		if not Net.crew_ready:
+			_private_toast.rpc_id(id, "Not yet! The crew's still picking sailors. Press [C] for the crew lobby.")
+		elif sailing():
 			_private_toast.rpc_id(id, "We're under way! Ring it when we've dropped anchor.")
 		elif docked():
 			_private_toast.rpc_id(id, "We're tied up at the dock. Nothing to dig here, sail out to a salvage spot first.")
@@ -2181,7 +2203,133 @@ func _refresh_shop_board() -> void:
 
 
 func shop_open() -> bool:
-	return (_shop != null and is_instance_valid(_shop)) or chart_open()
+	return (_shop != null and is_instance_valid(_shop)) or chart_open() or lobby_open()
+
+
+func lobby_open() -> bool:
+	return _lobby != null and is_instance_valid(_lobby)
+
+
+# --- Crew lobby and sea chest -------------------------------------------------------
+
+## The character picker. Opens by itself when you come aboard, and again from
+## the sea chest or with [C] whenever you fancy being someone else.
+func open_crew_lobby() -> void:
+	if lobby_open() or not is_inside_tree():
+		return
+	if _shop != null and is_instance_valid(_shop):
+		_shop.close()
+	if chart_open():
+		_chart.close()
+	_lobby = CrewLobby.new()
+	_lobby.closed.connect(func() -> void:
+		_lobby = null
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+	hud.add_child(_lobby)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _on_voyage_started() -> void:
+	if lobby_open():
+		_lobby.close()
+	hud.banner("ALL HANDS ON DECK", "Ring the tide bell, or take the wheel and sail")
+	Sfx.play_ui("bell", -6.0)
+
+
+func near_chest(pos: Vector3) -> bool:
+	var flat := pos - CHEST_POS
+	flat.y = 0
+	return flat.length() < CHEST_REACH and pos.y > DECK_Y - 0.3
+
+
+## A battered sea chest with a cracked shaving mirror propped on it. This is
+## where you change sailor (and, soon, try on the hats you've earned).
+func _build_sea_chest() -> void:
+	var root := Node3D.new()
+	root.name = "SeaChest"
+	root.position = CHEST_POS
+	root.rotation.y = -PI / 2  # front faces -x, into the deck
+	add_child(root)
+	var wood := Build.mat(Color(0.42, 0.24, 0.13), 0.75, 0.0, Build.Pattern.WOOD)
+	var brass := Build.mat(Color(0.8, 0.6, 0.25), 0.35, 0.85)
+	var w := 1.1
+	var d := 0.62
+	var h := 0.5
+	var body := Build.box_mesh(Vector3(w, h, d), Color(0.42, 0.24, 0.13))
+	body.material_override = wood
+	body.position.y = h * 0.5 + 0.04
+	root.add_child(body)
+	# curved lid, tipped open a crack
+	var hinge := Node3D.new()
+	hinge.position = Vector3(0, h + 0.04, d * 0.5)
+	hinge.rotation.x = -0.22
+	root.add_child(hinge)
+	var lid := Build.cylinder_mesh(d * 0.5, w, Color(0.42, 0.24, 0.13), 14)
+	lid.material_override = wood
+	lid.rotation.z = PI / 2
+	lid.scale = Vector3(1.0, 1.0, 0.55)
+	lid.position = Vector3(0, 0.0, -d * 0.5)
+	hinge.add_child(lid)
+	# warm glow spilling out of the gap
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(1.0, 0.8, 0.45)
+	glow.light_energy = 0.6
+	glow.omni_range = 1.4
+	glow.position = Vector3(0, h + 0.1, -0.05)
+	root.add_child(glow)
+	for sx in [-0.38, 0.38]:
+		var band := Build.box_mesh(Vector3(0.07, h + 0.02, d + 0.03), Color(0.8, 0.6, 0.25))
+		band.material_override = brass
+		band.position = Vector3(sx, h * 0.5 + 0.04, 0)
+		root.add_child(band)
+		var lid_band := Build.torus_mesh(d * 0.5 - 0.02, d * 0.5 + 0.02, Color(0.8, 0.6, 0.25), 14)
+		lid_band.material_override = brass
+		lid_band.rotation.z = PI / 2
+		lid_band.scale = Vector3(1.0, 1.0, 0.55)
+		lid_band.position = Vector3(sx, 0.0, -d * 0.5)
+		hinge.add_child(lid_band)
+	var lock := Build.box_mesh(Vector3(0.12, 0.14, 0.04), Color(0.8, 0.6, 0.25))
+	lock.material_override = brass
+	lock.position = Vector3(0, h - 0.02, -d * 0.5 - 0.02)
+	root.add_child(lock)
+	for sx in [-1, 1]:
+		var handle := Build.torus_mesh(0.04, 0.07, Color(0.25, 0.25, 0.26), 10)
+		handle.position = Vector3(sx * (w * 0.5 + 0.03), h * 0.6, 0)
+		handle.rotation.z = PI / 2
+		root.add_child(handle)
+	# a sleeve hanging out, because nobody packs properly
+	var sleeve := Build.capsule_mesh(0.07, 0.34, Color(0.25, 0.55, 0.85))
+	sleeve.position = Vector3(0.22, h - 0.06, -d * 0.5 - 0.05)
+	sleeve.rotation.x = 0.4
+	root.add_child(Build.with_pattern(sleeve, Build.Pattern.STRIPES))
+	# shaving mirror leaning on the rail behind it
+	var frame := Build.box_mesh(Vector3(0.46, 0.62, 0.04), Color(0.3, 0.18, 0.1))
+	frame.material_override = wood
+	frame.position = Vector3(-0.2, h + 0.48, d * 0.5 + 0.05)
+	frame.rotation.x = 0.18
+	root.add_child(frame)
+	var glass := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.38, 0.54)
+	glass.mesh = q
+	var gm := StandardMaterial3D.new()
+	gm.albedo_color = Color(0.75, 0.85, 0.9)
+	gm.metallic = 1.0
+	gm.roughness = 0.08
+	glass.material_override = gm
+	glass.position = Vector3(-0.2, h + 0.48, d * 0.5 + 0.02)
+	glass.rotation = Vector3(0.18, PI, 0)
+	root.add_child(glass)
+	var label := Label3D.new()
+	label.text = "SEA CHEST"
+	label.font_size = 34
+	label.outline_size = 8
+	label.pixel_size = 0.005
+	label.position = Vector3(0, h + 0.03, -d * 0.5 - 0.06)
+	label.rotation.x = -0.15
+	label.rotation.y = PI
+	root.add_child(label)
+	add_child(Build.static_collider(Vector3(d, h + 0.1, w), CHEST_POS + Vector3(0, (h + 0.1) * 0.5, 0)))
 
 
 func chart_open() -> bool:
@@ -3097,6 +3245,12 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	if crane.operator_id == my_id or shop_open():
 		return ""
 	var pos := me.global_position
+	if helm_id != my_id and near_chest(pos):
+		return "[E] Open the sea chest: change sailor"
+	if not Net.crew_ready:
+		if multiplayer.is_server():
+			return "The crew's still picking sailors. [C] crew lobby, then Start the voyage."
+		return "Waiting for the skipper to start the voyage.   [C] crew lobby"
 	if helm_id == my_id:
 		return ""
 	if sailing():

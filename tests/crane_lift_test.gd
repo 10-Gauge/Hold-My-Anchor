@@ -53,6 +53,10 @@ func _physics_process(delta: float) -> void:
 				if world.dig_allowed():
 					_finish(false, "digging allowed at high tide")
 					return
+				var law := _check_crew_law()
+				if not law.is_empty():
+					_finish(false, law)
+					return
 				world.start_draining()
 				_goto("draining")
 
@@ -483,6 +487,36 @@ func _sail_phase() -> void:
 				_check_saving_and_settings()
 			elif _phase_t > 45.0:
 				_finish(false, "trip to the dock never ended")
+
+
+## The crew lobby rules: everyone picks, picks are unique, and nobody sails
+## without a peg leg aboard. Pokes the roster directly (no syncing) and puts
+## it back afterwards.
+func _check_crew_law() -> String:
+	if not Crew.has_peg(Net.my_character()):
+		return "solo host wasn't handed a peg-legged sailor (got %d)" % Net.my_character()
+	if not Net.crew_ready:
+		return "command-line host didn't skip the crew lobby"
+	if not Net.start_problem().is_empty():
+		return "crew law complained about a legal crew: " + Net.start_problem()
+	var saved: Dictionary = Net.roster.duplicate(true)
+	Net.roster[99] = {"name": "Ghost", "color": Color.WHITE, "char": -1}
+	var why := ""
+	if not Net.start_problem().begins_with("Waiting on Ghost"):
+		why = "unpicked sailor didn't hold up the voyage: " + Net.start_problem()
+	Net.roster[1]["char"] = 1
+	Net.roster[99]["char"] = 2
+	if why.is_empty() and not Net.start_problem().begins_with("It's the law"):
+		why = "a crew with no peg leg was allowed to sail: " + Net.start_problem()
+	var next := Net._auto_char()
+	if why.is_empty() and not Crew.has_peg(next):
+		why = "auto-pick didn't hand out a peg leg to a crew without one (gave %d)" % next
+	if why.is_empty() and Net.holder_of(2) != 99:
+		why = "holder_of lost track of who's who"
+	Net.roster = saved
+	if why.is_empty():
+		_log("crew law holds: %s is the peg leg, no peg leg means no voyage" % Crew.display(Net.my_character()))
+	return why
 
 
 func _check_saving_and_settings() -> void:

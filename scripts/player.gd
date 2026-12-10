@@ -15,7 +15,7 @@ var peer_id := 1
 var display_name := "Sailor"
 var crew_color := Color.WHITE
 var world: Node  # set by world.gd before add_child
-var peg_leg := -1  # 1 yes, 0 no, -1 decide from crew slot
+var character := -1  # index into Crew.CHARACTERS, -1 until they've picked
 
 var camera: Camera3D
 var _pitch := 0.0
@@ -310,14 +310,33 @@ func _build_body() -> void:
 	_model = SailorModel.new()
 	_model.name = "Model"
 	add_child(_model)
-	var peg := peg_leg
-	if peg < 0:
-		# every crew has a peg-legged sailor: whoever joins second
-		var ids := Net.roster.keys()
-		ids.sort()
-		if ids.find(peer_id) == 1:
-			peg = 1
-	_model.build(peer_id, crew_color, is_multiplayer_authority(), peg)
+	if Crew.valid(character):
+		var c := Crew.info(character)
+		_model.build(int(c["seed"]), c["color"], is_multiplayer_authority(), 1 if c["peg"] else 0)
+	else:
+		# a plain deckhand in the crew colour until they pick someone
+		_model.build(peer_id + 1000, crew_color, is_multiplayer_authority(), 0)
+
+
+## Swaps the sailor's body for another character (from the crew lobby or the
+## sea chest). Keeps the whale necklace if they'd earned one.
+func apply_character(idx: int) -> void:
+	if idx == character and _model != null:
+		return
+	character = idx
+	if Crew.valid(idx):
+		crew_color = Crew.info(idx)["color"]
+	var necklace := has_necklace()
+	if _model != null:
+		_model.queue_free()
+		remove_child(_model)
+		_model = null
+	_splat = null
+	_build_body()
+	if necklace:
+		add_necklace()
+	if is_inside_tree():
+		Fx.confetti(get_parent(), global_position + Vector3(0, 1.2, 0))
 
 
 func _animate(delta: float) -> void:
@@ -432,6 +451,8 @@ func _physics_process(delta: float) -> void:
 	_was_helm = helm
 	if active and not knocked and Input.is_action_just_pressed("chart"):
 		world.open_chart()
+	if active and Input.is_action_just_pressed("crew"):
+		world.open_crew_lobby()
 
 	if active and not knocked:
 		if Input.is_action_just_pressed("interact"):

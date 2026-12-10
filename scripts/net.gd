@@ -10,6 +10,8 @@ signal session_started
 signal session_ended(reason: String)
 signal connection_failed(reason: String)
 signal roster_changed
+signal pick_refused(reason: String)
+signal voyage_started
 
 const DEFAULT_PORT := 24680
 const MAX_CLIENTS := 3  # host + 3 = 4 sailors
@@ -20,8 +22,14 @@ const CREW_COLORS: Array[Color] = [
 	Color(0.35, 0.7, 0.35),   # seasick green
 ]
 
-## peer_id -> {"name": String, "color": Color}
+## peer_id -> {"name": String, "color": Color, "char": int (-1 until picked)}
 var roster: Dictionary = {}
+## Set by the host once everyone's picked a sailor and there's a peg leg
+## aboard. Until then the tide bell and the engine stay put.
+var crew_ready := false
+## Tests and command-line hosting skip the crew lobby: everyone gets the next
+## free sailor (a peg leg first) and the voyage starts straight away.
+var auto_pick := false
 var local_name := "Sailor"
 ## true while the session runs over Steam rather than ENet
 var over_steam := false
@@ -65,6 +73,10 @@ func join_steam(lobby_id: int) -> void:
 func _start_hosting() -> void:
 	roster = {}
 	roster[1] = _make_entry(local_name, 0)
+	crew_ready = false
+	if auto_pick:
+		roster[1]["char"] = _auto_char()
+		crew_ready = true
 	session_started.emit()
 	roster_changed.emit()
 
@@ -99,6 +111,7 @@ func leave(reason: String = "Left the barge.") -> void:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = null
 	roster = {}
+	crew_ready = false
 	SteamLink.leave()
 	over_steam = false
 	session_ended.emit(reason)
@@ -118,7 +131,7 @@ func _make_entry(player_name_in: String, index: int) -> Dictionary:
 	var clean := player_name_in.strip_edges().left(16)
 	if clean.is_empty():
 		clean = "Sailor"
-	return {"name": clean, "color": CREW_COLORS[index % CREW_COLORS.size()]}
+	return {"name": clean, "color": CREW_COLORS[index % CREW_COLORS.size()], "char": -1}
 
 
 func _on_connected_to_server() -> void:
@@ -135,6 +148,7 @@ func _on_connection_failed() -> void:
 func _on_server_disconnected() -> void:
 	multiplayer.multiplayer_peer = null
 	roster = {}
+	crew_ready = false
 	SteamLink.leave()
 	session_ended.emit("The host pulled up anchor.")
 
@@ -143,7 +157,7 @@ func _on_peer_disconnected(id: int) -> void:
 	if not multiplayer.is_server():
 		return
 	if roster.erase(id):
-		_sync_roster.rpc(roster)
+		_sync_roster.rpc(roster, crew_ready)
 		roster_changed.emit()
 
 
@@ -153,11 +167,129 @@ func _register(player_name_in: String) -> void:
 		return
 	var id := multiplayer.get_remote_sender_id()
 	roster[id] = _make_entry(player_name_in, roster.size())
-	_sync_roster.rpc(roster)
+	if auto_pick:
+		roster[id]["char"] = _auto_char()
+	_sync_roster.rpc(roster, crew_ready)
 	roster_changed.emit()
 
 
 @rpc("authority", "call_remote", "reliable")
-func _sync_roster(new_roster: Dictionary) -> void:
+func _sync_roster(new_roster: Dictionary, is_ready: bool) -> void:
+	# a late joiner hears about a voyage that's already under way, not a start
+	var first_word := roster.is_empty()
 	roster = new_roster
+	var was_ready := crew_ready
+	crew_ready = is_ready
 	roster_changed.emit()
+	if is_ready and not was_ready and not first_word:
+		voyage_started.emit()
+
+
+# --- Picking sailors ----------------------------------------------------------------
+
+func character_of(peer_id: int) -> int:
+	if roster.has(peer_id):
+		return int(roster[peer_id].get("char", -1))
+	return -1
+
+
+func my_character() -> int:
+	return character_of(multiplayer.get_unique_id())
+
+
+## Who has `idx`, or 0 if nobody does.
+func holder_of(idx: int) -> int:
+	for id in roster.keys():
+		if int(roster[id].get("char", -1)) == idx:
+			return id
+	return 0
+
+
+func peg_legs_aboard() -> int:
+	var n := 0
+	for id in roster.keys():
+		if Crew.has_peg(int(roster[id].get("char", -1))):
+			n += 1
+	return n
+
+
+## Why the voyage can't start yet, or "" if it can.
+func start_problem() -> String:
+	var waiting := PackedStringArray()
+	for id in roster.keys():
+		if not Crew.valid(int(roster[id].get("char", -1))):
+			waiting.append(str(roster[id]["name"]))
+	if not waiting.is_empty():
+		return "Waiting on %s to pick a sailor." % ", ".join(waiting)
+	if peg_legs_aboard() == 0:
+		if roster.size() == 1:
+			return "It's the law: sailing alone, you have to be the peg leg."
+		return "It's the law: at least one peg leg aboard before we sail."
+	return ""
+
+
+## Ask the host for sailor `idx`.
+func pick_character(idx: int) -> void:
+	if multiplayer.is_server():
+		_handle_pick(1, idx)
+	else:
+		_request_character.rpc_id(1, idx)
+
+
+## Host only: opens the voyage once the crew's sorted.
+func start_voyage() -> void:
+	if not multiplayer.is_server() or crew_ready:
+		return
+	if not start_problem().is_empty():
+		pick_refused.emit(start_problem())
+		return
+	crew_ready = true
+	_sync_roster.rpc(roster, crew_ready)
+	roster_changed.emit()
+	voyage_started.emit()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_character(idx: int) -> void:
+	if multiplayer.is_server():
+		_handle_pick(multiplayer.get_remote_sender_id(), idx)
+
+
+func _handle_pick(id: int, idx: int) -> void:
+	if not roster.has(id) or not Crew.valid(idx):
+		return
+	var reason := ""
+	var holder := holder_of(idx)
+	var old := int(roster[id].get("char", -1))
+	if holder != 0 and holder != id:
+		reason = "%s already has %s." % [player_name(holder), Crew.display(idx)]
+	elif crew_ready and Crew.has_peg(old) and not Crew.has_peg(idx) and peg_legs_aboard() <= 1:
+		reason = "You're our only peg leg! Somebody else has to take one first."
+	if not reason.is_empty():
+		if id == 1:
+			pick_refused.emit(reason)
+		else:
+			_pick_refused.rpc_id(id, reason)
+		return
+	roster[id]["char"] = idx
+	roster[id]["color"] = Crew.CHARACTERS[idx]["color"]
+	_sync_roster.rpc(roster, crew_ready)
+	roster_changed.emit()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _pick_refused(reason: String) -> void:
+	pick_refused.emit(reason)
+
+
+## The next free sailor, a peg leg first if the crew hasn't got one.
+func _auto_char() -> int:
+	var want_peg := peg_legs_aboard() == 0
+	for pass_i in 2:
+		for i in Crew.count():
+			if holder_of(i) != 0:
+				continue
+			if pass_i == 0 and Crew.has_peg(i) != want_peg:
+				continue
+			return i
+	return -1

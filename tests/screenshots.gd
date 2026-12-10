@@ -17,6 +17,7 @@ const SPOTS := [
 	["crane_cab", Vector3(1.3, 4.3, -4.6), Vector3(1.5, 1.0, -14)],
 	["harbor", Vector3(6, 5, 14), Vector3(-30, 6, 60)],
 	["low_angle", Vector3(-9, 0.6, -18), Vector3(0, 3.5, -4)],
+	["sea_chest", Vector3(1.7, 3.5, 3.6), Vector3(3.95, 2.45, 4.7)],
 ]
 
 var out_dir := "shots"
@@ -58,6 +59,7 @@ func _run() -> void:
 		get_tree().quit(1)
 		return
 
+	await _crew_lobby(world)
 	await _finds_sheet()
 
 	# high tide first: the barge afloat, waiting for someone to ring the bell
@@ -92,22 +94,20 @@ func _run() -> void:
 		await _capture("%02d_%s" % [i, spot[0]])
 		i += 1
 
-	# crew line-up on deck, for checking faces
-	var names := ["Barnacle Bill", "Squid", "Nan", "Gristle", "Moby"]
-	for k in names.size():
+	# every playable sailor lined up on deck, for checking faces
+	for k in Crew.count():
 		var p = PlayerScript.new()
 		p.name = "LineUp%d" % k
 		p.peer_id = 910 + k * 3
-		p.display_name = names[k]
-		p.crew_color = [Color(0.85, 0.2, 0.2), Color(0.2, 0.5, 0.9), Color(0.3, 0.7, 0.3), Color(0.95, 0.65, 0.15), Color(0.6, 0.35, 0.75)][k]
+		p.display_name = Crew.display(k)
+		p.character = k
 		p.world = world
-		p.peg_leg = 1 if k == 2 else 0
 		p.set_multiplayer_authority(910 + k * 3)
-		p.position = Vector3(-2.4 + k * 1.2, 2.0, 4.6)
-		p.rotation.y = PI + (k - 2) * 0.12
+		p.position = Vector3(-3.85 + k * 1.1, 2.0, 4.6)
+		p.rotation.y = PI + (k - 3.5) * 0.08
 		world.players_root.add_child(p)
 	cam.fov = 50
-	cam.global_position = Vector3(0.0, 3.4, 8.2)
+	cam.global_position = Vector3(0.0, 3.5, 9.6)
 	cam.look_at(Vector3(0.0, 3.0, 4.6), Vector3.UP)
 	await _wait(1.0)
 	await _capture("%02d_crew" % i)
@@ -159,7 +159,7 @@ func _run() -> void:
 		w.display_name = ["Gus", "Mags", "Old Pete"][k]
 		w.crew_color = [Color(0.85, 0.2, 0.2), Color(0.2, 0.5, 0.9), Color(0.95, 0.65, 0.15)][k]
 		w.world = world
-		w.peg_leg = 1 if k == 1 else 0
+		w.character = [4, 3, 0][k]
 		w.set_multiplayer_authority(950 + k * 5)
 		world.players_root.add_child(w)
 		var spot: Vector3 = world.whale.to_global([Vector3(1.05, 0, 1.0), Vector3(0.8, 0, 2.2), Vector3(0.0, 0, 5.5)][k])
@@ -433,6 +433,24 @@ func _stage(world: Node) -> void:
 
 ## Every kind of find laid out on a plank table high above the barge, with
 ## its name, so the models can be checked up close in one go.
+## The crew lobby, first with nobody on a peg leg (Start stays shut), then
+## with the law satisfied.
+func _crew_lobby(world: Node) -> void:
+	var was_char: int = Net.roster[1]["char"]
+	Net.roster[1]["char"] = 1
+	Net.crew_ready = false
+	world.open_crew_lobby()
+	await _wait(2.0)
+	await _capture("00a_crew_lobby_law")
+	Net.roster[1]["char"] = was_char
+	world._lobby._refresh()
+	await _wait(1.0)
+	await _capture("00a_crew_lobby_ready")
+	world._lobby.close()
+	Net.crew_ready = true
+	await _wait(0.3)
+
+
 func _finds_sheet() -> void:
 	var root := Node3D.new()
 	root.position = Vector3(0, 60, 0)

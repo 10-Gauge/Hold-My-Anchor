@@ -10,6 +10,8 @@ extends Node3D
 ##   --name=Gus           sailor name for this run only
 ##   --quit-after=SECS    exit after a while (CI)
 ##   --autotest           (with --host) run the scripted crane lift check and quit
+##   (--host, --autotest and --shots skip the crew lobby: sailors are handed out
+##   automatically and the voyage starts at once)
 
 const WorldScript := preload("res://scripts/world.gd")
 const TitleScreen := preload("res://scripts/ui/title_screen.gd")
@@ -61,6 +63,11 @@ func _ready() -> void:
 
 func _handle_cmdline() -> void:
 	var args := OS.get_cmdline_user_args()
+	for arg in args:
+		if arg == "--host" or arg == "--autotest" or arg.begins_with("--shots="):
+			Net.auto_pick = true
+	if DisplayServer.get_name() == "headless":
+		Net.auto_pick = true
 	for arg in args:
 		if arg.begins_with("--name="):
 			_name_override = arg.trim_prefix("--name=")
@@ -234,6 +241,7 @@ func _setup_input_map() -> void:
 	_bind_key("winch_down", KEY_F)
 	_bind_key("pause", KEY_ESCAPE)
 	_bind_key("chart", KEY_M)
+	_bind_key("crew", KEY_C)
 	var keys := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6]
 	for i in keys.size():
 		_bind_key("signal_%d" % (i + 1), keys[i])
