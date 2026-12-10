@@ -264,16 +264,32 @@ static func gull() -> Node3D:
 		var pivot := Node3D.new()
 		pivot.name = "WingL" if sx < 0 else "WingR"
 		pivot.position = Vector3(sx * 0.06, 0.02, 0)
-		var wing := Build.box_mesh(Vector3(0.5, 0.02, 0.16), Color(0.85, 0.85, 0.85))
-		wing.position = Vector3(sx * 0.25, 0, 0)
+		# inner wing, then an outer joint so the tips whip through each beat
+		var wing := Build.box_mesh(Vector3(0.28, 0.022, 0.17), Color(0.85, 0.85, 0.85))
+		wing.position = Vector3(sx * 0.14, 0, 0)
 		pivot.add_child(wing)
-		var tip := Build.box_mesh(Vector3(0.12, 0.025, 0.12), Color(0.15, 0.15, 0.15))
-		tip.position = Vector3(sx * 0.48, 0, 0.01)
-		pivot.add_child(tip)
+		var outer := Node3D.new()
+		outer.name = "Outer"
+		outer.position = Vector3(sx * 0.27, 0, 0)
+		pivot.add_child(outer)
+		var hand := Build.box_mesh(Vector3(0.18, 0.018, 0.14), Color(0.82, 0.82, 0.83))
+		hand.position = Vector3(sx * 0.09, 0, 0.01)
+		outer.add_child(hand)
+		var tip := Build.box_mesh(Vector3(0.1, 0.02, 0.11), Color(0.15, 0.15, 0.15))
+		tip.position = Vector3(sx * 0.21, 0, 0.025)
+		outer.add_child(tip)
 		n.add_child(pivot)
+	var tail := Build.box_mesh(Vector3(0.12, 0.015, 0.1), Color(0.9, 0.9, 0.9))
+	tail.name = "Tail"
+	tail.position = Vector3(0, 0.01, 0.24)
+	n.add_child(tail)
 	var beak := Build.box_mesh(Vector3(0.04, 0.04, 0.1), Color(0.95, 0.7, 0.1))
 	beak.position = Vector3(0, 0.02, -0.25)
 	n.add_child(beak)
+	for sx in [-1, 1]:
+		var foot := Build.box_mesh(Vector3(0.025, 0.02, 0.07), Color(0.95, 0.65, 0.2))
+		foot.position = Vector3(sx * 0.035, -0.08, 0.14)
+		n.add_child(foot)
 	return n
 
 

@@ -422,6 +422,8 @@ func _build_pit() -> void:
 ## While it's buried the hole sits where the item is (clients get the item's
 ## position from the host, so follow it rather than set it once).
 func _place_pit() -> void:
+	if not is_inside_tree() or not _pit.is_inside_tree():
+		return
 	var yaw := global_transform.basis.get_euler().y
 	_pit.global_transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(global_position.x, 0.0, global_position.z))
 

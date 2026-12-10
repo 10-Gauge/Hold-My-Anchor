@@ -19,6 +19,7 @@ var leaving := false  # swimming off after being saved (or the tide came in)
 
 var _model: Node3D
 var _tail: Node3D
+var _tail_s := Vector2.ZERO
 var _fins: Array[Node3D] = []
 var _brows: Array[Node3D] = []
 var _mouth: Node3D
@@ -167,7 +168,16 @@ func _process(delta: float) -> void:
 	if _flop_cd <= 0.0:
 		_flop_cd = randf_range(2.0, 5.0) / (1.0 + pushers * 0.5)
 		Sfx.play("splash", _tail.global_position, -10.0, 0.2)
-	_tail.rotation.x = flop + sin(_t * 2.0) * 0.05
+	# the whole body rocks with each flop, and the tail lags behind it
+	_tail_s.y += (flop - _tail_s.x) * 60.0 * delta
+	_tail_s.y *= exp(-5.0 * delta)
+	_tail_s.x += _tail_s.y * delta
+	_tail.rotation.x = _tail_s.x + sin(_t * 2.0) * 0.05
+	_model.rotation.x = -_tail_s.x * 0.06
+	if leaving:
+		# proper swimming strokes once it's back in the water
+		_tail.rotation.x = sin(_leave_t * 3.2) * 0.45
+		_model.rotation.x = sin(_leave_t * 3.2 - 0.8) * 0.04
 	for i in _fins.size():
 		_fins[i].rotation.z = (1 if i == 0 else -1) * (0.3 + sin(_t * 3.0 + i) * 0.15 * (1.0 + pushers))
 	# eyebrows: worried when dry, relaxed when wet

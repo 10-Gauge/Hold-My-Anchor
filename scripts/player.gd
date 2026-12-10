@@ -32,6 +32,9 @@ var _walk_phase := 0.0
 var _walk_amount := 0.0
 var _last_anim_pos := Vector3.ZERO
 var _dig_t := 0.0
+var _pick_t := 0.0
+var _anim_vy := 0.0
+const PICK_ANIM_TIME := 0.7
 var _t := 0.0
 var _shake := 0.0
 var _last_step := 0
@@ -316,16 +319,38 @@ func _animate(delta: float) -> void:
 	if _model == null:
 		return
 	var flat := global_position - _last_anim_pos
+	var vy := flat.y / maxf(delta, 0.0001)
 	flat.y = 0
 	_last_anim_pos = global_position
 	var speed := flat.length() / maxf(delta, 0.0001)
+	var seated := is_seated()
+	if seated:
+		speed = 0.0
 	_walk_amount = lerpf(_walk_amount, clampf(speed / SPEED, 0.0, 1.0), 1.0 - exp(-10.0 * delta))
-	_walk_phase += delta * (4.0 + speed * 1.8)
+	_walk_phase += delta * (4.0 + minf(speed, SPEED * SPRINT) * 1.6)
+	_anim_vy = lerpf(_anim_vy, vy, 1.0 - exp(-20.0 * delta))
+	var airborne := false
+	if not seated and not knocked:
+		if is_multiplayer_authority():
+			airborne = not is_on_floor()
+		else:
+			airborne = absf(_anim_vy) > 1.2
 	var dig_k := -1.0
 	if _dig_t > 0.0:
 		_dig_t -= delta
 		dig_k = 1.0 - _dig_t / DIG_ANIM_TIME
-	_model.animate(delta, _walk_amount, _walk_phase, dig_k, rotation.y)
+	var pick_k := -1.0
+	if _pick_t > 0.0:
+		_pick_t -= delta
+		pick_k = 1.0 - _pick_t / PICK_ANIM_TIME
+	_model.animate(delta, _walk_amount, _walk_phase, dig_k, rotation.y, {
+		"sprint": clampf((speed - SPEED) / (SPEED * (SPRINT - 1.0)), 0.0, 1.0),
+		"air": airborne,
+		"vy": _anim_vy,
+		"seated": seated,
+		"knocked": knocked,
+		"pick_k": pick_k,
+	})
 
 
 func is_seated() -> bool:
@@ -491,8 +516,8 @@ func show_signal(index: int) -> void:
 
 @rpc("authority", "call_local", "unreliable")
 func play_pick_up() -> void:
-	# a quick bend down and grab, reusing the first half of the shovel stab
-	_dig_t = DIG_ANIM_TIME * 0.45
+	# bend down, grab it, stuff it in the bag
+	_pick_t = PICK_ANIM_TIME
 	Sfx.play("pop", global_position, -6.0, 0.15)
 
 

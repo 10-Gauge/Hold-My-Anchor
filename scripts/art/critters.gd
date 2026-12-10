@@ -86,7 +86,7 @@ func _make_crab() -> Array:
 		stalk.position = Vector3(sx * 0.04, 0.16, -0.08)
 		root.add_child(stalk)
 		_eye(root, Vector3(sx * 0.04, 0.21, -0.08), 0.022)
-	return [root, Vector3.ZERO, _rng.randf_range(0.5, 4.0), legs, claws]
+	return [root, Vector3.ZERO, _rng.randf_range(0.5, 4.0), legs, claws, Vector3.ZERO, body]
 
 
 func _make_star() -> Array:
@@ -220,23 +220,42 @@ func _step_crabs(delta: float, sailors: Array[Vector3]) -> void:
 				c[2] = _rng.randf_range(0.5, 1.6)
 				if _rng.randf() < 0.3:
 					root.rotation.y += _rng.randf_range(-1.0, 1.0)
-		root.position += vel * delta
+		# ease into and out of each scuttle rather than starting dead
+		var cur: Vector3 = c[5]
+		cur = cur.lerp(vel, 1.0 - exp(-(14.0 if fleeing else 7.0) * delta))
+		root.position += cur * delta
 		# drift back toward the flats if they wander too far
 		var flat := Vector2(root.position.x, root.position.z + 6.0)
 		if flat.length() > AREA_MAX_R + 4.0 or (absf(root.position.x) < 6.0 and absf(root.position.z) < 9.0):
-			root.position -= vel * delta * 2.0
+			root.position -= cur * delta * 2.0
 			vel = -vel
+			cur = -cur
 		c[1] = vel
-		var moving := vel.length() > 0.1
+		c[5] = cur
+		var speed := cur.length()
+		var gait := clampf(speed / 1.5, 0.0, 1.0)
+		var cycle := _t * (10.0 + speed * 7.0) + root.position.x * 3.0
 		var legs: Array = c[3]
 		for k in legs.size():
 			var leg: MeshInstance3D = legs[k]
 			var sx := 1.0 if leg.position.x > 0.0 else -1.0
-			leg.rotation.z = sx * -0.5 + (sin(_t * 30.0 + k * 1.7) * 0.35 if moving else 0.0)
+			# alternating tripods: legs 0/2 of one side step with leg 1 of the other
+			var ph := cycle + (PI if (k + (1 if sx > 0.0 else 0)) % 2 == 0 else 0.0)
+			leg.rotation.z = sx * (-0.5 + maxf(0.0, sin(ph)) * 0.45 * gait)
+			leg.rotation.y = cos(ph) * 0.35 * gait
+		var body: Node3D = c[6]
+		var side_v := root.global_transform.basis.x.dot(cur)
+		body.position.y = 0.09 + absf(sin(cycle)) * 0.015 * gait
+		body.rotation.z = -side_v * 0.06
 		var claws: Array = c[4]
 		for k in claws.size():
 			var arm: Node3D = claws[k]
-			arm.rotation.x = (sin(_t * 12.0 + k) * 0.5 - 0.4) if fleeing else sin(_t * 1.5 + k * 2.0 + root.position.x) * 0.15
+			var target := sin(_t * 1.5 + k * 2.0 + root.position.x) * 0.15
+			if fleeing:
+				target = sin(_t * 14.0 + k * PI) * 0.5 - 0.5  # waving them about in a panic
+			elif speed < 0.1 and fmod(_t * 0.7 + root.position.z, 5.0) < 0.5:
+				target = -0.6 + absf(sin(_t * 18.0 + k)) * 0.5  # snip snip
+			arm.rotation.x = lerpf(arm.rotation.x, target, 1.0 - exp(-16.0 * delta))
 
 
 func _step_clam(c: Array, delta: float, sailors: Array[Vector3]) -> void:

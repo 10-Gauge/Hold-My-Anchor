@@ -200,11 +200,21 @@ func _process(delta: float) -> void:
 		if v.length() > 0.4:
 			node.rotation.y = lerp_angle(node.rotation.y, atan2(-v.x, -v.z), 1.0 - exp(-5.0 * delta))
 		var body: Node3D = node.get_child(0)
-		body.position.y = sin(_t * 3.0 + i) * 0.04 if flying else 0.0
+		# rotors spool up and wind down instead of snapping on and off
+		var spin: float = lerpf(float(d.get("spin", 0.0)), 45.0 if flying else 0.0, 1.0 - exp(-(3.0 if flying else 1.2) * delta))
+		d["spin"] = spin
+		var lift := clampf(spin / 45.0, 0.0, 1.0)
+		var laden := 0.05 if d["carry"] > 0 else 0.0
+		var hover := sin(_t * 3.0 + i) * 0.04 + sin(_t * 7.3 + i * 2.0) * 0.012
+		body.position.y = lerpf(body.position.y, (hover - laden) * lift, 1.0 - exp(-10.0 * delta))
+		# a little wobble in the air, worse with a load hanging off it
+		body.rotation.x = sin(_t * 5.1 + i) * (0.03 + laden) * lift
+		body.rotation.z = sin(_t * 4.3 + i * 1.7) * (0.03 + laden) * lift
 		for r in d["rotors"]:
-			(r as Node3D).rotation.y += delta * (40.0 if flying else 0.0)
+			(r as Node3D).rotation.y += delta * spin
 		(d["loot"] as Node3D).visible = d["carry"] > 0
-		(d["claw"] as Node3D).rotation.x = 0.35 if d["carry"] > 0 else 0.0
+		var claw := d["claw"] as Node3D
+		claw.rotation.x = lerpf(claw.rotation.x, 0.35 if d["carry"] > 0 else 0.0, 1.0 - exp(-12.0 * delta))
 		(d["light"] as Node3D).visible = fmod(_t + i * 0.3, 1.0) < 0.5 and flying
 		var buzz: AudioStreamPlayer3D = d["buzz"]
 		if flying and not buzz.playing:

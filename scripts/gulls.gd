@@ -323,22 +323,50 @@ func _process(delta: float) -> void:
 		var model := node.get_node("Model") as Node3D
 		var wl := model.get_node("WingL") as Node3D
 		var wr := model.get_node("WingR") as Node3D
+		var ol := wl.get_node_or_null("Outer") as Node3D
+		var orr := wr.get_node_or_null("Outer") as Node3D
+		var k := 1.0 - exp(-10.0 * delta)
+		var wing := 0.0
+		var tip := 0.0
 		match mode:
 			Mode.FALLING:
 				if node.position.y > 0.3:
 					model.rotation += Vector3(7.0, 0.0, 9.0) * delta
+					wing = -0.6 + sin(t * 25.0 + i) * 0.4  # flapping uselessly
 				else:
 					model.rotation = Vector3(0, model.rotation.y, PI * 0.5)  # flat on its back, legs up
-				wl.rotation.z = -0.6
-				wr.rotation.z = 0.6
+					wing = -0.6
+					tip = 0.4 + sin(t * 3.0 + i) * 0.1
 			Mode.DIVE:
-				model.rotation = Vector3.ZERO
-				wl.rotation.z = -1.1  # wings tucked for the dive
-				wr.rotation.z = 1.1
+				# wings swept back hard, quivering in the wind
+				wing = -1.05 + sin(t * 31.0 + i) * 0.05
+				tip = 0.9
+				model.rotation = model.rotation.lerp(Vector3.ZERO, k)
 			_:
-				model.rotation = Vector3.ZERO
-				var flap := sin(t * 9.0 + i) * 0.55
-				wl.rotation.z = flap
-				wr.rotation.z = -flap
+				# flap in bursts, glide in between; always flap when climbing
+				var climbing := vel.y > 0.6 or mode == Mode.RETREAT
+				var want := 1.0 if climbing or sin(t * 0.55 + i * 1.7) > -0.1 else 0.0
+				var amp: float = lerpf(float(g.get("amp", 1.0)), want, 1.0 - exp(-3.0 * delta))
+				g["amp"] = amp
+				var rate := 11.0 if climbing else 8.0
+				var fp: float = float(g.get("fp", 0.0)) + delta * rate
+				g["fp"] = fp
+				var beat := sin(fp)
+				wing = lerpf(-0.12, beat * 0.6, amp)  # held in a shallow V when gliding
+				tip = lerpf(-0.08, sin(fp - 0.9) * 0.45, amp)
+				# bank into turns
+				var dir := Vector2(vel.x, vel.z)
+				var heading := atan2(dir.x, dir.y) if dir.length() > 0.3 else float(g.get("heading", 0.0))
+				var yaw_rate := wrapf(heading - float(g.get("heading", heading)), -PI, PI) / maxf(delta, 0.0001)
+				g["heading"] = heading
+				var roll := clampf(yaw_rate * 0.3, -0.8, 0.8)
+				model.rotation = model.rotation.lerp(Vector3(0.0, 0.0, roll), 1.0 - exp(-4.0 * delta))
+				model.position.y = -beat * 0.03 * amp  # body rises and falls with each beat
+		wl.rotation.z = lerpf(wl.rotation.z, wing, 1.0 - exp(-25.0 * delta))
+		wr.rotation.z = -wl.rotation.z
+		if ol != null:
+			ol.rotation.z = lerpf(ol.rotation.z, tip, 1.0 - exp(-25.0 * delta))
+			orr.rotation.z = -ol.rotation.z
 		if mode != Mode.FALLING and vel.length() > 0.5 and absf(vel.normalized().y) < 0.97:
-			node.look_at(node.position + vel, Vector3.UP)
+			var target := node.global_transform.looking_at(node.global_position + vel, Vector3.UP)
+			node.global_transform.basis = node.global_transform.basis.slerp(target.basis.orthonormalized(), 1.0 - exp(-8.0 * delta))

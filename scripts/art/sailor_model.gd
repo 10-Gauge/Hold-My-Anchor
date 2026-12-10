@@ -19,6 +19,10 @@ var arm_l: Node3D
 var arm_r: Node3D
 var leg_l: Node3D
 var leg_r: Node3D
+var knee_l: Node3D
+var knee_r: Node3D
+var elbow_l: Node3D
+var elbow_r: Node3D
 
 var _belly: Node3D
 var _mouth: Node3D
@@ -41,6 +45,17 @@ var _blink_t := 2.0
 var _glance_t := 1.0
 var _t := 0.0
 var _seed := 0
+var _sprint_k := 0.0
+var _air_k := 0.0
+var _seat_k := 0.0
+var _ko_k := 0.0
+var _was_air := false
+var _last_vy := 0.0
+var _land_s := Vector2.ZERO
+var _bank := 0.0
+var _fidget := 0
+var _fidget_k := -1.0
+var _fidget_wait := 8.0
 var _peg_leg := false
 
 
@@ -59,33 +74,45 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 		_peg_leg = peg == 1
 	var belly_peek := rng.randf() < 0.4 and not overalls
 
-	# --- legs and boots ---
+	# --- legs and boots (hip and knee joints) ---
 	for sx in [-1, 1]:
 		var hip := Node3D.new()
 		hip.position = Vector3(sx * 0.17, 0.5, 0)
 		add_child(hip)
+		var thigh := Build.capsule_mesh(0.115, 0.3, trousers)
+		thigh.position.y = -0.1
+		hip.add_child(Build.with_pattern(thigh, Build.Pattern.FABRIC))
+		var knee := Node3D.new()
+		knee.name = "Knee"
+		knee.position.y = -0.2
+		hip.add_child(knee)
 		if _peg_leg and sx > 0:
-			var peg_mesh := Build.cylinder_mesh(0.045, 0.5, Color(0.55, 0.38, 0.22), 8, 0.08)
-			peg_mesh.position.y = -0.25
-			hip.add_child(peg_mesh)
 			var stump := Build.sphere_mesh(0.12, trousers, 10)
-			stump.position.y = -0.02
-			hip.add_child(Build.with_pattern(stump, Build.Pattern.FABRIC))
+			stump.scale = Vector3(1.0, 0.7, 1.0)
+			knee.add_child(Build.with_pattern(stump, Build.Pattern.FABRIC))
+			var peg_mesh := Build.cylinder_mesh(0.045, 0.3, Color(0.55, 0.38, 0.22), 8, 0.08)
+			peg_mesh.position.y = -0.15
+			knee.add_child(peg_mesh)
+			var ferrule := Build.cylinder_mesh(0.05, 0.04, Color(0.3, 0.28, 0.26), 8)
+			ferrule.position.y = -0.29
+			knee.add_child(ferrule)
 		else:
-			var leg := Build.capsule_mesh(0.115, 0.42, trousers)
-			leg.position.y = -0.17
-			hip.add_child(Build.with_pattern(leg, Build.Pattern.FABRIC))
+			var shin := Build.capsule_mesh(0.11, 0.26, trousers)
+			shin.position.y = -0.06
+			knee.add_child(Build.with_pattern(shin, Build.Pattern.FABRIC))
 			var shaft := Build.cylinder_mesh(0.13, 0.26, BOOT, 12, 0.14)
-			shaft.position.y = -0.36
-			hip.add_child(shaft)
+			shaft.position.y = -0.16
+			knee.add_child(shaft)
 			var toe := Build.sphere_mesh(0.13, BOOT, 12)
-			toe.position = Vector3(0, -0.44, -0.1)
+			toe.position = Vector3(0, -0.24, -0.1)
 			toe.scale = Vector3(1.0, 0.55, 1.45)
-			hip.add_child(toe)
+			knee.add_child(toe)
 		if sx < 0:
 			leg_l = hip
+			knee_l = knee
 		else:
 			leg_r = hip
+			knee_r = knee
 
 	# --- torso: a pear in a jumper ---
 	torso = Node3D.new()
@@ -138,36 +165,45 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 		var shoulder := Node3D.new()
 		shoulder.position = Vector3(sx * 0.44, 0.66, -0.02)
 		torso.add_child(shoulder)
-		var upper := Build.capsule_mesh(0.105, 0.5, crew_color.darkened(0.08))
-		upper.position = Vector3(sx * 0.02, -0.22, 0)
+		var upper := Build.capsule_mesh(0.105, 0.3, crew_color.darkened(0.08))
+		upper.position = Vector3(sx * 0.02, -0.12, 0)
 		shoulder.add_child(Build.with_pattern(upper, Build.Pattern.FABRIC))
+		var elbow := Node3D.new()
+		elbow.name = "Elbow"
+		elbow.position = Vector3(sx * 0.02, -0.25, 0)
+		shoulder.add_child(elbow)
+		var fore := Build.capsule_mesh(0.1, 0.28, crew_color.darkened(0.08))
+		fore.position = Vector3(0, -0.08, 0)
+		elbow.add_child(Build.with_pattern(fore, Build.Pattern.FABRIC))
 		var cuff := Build.torus_mesh(0.07, 0.12, crew_color.darkened(0.25), 10)
-		cuff.position = Vector3(sx * 0.03, -0.44, 0)
-		shoulder.add_child(cuff)
+		cuff.position = Vector3(sx * 0.01, -0.19, 0)
+		elbow.add_child(cuff)
 		var hand := Build.sphere_mesh(0.125, skin, 10)
-		hand.position = Vector3(sx * 0.04, -0.54, -0.02)
+		hand.position = Vector3(sx * 0.02, -0.29, -0.02)
 		hand.scale = Vector3(0.9, 1.0, 1.1)
-		shoulder.add_child(Build.with_pattern(hand, Build.Pattern.SKIN))
+		elbow.add_child(Build.with_pattern(hand, Build.Pattern.SKIN))
 		var thumb := Build.sphere_mesh(0.05, skin, 8)
-		thumb.position = Vector3(sx * -0.06, -0.5, -0.09)
-		shoulder.add_child(thumb)
+		thumb.position = Vector3(sx * -0.08, -0.25, -0.09)
+		elbow.add_child(thumb)
 		if sx < 0:
 			arm_l = shoulder
+			elbow_l = elbow
 			if tattoo:
 				# a little anchor, obviously
 				var t1 := Build.box_mesh(Vector3(0.02, 0.1, 0.02), Color(0.15, 0.25, 0.5))
-				t1.position = Vector3(-0.1, -0.3, -0.06)
-				shoulder.add_child(t1)
+				t1.position = Vector3(-0.08, -0.05, -0.06)
+				elbow.add_child(t1)
 				var t2 := Build.box_mesh(Vector3(0.07, 0.02, 0.02), Color(0.15, 0.25, 0.5))
-				t2.position = Vector3(-0.1, -0.34, -0.06)
-				shoulder.add_child(t2)
+				t2.position = Vector3(-0.08, -0.09, -0.06)
+				elbow.add_child(t2)
 		else:
 			arm_r = shoulder
+			elbow_r = elbow
 			var shovel := Props.shovel()
-			shovel.position = Vector3(0.05, -1.06, -0.24)
+			shovel.position = Vector3(0.03, -0.81, -0.24)
 			shovel.rotation = Vector3(0.39, 0, 0)
 			shovel.scale = Vector3(0.9, 0.9, 0.9)
-			shoulder.add_child(shovel)
+			elbow.add_child(shovel)
 
 	# --- the head ---
 	head = Node3D.new()
@@ -435,22 +471,207 @@ static func _spring(s: Vector2, target: float, stiffness: float, damping: float,
 
 ## walk: 0..1 how hard we're walking. phase: walk cycle. dig_k: 0..1 through
 ## a shovel swing, or -1 when not digging. yaw: body heading, for eye wobble.
-func animate(delta: float, walk: float, phase: float, dig_k: float, yaw: float) -> void:
+## state (all optional): sprint 0..1, air (bool), vy (vertical speed),
+## seated (bool), knocked (bool), pick_k (0..1 through a pick-up, or -1).
+func animate(delta: float, walk: float, phase: float, dig_k: float, yaw: float, state: Dictionary = {}) -> void:
 	if torso == null:
 		return
 	_t += delta
-	var swing := sin(phase) * 0.75 * walk
-	leg_l.rotation.x = swing
-	leg_r.rotation.x = -swing * (0.6 if _peg_leg else 1.0)
+	var smooth := func(rate: float) -> float: return 1.0 - exp(-rate * delta)
+	var in_air: bool = state.get("air", false)
+	var vy: float = state.get("vy", 0.0)
+	var pick_k: float = state.get("pick_k", -1.0)
+	_sprint_k = lerpf(_sprint_k, float(state.get("sprint", 0.0)) * walk, smooth.call(6.0))
+	_air_k = lerpf(_air_k, 1.0 if in_air else 0.0, smooth.call(14.0 if in_air else 22.0))
+	_seat_k = lerpf(_seat_k, 1.0 if state.get("seated", false) else 0.0, smooth.call(8.0))
+	_ko_k = lerpf(_ko_k, 1.0 if state.get("knocked", false) else 0.0, smooth.call(5.0))
+	if _was_air and not in_air:
+		# touchdown: knees soak it up, belly keeps going
+		_land_s.y += clampf(-_last_vy, 2.0, 12.0) * 0.55
+		_belly_s.y -= clampf(-_last_vy, 0.0, 10.0) * 0.25
+	_was_air = in_air
+	_last_vy = vy
+	_land_s = _spring(_land_s, 0.0, 180.0, 11.0, delta)
+	var squash := clampf(_land_s.x, -0.05, 0.16)
 
-	# waddle: rock side to side, bounce on each step, squash on landing
-	var bob := absf(sin(phase)) * 0.08 * walk
+	var turn := wrapf(yaw - _last_yaw, -PI, PI) / maxf(delta, 0.0001)
+	_last_yaw = yaw
+	_bank = lerpf(_bank, clampf(-turn * 0.035 * walk, -0.22, 0.22), smooth.call(6.0))
+
+	# --- legs: hip swing with a proper knee lift on the forward swing ---
+	var stride := (0.7 + 0.25 * _sprint_k) * walk
+	var swing := sin(phase) * stride
+	var lift_l := maxf(0.0, cos(phase))
+	var lift_r := maxf(0.0, -cos(phase))
+	var hip_l := swing
+	var hip_r := -swing * (0.6 if _peg_leg else 1.0)
+	var kn_l := -(lift_l * (0.95 + 0.5 * _sprint_k) + 0.1) * walk
+	var kn_r := -(lift_r * (0.95 + 0.5 * _sprint_k) + 0.1) * walk
+	var out_r := 0.0
+	if _peg_leg:
+		# the peg swings round stiff from the hip instead of bending
+		kn_r *= 0.25
+		out_r = lift_r * 0.22 * walk
+	# idle: lazy weight shift from foot to foot
+	var still := 1.0 - walk
+	var shift := sin(_t * 0.65 + _seed) * still
+	kn_l -= maxf(0.0, -shift) * 0.16
+	kn_r -= maxf(0.0, shift) * 0.16
+	hip_l += maxf(0.0, -shift) * 0.07
+	hip_r += maxf(0.0, shift) * 0.07
+
+	# --- body: waddle, bounce, lean into turns and sprints ---
+	var bob := absf(sin(phase)) * (0.08 + 0.04 * _sprint_k) * walk
+	if _peg_leg and sin(phase) < 0.0:
+		bob *= 0.5  # a dip every time the peg takes his weight
 	var breathe := sin(_t * 2.1 + _seed) * 0.012
-	torso.position.y = 0.5 + bob + breathe
-	torso.rotation.z = sin(phase) * 0.16 * walk
-	torso.rotation.y = sin(phase) * 0.08 * walk
+	var crouch := squash
+	var tilt := sin(phase) * 0.16 * walk + _bank + shift * 0.035
+	if _peg_leg:
+		tilt += 0.05 * walk * (1.0 if sin(phase) < 0.0 else 0.0)
+	var lean := -0.24 * _sprint_k + vy * 0.012 * _air_k
+	var twist := sin(phase) * (0.08 + 0.06 * _sprint_k) * walk
+	torso.position.x = shift * 0.025
 	var land := (bob - _last_bob) / maxf(delta, 0.0001)
 	_last_bob = bob
+
+	# --- arms: counter-swing, elbows bend more the faster he goes ---
+	var arm_amp := 0.9 + 0.55 * _sprint_k
+	var al_x := -swing * arm_amp
+	var ar_x := swing * arm_amp - 0.15
+	var el_l := 0.2 + 0.35 * walk + 0.7 * _sprint_k
+	var el_r := 0.15 + 0.25 * walk + 0.5 * _sprint_k
+	var al_z := -0.18 - walk * 0.1
+	var ar_z := 0.18 + walk * 0.1
+	var effort := 0.0
+
+	# idle fidgets: scratch the head, hitch the trousers, have a stretch
+	if walk < 0.1 and dig_k < 0.0 and pick_k < 0.0 and _seat_k < 0.5 and _ko_k < 0.5 and _air_k < 0.1:
+		_fidget_wait -= delta
+	else:
+		_fidget_wait = maxf(_fidget_wait, 3.0)
+	if _fidget_wait <= 0.0 and _fidget_k < 0.0:
+		_fidget_k = 0.0
+		_fidget = (_fidget + 1 + _seed) % 3
+		_fidget_wait = randf_range(7.0, 14.0)
+	if _fidget_k >= 0.0:
+		_fidget_k += delta / 1.8
+		if _fidget_k >= 1.0 or walk > 0.3:
+			_fidget_k = -1.0
+		else:
+			var env := sin(_fidget_k * PI)
+			match _fidget:
+				0:  # scratch under the hat
+					al_x = lerpf(al_x, 2.5, env)
+					el_l = lerpf(el_l, 2.0, env)
+					al_z = lerpf(al_z, -0.5, env) + sin(_t * 22.0) * 0.08 * env
+				1:  # hoick the trousers up over the gut
+					al_x = lerpf(al_x, 0.35, env)
+					ar_x = lerpf(ar_x, 0.35, env)
+					el_l = lerpf(el_l, 1.3, env)
+					el_r = lerpf(el_r, 1.3, env)
+					crouch -= 0.04 * sin(_fidget_k * PI * 3.0) * env
+				2:  # big stretch and a yawn
+					al_x = lerpf(al_x, 2.8, env)
+					ar_x = lerpf(ar_x, 2.8, env)
+					el_l = lerpf(el_l, 0.4, env)
+					el_r = lerpf(el_r, 0.4, env)
+					lean += 0.18 * env
+					effort = env
+
+	if dig_k >= 0.0:
+		# stab the blade in, lean on it, lift, twist and sling it over to the side
+		var pose := _dig_pose(dig_k)
+		ar_x = pose[0]
+		al_x = pose[1]
+		lean = pose[2]
+		twist = pose[3]
+		effort = pose[4]
+		el_l = 0.15 + effort * 0.2
+		el_r = 0.05
+		crouch += effort * 0.05 - pose[2] * 0.04
+		al_z = -0.1
+		ar_z = 0.12
+	elif pick_k >= 0.0:
+		# bend down, grab it off the ground, stuff it in the bag on his hip
+		var reach := sin(minf(pick_k / 0.55, 1.0) * PI * 0.5) * (1.0 - smoothstep(0.55, 1.0, pick_k))
+		var tuck := smoothstep(0.45, 0.8, pick_k) * (1.0 - smoothstep(0.8, 1.0, pick_k))
+		lean = lerpf(lean, -0.8, reach)
+		crouch += 0.11 * reach
+		al_x = lerpf(al_x, 1.05, reach)
+		el_l = lerpf(el_l, 0.1, reach)
+		al_x = lerpf(al_x, -0.25, tuck)
+		el_l = lerpf(el_l, 1.4, tuck)
+		al_z = lerpf(al_z, -0.35, tuck)
+		ar_x = lerpf(ar_x, 0.25, reach)
+		effort = reach * 0.4
+
+	# up in the air: knees tucked, arms out for balance (or flailing on the way down)
+	if _air_k > 0.01:
+		var falling := clampf(-vy / 6.0, 0.0, 1.0)
+		hip_l = lerpf(hip_l, 0.75, _air_k)
+		kn_l = lerpf(kn_l, -1.2, _air_k)
+		hip_r = lerpf(hip_r, -0.15 + falling * 0.5, _air_k)
+		kn_r = lerpf(kn_r, -0.5 + falling * 0.3, _air_k)
+		var flail := sin(_t * 15.0) * 0.35 * falling
+		al_x = lerpf(al_x, 0.6 + falling * 1.4 + flail, _air_k)
+		ar_x = lerpf(ar_x, 0.6 + falling * 1.4 - flail, _air_k)
+		al_z = lerpf(al_z, -0.9, _air_k)
+		ar_z = lerpf(ar_z, 0.9, _air_k)
+		el_l = lerpf(el_l, 0.5, _air_k)
+		el_r = lerpf(el_r, 0.5, _air_k)
+
+	# in the crane cab: sat down, hands on the sticks
+	if _seat_k > 0.01:
+		var fiddle := sin(_t * 3.1 + _seed) * 0.06
+		hip_l = lerpf(hip_l, 1.45, _seat_k)
+		hip_r = lerpf(hip_r, 1.45, _seat_k)
+		kn_l = lerpf(kn_l, -1.5, _seat_k)
+		kn_r = lerpf(kn_r, -1.5 if not _peg_leg else -0.6, _seat_k)
+		al_x = lerpf(al_x, 0.8 + fiddle, _seat_k)
+		ar_x = lerpf(ar_x, 0.8 - fiddle, _seat_k)
+		el_l = lerpf(el_l, 0.75, _seat_k)
+		el_r = lerpf(el_r, 0.75, _seat_k)
+		al_z = lerpf(al_z, -0.25, _seat_k)
+		ar_z = lerpf(ar_z, 0.25, _seat_k)
+		lean = lerpf(lean, 0.12, _seat_k)
+
+	# knocked flat: starfished on his back, the odd twitch
+	if _ko_k > 0.01:
+		var twitch := maxf(0.0, sin(_t * 1.7 + _seed)) ** 16 * 0.4
+		al_x = lerpf(al_x, 0.3 + twitch, _ko_k)
+		ar_x = lerpf(ar_x, 0.2, _ko_k)
+		al_z = lerpf(al_z, -1.35, _ko_k)
+		ar_z = lerpf(ar_z, 1.35 + twitch * 0.5, _ko_k)
+		el_l = lerpf(el_l, 0.3, _ko_k)
+		el_r = lerpf(el_r, 0.3, _ko_k)
+		hip_l = lerpf(hip_l, 0.1, _ko_k)
+		hip_r = lerpf(hip_r, 0.15, _ko_k)
+		kn_l = lerpf(kn_l, -0.35, _ko_k)
+		kn_r = lerpf(kn_r, -0.2, _ko_k)
+		lean = lerpf(lean, 0.0, _ko_k)
+		breathe *= 1.0 - _ko_k
+
+	# knees soak up a crouch so the boots stay planted
+	var c := clampf(crouch, -0.05, 0.16)
+	hip_l += c * 4.0
+	hip_r += c * 4.0
+	kn_l -= c * 8.0
+	kn_r -= c * (3.0 if _peg_leg else 8.0)
+	leg_l.position.y = 0.5 - c
+	leg_r.position.y = 0.5 - c
+	leg_l.rotation = Vector3(hip_l, 0.0, -0.09 * _ko_k)
+	leg_r.rotation = Vector3(hip_r, 0.0, out_r + 0.09 * _ko_k)
+	knee_l.rotation.x = minf(kn_l, 0.0)
+	knee_r.rotation.x = minf(kn_r, 0.0)
+	torso.position.y = 0.5 + bob + breathe - c
+	torso.rotation.z = tilt
+	torso.rotation.y = twist
+	torso.rotation.x = lerpf(torso.rotation.x, lean, smooth.call(10.0))
+	arm_l.rotation = Vector3(al_x, 0.0, al_z)
+	arm_r.rotation = Vector3(ar_x, 0.0, ar_z)
+	elbow_l.rotation.x = lerpf(elbow_l.rotation.x, maxf(el_l, 0.0), smooth.call(14.0))
+	elbow_r.rotation.x = lerpf(elbow_r.rotation.x, maxf(el_r, 0.0), smooth.call(14.0))
 
 	_belly_s = _spring(_belly_s, -land * 0.05, 260.0, 9.0, delta)
 	var jig := clampf(_belly_s.x, -0.12, 0.12)
@@ -459,42 +680,22 @@ func animate(delta: float, walk: float, phase: float, dig_k: float, yaw: float) 
 	# floppy head lags behind the body
 	_head_roll = _spring(_head_roll, -torso.rotation.z * 1.3, 120.0, 7.0, delta)
 	head.rotation.z = _head_roll.x
-	var idle_look := sin(_t * 0.45 + _seed) * 0.35 * (1.0 - walk)
-
-	if dig_k >= 0.0:
-		# stab the blade in, lean on it, lift, twist and sling it over to the side
-		var pose := _dig_pose(dig_k)
-		arm_r.rotation.x = pose[0]
-		arm_l.rotation.x = pose[1]
-		torso.rotation.x = pose[2]
-		torso.rotation.y = pose[3]
-		var effort: float = pose[4]
-		_head_pitch = _spring(_head_pitch, -pose[2] * 0.4, 140.0, 8.0, delta)
-		_mouth.scale = Vector3(1.0, 1.0 + effort * 1.6, 1.0)
-		for b in _brows:
-			b.position.y = 0.4 - effort * 0.03
-	else:
-		arm_l.rotation.x = -swing * 0.9
-		arm_r.rotation.x = swing * 0.9 - 0.15
-		torso.rotation.x = lerpf(torso.rotation.x, 0.0, 1.0 - exp(-8.0 * delta))
-		_head_pitch = _spring(_head_pitch, 0.0, 140.0, 8.0, delta)
-		_mouth.scale = _mouth.scale.lerp(Vector3.ONE, 1.0 - exp(-10.0 * delta))
-		var raise := maxf(0.0, sin(_t * 1.3 + _seed * 2.0)) ** 8 * 0.04
-		for b in _brows:
-			b.position.y = 0.42 + raise
+	var idle_look := sin(_t * 0.45 + _seed) * 0.35 * still * (1.0 - _seat_k)
+	var head_target := -torso.rotation.x * 0.4 + squash * 1.5 - _air_k * 0.15
+	_head_pitch = _spring(_head_pitch, head_target, 140.0, 8.0, delta)
 	head.rotation.x = _head_pitch.x
-	head.rotation.y = lerpf(head.rotation.y, idle_look, 1.0 - exp(-4.0 * delta))
-	arm_l.rotation.z = -0.18 - walk * 0.1
-	arm_r.rotation.z = 0.18 + walk * 0.1
+	head.rotation.y = lerpf(head.rotation.y, idle_look, smooth.call(4.0))
+	_mouth.scale = _mouth.scale.lerp(Vector3(1.0, 1.0 + effort * 1.6 + _air_k * 0.8 * clampf(-vy / 6.0, 0.0, 1.0), 1.0), smooth.call(12.0))
+	var raise := maxf(0.0, sin(_t * 1.3 + _seed * 2.0)) ** 8 * 0.04
+	for b in _brows:
+		b.position.y = 0.42 + raise - effort * 0.05 + _air_k * 0.03
 
 	if _bobble != null:
-		_bobble_s = _spring(_bobble_s, -land * 0.004 - torso.rotation.z * 0.3, 90.0, 4.0, delta)
+		_bobble_s = _spring(_bobble_s, -land * 0.004 - torso.rotation.z * 0.3 - squash * 0.6, 90.0, 4.0, delta)
 		_bobble.rotation.z = _bobble_s.x
 		_bobble.position.x = -_bobble_s.x * 0.12
 
 	# googly pupils: rattle around when he moves, glance about when idle
-	var turn := wrapf(yaw - _last_yaw, -PI, PI) / maxf(delta, 0.0001)
-	_last_yaw = yaw
 	_glance_t -= delta
 	if _glance_t <= 0.0:
 		_glance_t = randf_range(0.6, 2.5)

@@ -61,9 +61,16 @@ func _process(delta: float) -> void:
 		g.position = Vector3(p.x + cos(a) * p.z, height, p.y + sin(a) * p.z)
 		g.rotation.y = -a + (PI if p.w > 0 else 0.0)
 		g.rotation.z = 0.35 * signf(p.w)
-		var flap := sin(_t * 9.0 + i) * 0.5 * (0.5 + 0.5 * sin(_t * 0.7 + i * 2.0))
+		# a few beats, then a long glide on the breeze
+		var amp := smoothstep(-0.2, 0.4, sin(_t * 0.5 + i * 2.0))
+		var fp := _t * 8.0 + i
+		var flap := lerpf(-0.12, sin(fp) * 0.55, amp)
+		var tip := lerpf(-0.08, sin(fp - 0.9) * 0.4, amp)
 		g.get_node("WingL").rotation.z = flap
 		g.get_node("WingR").rotation.z = -flap
+		g.get_node("WingL/Outer").rotation.z = tip
+		g.get_node("WingR/Outer").rotation.z = -tip
+		g.position.y -= sin(fp) * 0.06 * amp
 
 
 # --- Sky, sun, post-processing ----------------------------------------------------
