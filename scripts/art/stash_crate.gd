@@ -3,6 +3,9 @@ extends Node3D
 ## it fills up with a glittering pile of junk and treasure, and every drop
 ## arcs in with a clatter. Purely visual: the host keeps the money.
 
+const Finds := preload("res://scripts/finds.gd")
+## what sits on top of the pile, most common first (matches finds.gd kinds)
+const PILE_KINDS := ["coins", "bottle", "coins", "tin", "duck", "coins", "teapot", "boot", "compass", "coins", "watch", "bottle", "ring", "coins", "duck", "compass", "watch", "coins"]
 const PILE_MAX := 160  # finds needed for a brimming crate
 const INNER := Vector3(0.9, 0.62, 0.7)
 
@@ -64,26 +67,33 @@ func _ready() -> void:
 	dome.height = 1.0
 	_pile_mesh = MeshInstance3D.new()
 	_pile_mesh.mesh = dome
-	_pile_mesh.material_override = Build.mat(Color(0.78, 0.62, 0.36), 0.7, 0.0, Build.Pattern.STONE)
+	_pile_mesh.material_override = Build.mat(Color(0.86, 0.66, 0.26), 0.4, 0.7, Build.Pattern.PLAIN)
 	_pile_mesh.scale = Vector3(0.98, 0.55, 0.78)
 	_pile.add_child(_pile_mesh)
-	# glints of treasure poking out
+	# a crust of loose coins over the mound, then the actual finds on top
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
-	for i in 36:
-		var bit: MeshInstance3D
-		var c: Color = [Color(0.95, 0.78, 0.25), Color(0.85, 0.85, 0.9), Color(0.3, 0.6, 0.4), Color(0.7, 0.3, 0.25)][i % 4]
-		if i % 3 == 0:
-			bit = Build.cylinder_mesh(0.09, 0.025, c, 10)
-		else:
-			bit = Build.box_mesh(Vector3(0.15, 0.06, 0.1), c, 0.4)
-		var bx := rng.randf_range(-0.4, 0.4)
-		var bz := rng.randf_range(-0.3, 0.3)
-		var dome_y := 0.03 + 0.27 * sqrt(maxf(0.0, 1.0 - (bx * bx) / 0.2 - (bz * bz) / 0.12))
-		bit.position = Vector3(bx, dome_y, bz)
-		bit.rotation = Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(-PI, PI), 0)
-		_pile.add_child(bit)
+	var gold := Build.mat(Color(0.95, 0.76, 0.28), 0.3, 0.85)
+	for i in 46:
+		var coin := Build.cylinder_mesh(0.045, 0.012, Color(0.95, 0.76, 0.28), 10)
+		coin.material_override = gold
+		_place_on_pile(coin, rng, 0.012)
+		coin.rotation = Vector3(rng.randf_range(-0.5, 0.5), 0, rng.randf_range(-0.5, 0.5))
+	for i in PILE_KINDS.size():
+		var item: Node3D = Finds.model(PILE_KINDS[i])
+		item.scale = Vector3.ONE * 0.9
+		_place_on_pile(item, rng, 0.04)
+		item.rotation = Vector3(rng.randf_range(-0.35, 0.35), rng.randf_range(-PI, PI), rng.randf_range(-0.35, 0.35))
 	_set_fill(0.0)
+
+
+func _place_on_pile(node: Node3D, rng: RandomNumberGenerator, lift: float) -> void:
+	var bx := rng.randf_range(-0.38, 0.38)
+	var bz := rng.randf_range(-0.28, 0.28)
+	# sit on the mound's surface (radii 0.49 x 0.275 x 0.39)
+	var d := 1.0 - (bx * bx) / (0.49 * 0.49) - (bz * bz) / (0.39 * 0.39)
+	node.position = Vector3(bx, 0.275 * sqrt(maxf(0.0, d)) + lift, bz)
+	_pile.add_child(node)
 
 
 func set_total(n: int) -> void:
@@ -106,7 +116,7 @@ func _set_fill(k: float) -> void:
 func receive(from: Vector3, count: int, new_total: int) -> void:
 	var shown := clampi(count, 1, 8)
 	for i in shown:
-		var bit := Build.box_mesh(Vector3(0.1, 0.06, 0.08), [Color(0.95, 0.78, 0.25), Color(0.75, 0.75, 0.8), Color(0.55, 0.35, 0.2)][i % 3], 0.4)
+		var bit: Node3D = Finds.model(PILE_KINDS[randi() % PILE_KINDS.size()])
 		get_parent().add_child(bit)
 		bit.global_position = from
 		var to := global_position + Vector3(randf_range(-0.25, 0.25), 0.5, randf_range(-0.2, 0.2))

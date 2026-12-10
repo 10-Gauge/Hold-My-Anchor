@@ -86,16 +86,20 @@ func show_main() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var logo: Control = TitleLogo.new()
-	logo.position = Vector2(50, 36)
+	logo.position = Vector2(60, 40)
 	root.add_child(logo)
 
-	# the menu is a wooden signboard hanging off the logo's ribbon
+	# the menu is a wooden signboard hanging straight down off the logo's
+	# ribbon, centred under it
+	var board := UIKit.panel(400)
+	board.position = Vector2(logo.position.x + TitleLogo.WIDTH * 0.5 - 200, 372)
+	root.add_child(board)
+	var centre_x := logo.position.x + TitleLogo.WIDTH * 0.5
+	board.resized.connect(func() -> void: board.position.x = centre_x - board.size.x * 0.5)
 	var ropes := _Ropes.new()
 	root.add_child(ropes)
-	var board := UIKit.panel(400)
-	board.position = Vector2(110, 360)
-	root.add_child(board)
 	ropes.board = board
+	ropes.logo = logo
 	var box := UIKit.vbox(10)
 	board.add_child(box)
 
@@ -128,9 +132,11 @@ func show_main() -> void:
 	buttons[0].grab_focus.call_deferred()
 
 
-## Two ropes from the logo ribbon down to the signboard.
+## Two ropes from the logo ribbon straight down to the signboard, with brass
+## rings at both ends. Drawn over the board so the knots sit on top.
 class _Ropes extends Control:
 	var board: Control
+	var logo  # TitleLogo
 
 	func _ready() -> void:
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -140,18 +146,24 @@ class _Ropes extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
-		if board == null or board.modulate.a <= 0.01:
+		if board == null or logo == null or board.modulate.a <= 0.01:
 			return
+		var a := board.modulate.a
 		var xf := board.get_global_transform()
-		for k in [0.18, 0.82]:
-			var bottom: Vector2 = xf * Vector2(board.size.x * k, 14)
-			var top := Vector2(bottom.x + (k - 0.5) * 30.0, 316)
-			draw_line(top, bottom, Color(0.25, 0.16, 0.08, board.modulate.a), 8.0, true)
-			draw_line(top, bottom, Color(0.82, 0.68, 0.44, board.modulate.a), 5.0, true)
+		var inset := 46.0
+		for side in [-1.0, 1.0]:
+			var local_x: float = board.size.x * 0.5 + side * (board.size.x * 0.5 - inset)
+			var bottom: Vector2 = xf * Vector2(local_x, 12)
+			var top: Vector2 = logo.position + logo.rope_point(bottom.x - logo.position.x - TitleLogo.WIDTH * 0.5)
+			draw_line(top, bottom, Color(0.25, 0.16, 0.08, a), 9.0, true)
+			draw_line(top, bottom, Color(0.82, 0.68, 0.44, a), 6.0, true)
 			var n := int(top.distance_to(bottom) / 7.0)
 			for i in n:
 				var p := top.lerp(bottom, (i + 0.5) / n)
-				draw_line(p + Vector2(-2.5, -2), p + Vector2(2.5, 2), Color(0.55, 0.42, 0.24, board.modulate.a), 1.5, true)
+				draw_line(p + Vector2(-3, -2), p + Vector2(3, 2), Color(0.55, 0.42, 0.24, a), 1.5, true)
+			for p in [top, bottom]:
+				draw_arc(p, 7.0, 0, TAU, 18, Color(0.2, 0.13, 0.05, a), 5.0, true)
+				draw_arc(p, 7.0, 0, TAU, 18, Color(0.93, 0.74, 0.3, a), 2.5, true)
 
 
 func _open_settings() -> void:

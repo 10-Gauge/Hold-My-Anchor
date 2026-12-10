@@ -11,6 +11,15 @@ uniform int pattern = 0;
 uniform float pattern_scale = 1.0;
 uniform float detail = 1.0;
 uniform bool use_vertex_color = false;
+// Photo-scanned detail maps (wood, rust, painted steel, rock). The albedo is
+// used as a tint-preserving detail layer: base colour * (texel / texture mean).
+uniform bool use_tex = false;
+uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_rough : hint_roughness_g, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float tex_scale = 0.5; // texture repeats per metre
+uniform float tex_normal_strength = 1.0;
+uniform float tex_contrast = 1.0;
 
 varying vec3 obj_pos;
 varying vec3 obj_nrm;
@@ -133,7 +142,36 @@ void fragment() {
 		base *= COLOR.rgb;
 	}
 	float r;
-	ALBEDO = surface(base, obj_pos, obj_nrm, r);
+	if (use_tex) {
+		// pick a planar projection from the dominant object-space normal,
+		// with a matching tangent frame for the normal map
+		vec3 an = abs(obj_nrm);
+		vec2 uv;
+		vec3 t;
+		vec3 b;
+		vec3 nn;
+		if (an.y >= an.x && an.y >= an.z) {
+			uv = obj_pos.xz; t = vec3(1, 0, 0); b = vec3(0, 0, -1); nn = vec3(0, sign(obj_nrm.y), 0);
+		} else if (an.x >= an.z) {
+			uv = vec2(obj_pos.z * -sign(obj_nrm.x), obj_pos.y); t = vec3(0, 0, -sign(obj_nrm.x)); b = vec3(0, 1, 0); nn = vec3(sign(obj_nrm.x), 0, 0);
+		} else {
+			uv = vec2(obj_pos.x * sign(obj_nrm.z), obj_pos.y); t = vec3(sign(obj_nrm.z), 0, 0); b = vec3(0, 1, 0); nn = vec3(0, 0, sign(obj_nrm.z));
+		}
+		uv *= tex_scale;
+		vec3 texel = texture(tex_albedo, uv).rgb;
+		vec3 mean = max(textureLod(tex_albedo, vec2(0.5), 12.0).rgb, vec3(0.02));
+		vec3 ratio = pow(texel / mean, vec3(tex_contrast));
+		ALBEDO = clamp(base * mix(vec3(1.0), ratio, detail), 0.0, 1.0);
+		r = clamp(texture(tex_rough, uv).g * (roughness / 0.85), 0.04, 1.0);
+		vec3 tn = texture(tex_normal, uv).rgb * 2.0 - 1.0;
+		tn.xy *= tex_normal_strength;
+		vec3 on = normalize(t * tn.x + b * tn.y + nn * tn.z);
+		// keep curved surfaces smooth: bend the mesh normal by the map's offset
+		vec3 bent = normalize(obj_nrm + (on - nn));
+		NORMAL = normalize((VIEW_MATRIX * MODEL_MATRIX * vec4(bent, 0.0)).xyz);
+	} else {
+		ALBEDO = surface(base, obj_pos, obj_nrm, r);
+	}
 	ROUGHNESS = r;
 #ifdef CEL
 	METALLIC = 0.0;

@@ -72,7 +72,7 @@ func spawn(seed_value: int, count: int) -> void:
 		node.position = pos
 		node.rotation.y = rng.randf() * TAU
 		var holder := Node3D.new()
-		holder.add_child(_model(str(KINDS[kind_index][3])))
+		holder.add_child(model(str(KINDS[kind_index][3])))
 		node.add_child(holder)
 		node.add_child(_glint())
 		add_child(node)
@@ -154,7 +154,8 @@ func _glint() -> MeshInstance3D:
 	return g
 
 
-func _model(kind: String) -> Node3D:
+## The little model for one kind of find. Also used for the pile in the finds crate.
+static func model(kind: String) -> Node3D:
 	var n := Node3D.new()
 	match kind:
 		"bottle":

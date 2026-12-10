@@ -173,7 +173,8 @@ func _process(delta: float) -> void:
 	# eyebrows: worried when dry, relaxed when wet
 	for i in _brows.size():
 		_brows[i].rotation.x = (1 if i == 0 else -1) * lerpf(0.5, -0.1, happy)
-	_mouth.scale.y = lerpf(-1.0, 1.0, happy)
+	for seg in _mouth.get_children():
+		seg.position.y = float(seg.get_meta("base_y")) + float(seg.get_meta("lift")) * lerpf(-1.0, 1.0, happy)
 
 	_moan_cd -= delta
 	if _moan_cd <= 0.0 and not leaving:
@@ -206,91 +207,113 @@ func spout() -> void:
 func _build_model() -> void:
 	_model = Node3D.new()
 	add_child(_model)
-	var skin := Color(0.33, 0.42, 0.52)
-	var belly := Color(0.86, 0.85, 0.8)
-	# body: big rounded lump, head forward (-z)
-	var body := Build.sphere_mesh(1.0, skin, 24)
-	body.scale = Vector3(1.55, 1.25, 3.4)
-	body.position = Vector3(0, 1.05, 0)
-	body.material_override = Build.cel(body.material_override)
+	var skin := Color(0.27, 0.34, 0.43)
+	var belly := Color(0.88, 0.87, 0.82)
+	var skin_mat := Build.cel(Build.mat(skin, 0.45, 0.0, Build.Pattern.PLAIN))
+	var belly_mat := Build.cel(Build.mat(belly, 0.5, 0.0, Build.Pattern.PLAIN))
+
+	# body: one lofted mesh, blunt head forward (-z), tapering to the tail
+	var body := MeshInstance3D.new()
+	body.mesh = _body_mesh(skin, belly)
+	var body_mat := (Build.cel(Build.mat(Color.WHITE, 0.45, 0.0, Build.Pattern.PLAIN)) as ShaderMaterial).duplicate() as ShaderMaterial
+	body_mat.set_shader_parameter("use_vertex_color", true)
+	body.material_override = body_mat
 	_model.add_child(body)
-	var head := Build.sphere_mesh(1.0, skin, 24)
-	head.scale = Vector3(1.5, 1.3, 1.6)
-	head.position = Vector3(0, 1.15, -2.3)
-	head.material_override = Build.cel(head.material_override)
-	_model.add_child(head)
-	var under := Build.sphere_mesh(1.0, belly, 20)
-	under.scale = Vector3(1.35, 0.8, 3.6)
-	under.position = Vector3(0, 0.62, -0.6)
-	under.material_override = Build.cel(under.material_override)
-	_model.add_child(under)
-	# grooves on the throat
-	for i in 5:
-		var groove := Build.box_mesh(Vector3(0.05, 0.03, 2.4), belly.darkened(0.25))
-		groove.position = Vector3(-0.6 + i * 0.3, 0.2, -1.6)
-		_model.add_child(groove)
-	# barnacles
+
+	# knobbly bumps along the top of the head, and barnacles
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
-	for i in 18:
-		var b := Build.sphere_mesh(rng.randf_range(0.05, 0.11), Color(0.85, 0.83, 0.75), 6)
-		var a := rng.randf_range(-1.1, 1.1)
-		b.position = Vector3(sin(a) * 1.45, 1.05 + cos(a) * 1.15, rng.randf_range(-2.8, 1.5))
+	for i in 7:
+		var bump := Build.sphere_mesh(0.07, skin.darkened(0.15), 6)
+		bump.position = _surface_point(0.04 + i * 0.035, PI * 0.5 + rng.randf_range(-0.25, 0.25)) + Vector3(0, -0.02, 0)
+		_model.add_child(bump)
+	for i in 22:
+		var b := Build.sphere_mesh(rng.randf_range(0.04, 0.09), Color(0.85, 0.83, 0.75), 6)
+		b.scale.y = 0.6
+		b.position = _surface_point(rng.randf_range(0.03, 0.45), PI * 0.5 + rng.randf_range(-1.1, 1.1))
 		_model.add_child(b)
-	# googly eyes and worried brows
+	# blowhole
+	var hole := Build.sphere_mesh(0.13, skin.darkened(0.6), 8)
+	hole.scale = Vector3(1.3, 0.25, 0.7)
+	hole.position = _surface_point(0.24, PI * 0.5)
+	_model.add_child(hole)
+	# little dorsal fin, two thirds of the way back
+	var dorsal := Build.sphere_mesh(1.0, skin.darkened(0.08), 12)
+	dorsal.scale = Vector3(0.07, 0.32, 0.45)
+	dorsal.rotation.x = 0.5
+	dorsal.position = _surface_point(0.72, PI * 0.5) + Vector3(0, 0.12, 0.1)
+	dorsal.material_override = skin_mat
+	_model.add_child(dorsal)
+
+	# googly eyes low on the head behind the mouth, worried brows above
 	for sx in [-1, 1]:
-		var eye := Build.sphere_mesh(0.22, Color(0.98, 0.97, 0.93), 12)
-		eye.position = Vector3(sx * 1.25, 1.25, -2.6)
+		var at := _surface_point(0.27, PI * 0.5 - sx * PI * 0.5 + sx * 0.12)
+		var eye := Build.sphere_mesh(0.2, Color(0.98, 0.97, 0.93), 12)
+		eye.position = at + Vector3(sx * 0.02, 0, 0)
 		eye.material_override = Build.cel(eye.material_override)
 		_model.add_child(eye)
-		var pupil := Build.sphere_mesh(0.11, Color(0.05, 0.05, 0.05), 8)
-		pupil.position = Vector3(sx * 1.43, 1.22, -2.68)
+		var pupil := Build.sphere_mesh(0.1, Color(0.05, 0.05, 0.05), 8)
+		pupil.position = at + Vector3(sx * 0.18, -0.03, -0.04)
 		_model.add_child(pupil)
 		var brow_pivot := Node3D.new()
-		brow_pivot.position = Vector3(sx * 1.2, 1.55, -2.65)
+		brow_pivot.position = at + Vector3(sx * 0.06, 0.3, 0)
 		_model.add_child(brow_pivot)
-		var brow := Build.box_mesh(Vector3(0.12, 0.08, 0.45), skin.darkened(0.5))
+		var brow := Build.box_mesh(Vector3(0.1, 0.07, 0.42), skin.darkened(0.55))
 		brow_pivot.add_child(brow)
 		_brows.append(brow_pivot)
-	# mouth: a long line that curves up when it's happy
+
+	# mouth: a long jaw line down each side of the head. Flipping its y scale
+	# turns the corners up (happy) or down (glum)
 	_mouth = Node3D.new()
-	_mouth.position = Vector3(0, 0.75, -3.35)
 	_model.add_child(_mouth)
-	for k in 7:
-		var x := -0.9 + k * 0.3
-		var seg := Build.box_mesh(Vector3(0.32, 0.06, 0.08), Color(0.12, 0.1, 0.12))
-		seg.position = Vector3(x, absf(x) * absf(x) * 0.25, 0.0 + absf(x) * 0.25)
-		_mouth.add_child(seg)
-	# flippers
+	for sx in [-1, 1]:
+		var steps := 9
+		for k in steps:
+			var t := 0.015 + k * 0.026
+			var p := _surface_point(t, PI * 0.5 - sx * (PI * 0.5 + 0.35))
+			var lift := pow(float(k) / (steps - 1), 2.0) * 0.28
+			var seg := Build.box_mesh(Vector3(0.07, 0.06, 0.2), Color(0.1, 0.08, 0.1))
+			seg.position = Vector3(p.x + sx * 0.02, p.y + lift, p.z)
+			seg.set_meta("base_y", p.y)
+			seg.set_meta("lift", lift)
+			_mouth.add_child(seg)
+
+	# long white flippers, swept back (humpback style)
 	for sx in [-1, 1]:
 		var fin_pivot := Node3D.new()
-		fin_pivot.position = Vector3(sx * 1.35, 0.45, -1.2)
+		fin_pivot.position = _surface_point(0.36, PI * 0.5 - sx * (PI * 0.5 + 0.55))
 		_model.add_child(fin_pivot)
-		var fin := Build.sphere_mesh(1.0, skin.darkened(0.1), 14)
-		fin.scale = Vector3(0.9, 0.12, 0.38)
-		fin.position = Vector3(sx * 0.7, 0, 0)
-		fin.material_override = Build.cel(fin.material_override)
+		var fin := Build.sphere_mesh(1.0, belly, 14)
+		fin.scale = Vector3(1.55, 0.08, 0.3)
+		fin.position = Vector3(sx * 1.3, -0.05, 0.55)
+		fin.rotation.y = -sx * 0.42
+		fin.material_override = belly_mat
 		fin_pivot.add_child(fin)
+		# knobbly leading edge
+		for k in 4:
+			var knob := Build.sphere_mesh(0.07, belly.darkened(0.1), 6)
+			knob.position = Vector3(sx * (0.4 + k * 0.55), -0.04, 0.3 + k * 0.23 - 0.27)
+			fin_pivot.add_child(knob)
 		_fins.append(fin_pivot)
-	# tail and flukes
+
+	# tail stock and wide notched flukes
+	var tail_root := _surface_point(1.0, 0.0)
 	_tail = Node3D.new()
-	_tail.position = Vector3(0, 1.0, 3.0)
+	_tail.position = Vector3(0, _profile(1.0).z, tail_root.z - 0.1)
 	_model.add_child(_tail)
-	var stock := Build.sphere_mesh(1.0, skin, 16)
-	stock.scale = Vector3(0.7, 0.65, 1.5)
-	stock.position = Vector3(0, 0, 1.0)
-	stock.material_override = Build.cel(stock.material_override)
+	var stock := Build.sphere_mesh(1.0, skin, 14)
+	stock.scale = Vector3(0.28, 0.24, 0.55)
+	stock.position = Vector3(0, 0, 0.3)
+	stock.material_override = skin_mat
 	_tail.add_child(stock)
-	for sx in [-1, 1]:
-		var fluke := Build.sphere_mesh(1.0, skin.darkened(0.08), 14)
-		fluke.scale = Vector3(1.0, 0.1, 0.45)
-		fluke.position = Vector3(sx * 0.85, 0.2, 2.3)
-		fluke.rotation.y = sx * 0.4
-		fluke.material_override = Build.cel(fluke.material_override)
-		_tail.add_child(fluke)
+	var flukes := MeshInstance3D.new()
+	flukes.mesh = _fluke_mesh()
+	flukes.position = Vector3(0, 0.0, 0.45)
+	flukes.material_override = skin_mat
+	_tail.add_child(flukes)
 	# blowhole spout
 	_spout = CPUParticles3D.new()
-	_spout.position = Vector3(0, 2.3, -1.6)
+	_spout.position = _surface_point(0.24, PI * 0.5) + Vector3(0, 0.1, 0)
 	_spout.amount = 60
 	_spout.lifetime = 1.4
 	_spout.direction = Vector3.UP
@@ -313,3 +336,135 @@ func _build_model() -> void:
 	_spout.mesh = drop
 	_spout.emitting = false
 	add_child(_spout)
+
+
+# --- Body shape --------------------------------------------------------------------
+
+const BODY_W := 1.45  # half-width at the widest point
+const BODY_H := 1.2  # half-height
+const HEAD_Z := -3.75
+const TAIL_Z := 3.0
+
+
+## Half-width, half-height and centre height of the body at t (0 nose, 1 tail).
+func _profile(t: float) -> Vector3:
+	var f: float
+	if t < 0.3:
+		var u := 1.0 - t / 0.3
+		f = sqrt(maxf(0.0, 1.0 - u * u * u))
+	else:
+		f = lerpf(1.0, 0.13, pow(smoothstep(0.3, 1.0, t), 0.85))
+	var flat_head := lerpf(0.72, 1.0, smoothstep(0.0, 0.4, t))
+	var w := BODY_W * f
+	var h := BODY_H * f * flat_head
+	var c := h + smoothstep(0.65, 1.0, t) * 0.35
+	return Vector3(w, h, c)
+
+
+func _z_at(t: float) -> float:
+	return lerpf(HEAD_Z, TAIL_Z, t)
+
+
+## A point on the body surface at t along it and angle a around it (0 = +x
+## side, PI/2 = top).
+func _surface_point(t: float, a: float) -> Vector3:
+	var pr := _profile(t)
+	var cx := cos(a)
+	var sy := sin(a)
+	var e := 2.0 / 2.5
+	return Vector3(pr.x * signf(cx) * pow(absf(cx), e), pr.z + pr.y * signf(sy) * pow(absf(sy), e), _z_at(t))
+
+
+func _body_mesh(skin: Color, belly: Color) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings := 40
+	var segs := 32
+	var skin_l := skin.srgb_to_linear()
+	var belly_l := belly.srgb_to_linear()
+	var groove_l := belly.darkened(0.22).srgb_to_linear()
+	for j in rings + 1:
+		var t := float(j) / rings
+		t = t * t * (3.0 - 2.0 * t) * 0.5 + t * 0.5  # more rings at the nose and tail
+		for k in segs + 1:
+			var a := TAU * float(k) / segs
+			var p := _surface_point(t, a)
+			var down := -sin(a)
+			var col := skin_l.lerp(belly_l, smoothstep(0.15, 0.55, down))
+			# throat grooves on the pale underside of the front half
+			if t < 0.55 and down > 0.25:
+				var stripe := absf(sin(a * 34.0))
+				col = col.lerp(groove_l, smoothstep(0.75, 0.95, stripe) * (1.0 - smoothstep(0.4, 0.55, t)))
+			# darker back
+			col = col.lerp(skin_l * 0.7, smoothstep(0.6, 1.0, sin(a)) * 0.6)
+			st.set_color(col)
+			st.set_uv(Vector2(float(k) / segs, t))
+			st.add_vertex(p)
+	for j in rings:
+		for k in segs:
+			var i0 := j * (segs + 1) + k
+			var i1 := i0 + 1
+			var i2 := i0 + segs + 1
+			var i3 := i2 + 1
+			st.add_index(i0)
+			st.add_index(i2)
+			st.add_index(i1)
+			st.add_index(i1)
+			st.add_index(i2)
+			st.add_index(i3)
+	# close off the tail end
+	var tail_c := (rings + 1) * (segs + 1)
+	st.set_color(skin_l)
+	st.set_uv(Vector2(0.5, 1.0))
+	st.add_vertex(Vector3(0, _profile(1.0).z, TAIL_Z + 0.05))
+	for k in segs:
+		var i0 := rings * (segs + 1) + k
+		st.add_index(i0)
+		st.add_index(tail_c)
+		st.add_index(i0 + 1)
+	st.generate_normals()
+	return st.commit()
+
+
+## Wide, swept-back flukes with a notch in the middle, as a flat slab.
+func _fluke_mesh() -> ArrayMesh:
+	var right := [Vector2(0.0, 0.0), Vector2(0.35, 0.12), Vector2(0.85, 0.42), Vector2(1.35, 0.85), Vector2(1.72, 1.32),
+		Vector2(1.5, 1.38), Vector2(1.1, 1.22), Vector2(0.62, 1.12), Vector2(0.25, 1.18)]
+	var outline := PackedVector2Array()
+	for v in right:
+		outline.append(v)
+	outline.append(Vector2(0.0, 0.98))
+	for i in range(right.size() - 1, 0, -1):
+		outline.append(Vector2(-right[i].x, right[i].y))
+	# Godot treats clockwise triangles (seen from outside) as front faces.
+	# Work with a counter-clockwise outline in (x, z) and wind each face to match.
+	if Geometry2D.is_polygon_clockwise(outline):
+		outline.reverse()
+	var tris := Geometry2D.triangulate_polygon(outline)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half := 0.06
+	for i in range(0, tris.size(), 3):
+		var a: Vector2 = outline[tris[i]]
+		var b: Vector2 = outline[tris[i + 1]]
+		var c: Vector2 = outline[tris[i + 2]]
+		if (b - a).cross(c - a) < 0.0:
+			var tmp := b
+			b = c
+			c = tmp
+		# a, b, c now run counter-clockwise in (x, z); with z pointing toward the
+		# viewer's "down" that reads clockwise from above, so it's the top face
+		st.set_normal(Vector3.UP)
+		for v in [a, b, c]:
+			st.add_vertex(Vector3(v.x, half, v.y))
+		st.set_normal(Vector3.DOWN)
+		for v in [a, c, b]:
+			st.add_vertex(Vector3(v.x, -half, v.y))
+	for i in outline.size():
+		var a: Vector2 = outline[i]
+		var b: Vector2 = outline[(i + 1) % outline.size()]
+		st.set_normal(Vector3(b.y - a.y, 0, -(b.x - a.x)).normalized())
+		for v in [Vector3(a.x, half, a.y), Vector3(a.x, -half, a.y), Vector3(b.x, half, b.y),
+				Vector3(b.x, half, b.y), Vector3(a.x, -half, a.y), Vector3(b.x, -half, b.y)]:
+			st.add_vertex(v)
+	return st.commit()

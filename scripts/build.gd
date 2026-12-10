@@ -7,6 +7,24 @@ static var _surface_shader: Shader
 static var _toon_shader: Shader
 static var _outline_mat: ShaderMaterial
 static var _cel_cache: Dictionary = {}
+static var _tex_cache: Dictionary = {}
+
+## Photo-scanned texture sets (textures/<name>_albedo|normal|rough.jpg, CC0
+## from Poly Haven) and how many times each repeats per metre.
+const TEXTURE_SETS := {
+	Pattern.WOOD: ["wood", 0.45, 1.0, 1.0],
+	Pattern.RUST: ["rust", 0.5, 1.0, 0.9],
+	Pattern.PAINTED_METAL: ["paint", 0.35, 0.8, 0.75],
+	Pattern.STONE: ["stone", 0.6, 1.0, 0.8],
+}
+
+
+## One map from textures/, loaded once.
+static func texture(set_name: String, map: String) -> Texture2D:
+	var path := "res://textures/%s_%s.jpg" % [set_name, map]
+	if not _tex_cache.has(path):
+		_tex_cache[path] = load(path) if ResourceLoader.exists(path) else null
+	return _tex_cache[path]
 
 ## Surface detail drawn by the toon shader.
 enum Pattern { AUTO = -1, PLAIN = 0, WOOD = 1, RUST = 2, FABRIC = 3, PAINTED_METAL = 4, STONE = 5, SKIN = 6, ROPE = 7, STRIPES = 8 }
@@ -60,6 +78,17 @@ static func mat(color: Color, roughness: float = 0.85, metallic: float = 0.0, pa
 		tm.set_shader_parameter("roughness", roughness)
 		tm.set_shader_parameter("metallic", metallic)
 		tm.set_shader_parameter("pattern", pattern)
+		if TEXTURE_SETS.has(pattern):
+			var ts: Array = TEXTURE_SETS[pattern]
+			var alb := texture(ts[0], "albedo")
+			if alb != null:
+				tm.set_shader_parameter("use_tex", true)
+				tm.set_shader_parameter("tex_albedo", alb)
+				tm.set_shader_parameter("tex_normal", texture(ts[0], "normal"))
+				tm.set_shader_parameter("tex_rough", texture(ts[0], "rough"))
+				tm.set_shader_parameter("tex_scale", ts[1])
+				tm.set_shader_parameter("tex_normal_strength", ts[2])
+				tm.set_shader_parameter("tex_contrast", ts[3])
 		m = tm
 	m.set_meta("args", [color, roughness, metallic, pattern])
 	_mat_cache[key] = m

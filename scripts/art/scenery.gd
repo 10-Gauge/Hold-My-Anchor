@@ -135,6 +135,12 @@ func _apply_quality() -> void:
 
 func _build_ground() -> void:
 	var mud_mat := Build.shader_mat("res://shaders/mud.gdshader")
+	if Build.texture("mud", "albedo") != null:
+		mud_mat.set_shader_parameter("use_tex", true)
+		mud_mat.set_shader_parameter("mud_albedo", Build.texture("mud", "albedo"))
+		mud_mat.set_shader_parameter("mud_normal", Build.texture("mud", "normal"))
+		mud_mat.set_shader_parameter("sand_albedo", Build.texture("sand", "albedo"))
+		mud_mat.set_shader_parameter("sand_normal", Build.texture("sand", "normal"))
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(800, 200)
 	var ground := MeshInstance3D.new()

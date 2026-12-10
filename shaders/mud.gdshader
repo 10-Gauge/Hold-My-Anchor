@@ -11,6 +11,14 @@ uniform vec4 algae : source_color = vec4(0.28, 0.35, 0.18, 1.0);
 uniform float wetness = 0.6;
 uniform float ripple_strength = 0.15;
 uniform vec3 barge_center = vec3(0.0, 0.0, 0.0);
+// photo-scanned mud and damp sand (CC0, Poly Haven), blended at two scales
+// so the repeat doesn't show across the flats
+uniform bool use_tex = false;
+uniform sampler2D mud_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D mud_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float tex_scale = 0.33;
 
 varying vec3 world_pos;
 
@@ -71,6 +79,22 @@ void fragment() {
 	float hole = step(0.985, hash(pc + 9.0)) * (1.0 - smoothstep(0.03, 0.05, pd));
 	col = mix(col, vec3(0.12, 0.09, 0.06), hole);
 
+	vec3 tex_n = vec3(0.0, 0.0, 1.0);
+	if (use_tex) {
+		vec2 uv1 = p * tex_scale;
+		vec2 uv2 = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p * tex_scale * 0.37 + 0.31;
+		float sand_k = smoothstep(0.58, 0.8, big + mid * 0.2);
+		vec3 m1 = texture(mud_albedo, uv1).rgb / max(textureLod(mud_albedo, vec2(0.5), 12.0).rgb, vec3(0.02));
+		vec3 m2 = texture(mud_albedo, uv2).rgb / max(textureLod(mud_albedo, vec2(0.5), 12.0).rgb, vec3(0.02));
+		vec3 s1 = texture(sand_albedo, uv1).rgb / max(textureLod(sand_albedo, vec2(0.5), 12.0).rgb, vec3(0.02));
+		vec3 detail_col = mix(m1 * 0.65 + m2 * 0.35, s1, sand_k);
+		col *= clamp(detail_col, vec3(0.3), vec3(1.8));
+		vec3 n1 = texture(mud_normal, uv1).rgb * 2.0 - 1.0;
+		vec3 n2 = texture(mud_normal, uv2).rgb * 2.0 - 1.0;
+		vec3 ns = texture(sand_normal, uv1).rgb * 2.0 - 1.0;
+		tex_n = normalize(mix(n1 * 0.65 + n2 * 0.35, ns, sand_k));
+	}
+
 	// wet patches: darker and shiny
 	float wet = smoothstep(0.45, 0.25, big + (mid - 0.5) * 0.4) * wetness;
 	col *= 1.0 - wet * 0.25;
@@ -86,7 +110,7 @@ void fragment() {
 	// fake ripple normal from the same pattern
 	float d = 0.05;
 	float r_x = sin((ripple_dir + d) * 4.0 + mid * 6.0) - sin((ripple_dir - d) * 4.0 + mid * 6.0);
-	vec3 n = normalize(vec3(r_x * ripple_strength * 0.3, 1.0, r_x * ripple_strength));
+	vec3 n = normalize(vec3(r_x * ripple_strength * 0.3 + tex_n.x, 1.0, r_x * ripple_strength - tex_n.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 }
 
