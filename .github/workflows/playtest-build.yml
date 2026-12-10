@@ -1,0 +1,98 @@
+name: Playtest build
+
+on:
+  push:
+    branches: [prototype/crane-lift]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: playtest-build
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.6.1"
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}
+
+      - name: Download Godot
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot
+          curl -fsSL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d ~/godot
+          mv ~/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 ~/godot/godot
+
+      - name: Cache Windows export template
+        id: cache-templates
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: templates-win-${{ env.GODOT_VERSION }}
+
+      - name: Download Windows export template
+        if: steps.cache-templates.outputs.cache-hit != 'true'
+        run: |
+          dest=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p "$dest"
+          curl -fsSL -o /tmp/templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -j -o /tmp/templates.tpz templates/windows_release_x86_64.exe templates/version.txt -d "$dest"
+          rm /tmp/templates.tpz
+          ls -la "$dest"
+
+      - name: Import and export
+        run: |
+          ~/godot/godot --headless --path . --import > import.log 2>&1 || true
+          mkdir -p build/windows
+          ~/godot/godot --headless --path . --export-release "Windows Desktop" build/windows/HoldMyAnchor.exe 2>&1 | tee export.log
+          ls -la build/windows
+          test -f build/windows/HoldMyAnchor.exe
+          test -f build/windows/HoldMyAnchor.pck
+
+      - name: Package
+        run: |
+          short=$(git rev-parse --short HEAD)
+          cat > build/windows/HOW-TO-PLAY.txt <<TXT
+          Hold My Anchor - playtest build ${short}
+
+          1. Make sure Steam is running and you're logged in.
+          2. Unzip this whole folder somewhere and run HoldMyAnchor.exe.
+             (Windows may warn about an unknown app: More info > Run anyway.)
+          3. To host: New Game. Invite friends from the Esc menu.
+          4. To join: Join a Friend, then click the host's name.
+             You can also right-click them in your Steam friends list > Join Game.
+
+          You need to be Steam friends with the host. Steam will say you're
+          playing "Spacewar" for now; that's expected until the game has its
+          own Steam page.
+          TXT
+          sed -i 's/^          //' build/windows/HOW-TO-PLAY.txt
+          cd build/windows && zip -qr ../HoldMyAnchor-windows.zip . && cd ../..
+          ls -la build
+
+      - name: Publish to the playtest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          short=$(git rev-parse --short HEAD)
+          gh release delete playtest --cleanup-tag -y || true
+          gh release create playtest build/HoldMyAnchor-windows.zip \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Playtest build (${short})" \
+            --notes "Latest build of prototype/crane-lift (${short}). Download HoldMyAnchor-windows.zip, unzip, and see HOW-TO-PLAY.txt inside. Needs Steam running."
