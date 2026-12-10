@@ -158,7 +158,7 @@ func _physics_process(delta: float) -> void:
 			if int(bag[0]) >= 1:
 				_log("picked up %s ($%d)" % [world.finds.find_name(_find_index), bag[1]])
 				_money_before = world.money
-				world.player_node(1).global_position = world.spawn_point(1)
+				world.player_node(1).global_position = world.STASH_POS + Vector3(-1.2, 0.2, 0)
 				world.player_node(1).velocity = Vector3.ZERO
 				_goto("stash")
 			elif _phase_t > 3.0:
@@ -166,8 +166,8 @@ func _physics_process(delta: float) -> void:
 
 		"stash":
 			var bag: Array = world._bags.get(1, [0, 0])
-			if int(bag[0]) == 0 and world.money > _money_before:
-				_log("stashed aboard, money = $%d" % world.money)
+			if int(bag[0]) == 0 and world.money > _money_before and world.finds_stashed >= 1:
+				_log("stashed in the crate, money = $%d" % world.money)
 				_goto("shop")
 			elif _phase_t > 3.0:
 				_finish(false, "bag never stashed (bag %s, on deck %s)" % [str(bag), world.on_deck(world.player_node(1).global_position)])
@@ -184,11 +184,29 @@ func _physics_process(delta: float) -> void:
 				_finish(false, "bag upgrade didn't change capacity")
 				return
 			_log("bought %s, bag holds %d" % [Upgrades.tier_name("bag", 1), world.bag_capacity()])
-			world.tide_time_left = 0.05
-			_goto("flood")
+			# hand the crew a drone swarm and check they bring finds home
+			world.upgrades["drone"] = 4
+			world._apply_upgrades()
+			world.player_node(1).global_position = world.spawn_point(1)
+			_money_before = world.finds_stashed
+			_goto("drones")
+
+		"drones":
+			if world.drones.count() != 4:
+				_finish(false, "expected 4 drones, have %d" % world.drones.count())
+				return
+			if world.finds_stashed >= _money_before + 3:
+				_log("drones stashed %d finds" % (world.finds_stashed - _money_before))
+				world.tide_time_left = 0.05
+				_goto("flood")
+			elif _phase_t > 40.0:
+				_finish(false, "drones only stashed %d finds" % (world.finds_stashed - _money_before))
 
 		"flood":
 			if world.tide_state == "high":
+				if world.heap.count() != world.hauls * world.HEAP_PER_HAUL:
+					_finish(false, "junk heap has %d pieces for %d hauls" % [world.heap.count(), world.hauls])
+					return
 				if world.finds.remaining() != 0:
 					_finish(false, "finds left on the mud after the tide came in")
 					return
@@ -214,6 +232,9 @@ func _check_saving_and_settings() -> void:
 	var w: Dictionary = data.get("world", {})
 	var meta: Dictionary = data.get("meta", {})
 	var saved_upgrades: Dictionary = w.get("upgrades", {})
+	if int(w.get("finds_stashed", -1)) != world.finds_stashed:
+		_finish(false, "save lost the finds crate count")
+		return
 	if int(saved_upgrades.get("bag", 0)) != 1 or int(w.get("tide_number", -1)) != world.tide_number:
 		_finish(false, "save lost upgrades or tide count: %s" % str(w))
 		return

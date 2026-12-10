@@ -89,6 +89,30 @@ func _run() -> void:
 		await _capture("%02d_%s" % [i, spot[0]])
 		i += 1
 
+	# the stern: junk heap and finds crate, with drones out working
+	world.hauls = 9
+	world.finds_stashed = 90
+	world.stash_crate.set_total(90)
+	world.upgrades["drone"] = 4
+	world._apply_upgrades()
+	await _wait(3.0)
+	cam.global_position = Vector3(7.5, 6.5, 11.0)
+	cam.look_at(Vector3(1.0, 2.5, 3.0), Vector3.UP)
+	await _wait(0.6)
+	await _capture("%02d_stern_heap" % i)
+	i += 1
+	cam.global_position = Vector3(6.5, 3.6, -0.5)
+	cam.look_at(Vector3(3.9, 2.4, -2.5), Vector3.UP)
+	await _wait(0.4)
+	await _capture("%02d_finds_crate" % i)
+	i += 1
+	var d0 = world.drones._drones[0]["node"]
+	cam.global_position = d0.global_position + Vector3(1.6, 0.8, 1.6)
+	cam.look_at(d0.global_position, Vector3.UP)
+	await _wait(0.1)
+	await _capture("%02d_drone" % i)
+	i += 1
+
 	# crew line-up on deck, for checking faces
 	var names := ["Barnacle Bill", "Squid", "Nan", "Gristle", "Moby"]
 	for k in names.size():
