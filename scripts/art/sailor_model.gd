@@ -65,9 +65,9 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 		hip.position = Vector3(sx * 0.17, 0.5, 0)
 		add_child(hip)
 		if _peg_leg and sx > 0:
-			var peg := Build.cylinder_mesh(0.045, 0.5, Color(0.55, 0.38, 0.22), 8, 0.08)
-			peg.position.y = -0.25
-			hip.add_child(peg)
+			var peg_mesh := Build.cylinder_mesh(0.045, 0.5, Color(0.55, 0.38, 0.22), 8, 0.08)
+			peg_mesh.position.y = -0.25
+			hip.add_child(peg_mesh)
 			var stump := Build.sphere_mesh(0.12, trousers, 10)
 			stump.position.y = -0.02
 			hip.add_child(Build.with_pattern(stump, Build.Pattern.FABRIC))
