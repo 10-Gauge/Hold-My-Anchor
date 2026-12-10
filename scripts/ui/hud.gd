@@ -315,7 +315,7 @@ func _process(delta: float) -> void:
 ## counter on a big payday.
 func _fly_coins(count: int) -> void:
 	var target: Vector2 = _money.global_position + Vector2(18, _money.size.y * 0.5)
-	var centre: Vector2 = get_viewport_rect().size * Vector2(0.5, 0.55)
+	var centre: Vector2 = get_viewport().get_visible_rect().size * Vector2(0.5, 0.55)
 	for i in count:
 		var c := Label.new()
 		c.text = "●"
