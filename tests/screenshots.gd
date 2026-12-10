@@ -342,6 +342,38 @@ func _run() -> void:
 		await _wait(0.8)
 		await _capture("%02d_shop_inside" % i)
 		i += 1
+
+	# under way: out on the open sea with the wake streaming astern
+	world.ramp_down = false
+	world.sail_to = world.site
+	world.boat_pos = Sites.sea_pos(world.site) + Vector2(-140.0, -260.0)
+	world.boat_yaw = 2.4
+	world.boat_speed = 9.0
+	world.throttle = 3
+	world.fuel = world.fuel_max() * 0.62
+	var sea_cam := Camera3D.new()
+	sea_cam.fov = 62
+	world.add_child(sea_cam)
+	sea_cam.global_position = Vector3(9.0, 9.0, -22.0)
+	sea_cam.look_at(Vector3(0.0, 2.0, 2.0), Vector3.UP)
+	sea_cam.make_current()
+	await _wait(4.0)
+	await _capture("%02d_under_way" % i)
+	i += 1
+	sea_cam.global_position = Vector3(-2.9, world.DECK_Y + 1.75, -1.75)
+	sea_cam.look_at(Vector3(-2.6, world.DECK_Y + 1.2, 6.0), Vector3.UP)
+	await _wait(1.0)
+	await _capture("%02d_helm_view" % i)
+	i += 1
+	sea_cam.global_position = Vector3(1.4, world.DECK_Y + 1.7, -2.0)
+	sea_cam.look_at(Vector3(-1.12, world.DECK_Y + 1.6, -2.35), Vector3.UP)
+	await _wait(0.5)
+	await _capture("%02d_fuel_gauge" % i)
+	i += 1
+	world.open_chart()
+	await _wait(0.5)
+	await _capture("%02d_chart_under_way" % i)
+	i += 1
 	get_tree().quit(0)
 
 
