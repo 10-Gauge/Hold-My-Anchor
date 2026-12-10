@@ -35,6 +35,7 @@ const DEFAULTS := {
 		"player_name": "",
 		"language": Language.SALTY,
 		"show_hints": true,
+		"slack_tide": false,   # host only: doubles the low tide window
 	},
 }
 

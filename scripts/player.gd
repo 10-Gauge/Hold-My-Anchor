@@ -322,7 +322,7 @@ func _physics_process(delta: float) -> void:
 
 	if active:
 		if Input.is_action_just_pressed("interact"):
-			world.rpc_id(1, "request_interact")
+			world.local_interact()
 		for i in SIGNALS.size():
 			if Input.is_action_just_pressed("signal_%d" % (i + 1)):
 				show_signal.rpc(i)
@@ -347,9 +347,12 @@ func _walk(delta: float, active: bool) -> void:
 	if active:
 		input_dir = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (global_transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
+	var speed := SPEED
+	if world.water_level() > global_position.y + 0.3:
+		speed *= 0.55  # wading
 	if dir != Vector3.ZERO:
-		velocity.x = dir.x * SPEED
-		velocity.z = dir.z * SPEED
+		velocity.x = dir.x * speed
+		velocity.z = dir.z * speed
 	else:
 		velocity.x = move_toward(velocity.x, 0, SPEED * 8.0 * delta)
 		velocity.z = move_toward(velocity.z, 0, SPEED * 8.0 * delta)
@@ -366,10 +369,9 @@ func _send_crane_input(active: bool) -> void:
 
 
 func _try_dig() -> void:
-	var car: Node3D = world.car
-	var flat := car.global_position - global_position
-	flat.y = 0
-	if flat.length() <= DIG_REACH:
+	if not world.dig_allowed():
+		return
+	if world.nearest_buried(global_position, DIG_REACH) >= 0:
 		world.rpc_id(1, "request_dig")
 		play_dig.rpc()
 

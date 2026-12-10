@@ -56,6 +56,18 @@ func _run() -> void:
 		print("screenshot: world never started")
 		get_tree().quit(1)
 		return
+
+	# high tide first: the barge afloat, waiting for someone to ring the bell
+	var cam0 := Camera3D.new()
+	cam0.fov = 60
+	world.add_child(cam0)
+	cam0.global_position = Vector3(24, 13, 16)
+	cam0.look_at(Vector3(0, 1.5, -4), Vector3.UP)
+	cam0.make_current()
+	await _wait(1.0)
+	await _capture("00b_high_tide")
+	cam0.queue_free()
+
 	_stage(world)
 	await _wait(2.0)
 	await _capture("01_first_person")
@@ -71,13 +83,31 @@ func _run() -> void:
 		await _wait(0.8)
 		await _capture("%02d_%s" % [i, spot[0]])
 		i += 1
+
+	# the shop board, from the deck
+	world.money = 640
+	world.open_shop()
+	await _wait(0.8)
+	await _capture("%02d_shop" % i)
 	get_tree().quit(0)
 
 
-## Sets up something worth looking at: a half-dug car, the hook nearby,
-## and a few stand-in sailors around the dig site.
+## Sets up something worth looking at: low tide, a half-dug car, a piano and
+## a safe in the mud, finds scattered about, the hook nearby, and a few
+## stand-in sailors around the dig site.
 func _stage(world: Node) -> void:
-	var car = world.car
+	world.start_draining()
+	world._begin_low_tide()
+	world.tide_time_left = 431.0
+	var car = world.salvage[0]
+	car.set_kind("car")
+	car.bury_at(Vector3(1.5, 0, -14), 0.3)
+	world.salvage[1].set_kind("piano")
+	world.salvage[1].bury_at(Vector3(-9.0, 0, -3.5), 1.1)
+	world.salvage[1].add_dig(0.6)
+	world.salvage[2].set_kind("safe")
+	world.salvage[2].bury_at(Vector3(9.0, 0, -7.5), 0.5)
+	world.salvage[2].add_dig(0.3)
 	car.add_dig(0.45)
 	var crane = world.crane
 	crane.yaw = atan2(-(car.global_position.x - crane.global_position.x), -(car.global_position.z - crane.global_position.z))

@@ -1,11 +1,12 @@
 extends Node
 ## Headless end-to-end check of the core loop, run on the host:
-## dig the car out, clip on, haul it free, swing it over the deck, lower it,
-## unclip, and confirm the haul pays out.
+## ring in a low tide, dig a car out, clip on, haul it free, swing it over the
+## deck, lower it, unclip and get paid; then grab a small find, stash it
+## aboard, buy an upgrade, let the tide come back in, and check saving.
 ##
 ## Run with:  godot --headless --path . -- --host --autotest
 
-const TIMEOUT_S := 90.0
+const TIMEOUT_S := 150.0
 
 var world: Node
 var _t := 0.0
@@ -13,6 +14,7 @@ var _phase_t := 0.0
 var _phase := "wait"
 var _rest_t := 0.0
 var _money_before := 0
+var _find_index := -1
 
 
 func _log(msg: String) -> void:
@@ -42,14 +44,33 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var crane = world.crane
-	var car = world.car
+	var car = world.salvage[0]
 
 	match _phase:
 		"wait":
 			if _phase_t > 0.5:
+				if world.dig_allowed():
+					_finish(false, "digging allowed at high tide")
+					return
+				world.start_draining()
+				_goto("draining")
+
+		"draining":
+			if world.tide_state == "low":
+				_log("tide is out (%.0f s window)" % world.tide_time_left)
+				# park the tide so the test can't run out of time, and put a
+				# known car in a known spot with the other slots out of the way
+				world.tide_time_left = 9999.0
+				car.set_kind("car")
+				car.bury_at(Vector3(0, 0, -13), 0.0)
+				for i in range(1, world.salvage.size()):
+					world.salvage[i].set_active(false)
+					world.salvage[i].global_position = Vector3(0, -30, 0)
 				# stand the host's sailor next to the car so the dig range check passes
 				world.player_node(1).global_position = car.global_position + Vector3(2.6, 0.6, 0)
 				_goto("dig")
+			elif _phase_t > 12.0:
+				_finish(false, "tide never went out (state %s)" % world.tide_state)
 
 		"dig":
 			# two sailors' worth of shovelling
@@ -82,7 +103,7 @@ func _physics_process(delta: float) -> void:
 		"haul":
 			crane.set_operator_input(Vector3(0, 0, 1))
 			if car.buried and _phase_t > 15.0:
-				_finish(false, "winch never broke the suction (tension %.0f kg, needs %.0f kg)" % [crane.tension_kg, car.required_pull_kg()])
+				_finish(false, "winch never broke the suction (tension %.0f kg, needs %.0f kg, capacity %.0f kg)" % [crane.tension_kg, car.required_pull_kg(), crane.capacity_kg])
 			elif not car.buried and car.global_position.y > 4.0:
 				_log("car is up, %.1f m in the air" % car.global_position.y)
 				_goto("swing")
@@ -117,11 +138,64 @@ func _physics_process(delta: float) -> void:
 
 		"deliver":
 			crane.set_operator_input(Vector3(0, 0, 1))
-			if world.money - _money_before >= 600:
+			if world.money - _money_before >= car.value:
 				_log("car hauled aboard, money = $%d" % world.money)
-				_check_saving_and_settings()
+				_goto("find")
 			elif _phase_t > 10.0:
 				_finish(false, "no payout; car at %s, buried=%s" % [str(car.global_position), car.buried])
+
+		"find":
+			if world.finds.remaining() <= 0:
+				_finish(false, "no small finds on the mud")
+				return
+			if _find_index < 0:
+				_find_index = world.finds.nearest(Vector3(0, 0, -12), 100.0)
+				var p: Vector3 = world.finds.position_of(_find_index)
+				world.player_node(1).global_position = Vector3(p.x, 0.6, p.z)
+				world.player_node(1).velocity = Vector3.ZERO
+			world.request_pick(_find_index)
+			var bag: Array = world._bags.get(1, [0, 0])
+			if int(bag[0]) >= 1:
+				_log("picked up %s ($%d)" % [world.finds.find_name(_find_index), bag[1]])
+				_money_before = world.money
+				world.player_node(1).global_position = world.spawn_point(1)
+				world.player_node(1).velocity = Vector3.ZERO
+				_goto("stash")
+			elif _phase_t > 3.0:
+				_finish(false, "couldn't pick up find %d" % _find_index)
+
+		"stash":
+			var bag: Array = world._bags.get(1, [0, 0])
+			if int(bag[0]) == 0 and world.money > _money_before:
+				_log("stashed aboard, money = $%d" % world.money)
+				_goto("shop")
+			elif _phase_t > 3.0:
+				_finish(false, "bag never stashed (bag %s, on deck %s)" % [str(bag), world.on_deck(world.player_node(1).global_position)])
+
+		"shop":
+			var cost: int = Upgrades.next_cost("bag", 0)
+			world.money = maxi(world.money, cost)
+			var before: int = world.money
+			world.request_buy("bag")
+			if int(world.upgrades.get("bag", 0)) != 1 or world.money != before - cost:
+				_finish(false, "buying the bag upgrade failed (%s, $%d)" % [str(world.upgrades), world.money])
+				return
+			if world.bag_capacity() != int(Upgrades.value("bag", 1)):
+				_finish(false, "bag upgrade didn't change capacity")
+				return
+			_log("bought %s, bag holds %d" % [Upgrades.tier_name("bag", 1), world.bag_capacity()])
+			world.tide_time_left = 0.05
+			_goto("flood")
+
+		"flood":
+			if world.tide_state == "high":
+				if world.finds.remaining() != 0:
+					_finish(false, "finds left on the mud after the tide came in")
+					return
+				_log("tide %d done, back to high water" % world.tide_number)
+				_check_saving_and_settings()
+			elif _phase_t > 15.0:
+				_finish(false, "tide never came back (state %s)" % world.tide_state)
 
 
 func _check_saving_and_settings() -> void:
@@ -139,6 +213,10 @@ func _check_saving_and_settings() -> void:
 		return
 	var w: Dictionary = data.get("world", {})
 	var meta: Dictionary = data.get("meta", {})
+	var saved_upgrades: Dictionary = w.get("upgrades", {})
+	if int(saved_upgrades.get("bag", 0)) != 1 or int(w.get("tide_number", -1)) != world.tide_number:
+		_finish(false, "save lost upgrades or tide count: %s" % str(w))
+		return
 	if int(w.get("money", -1)) != world.money or int(meta.get("hauls", -1)) != world.hauls:
 		_finish(false, "save mismatch: %s" % str(data))
 		return
@@ -157,4 +235,4 @@ func _check_saving_and_settings() -> void:
 		_finish(false, "language filter wrong: '%s' / '%s'" % [clean, bleeped])
 		return
 	_log("language filter ok: '%s' / '%s'" % [clean, bleeped])
-	_finish(true, "lift, payout, save and settings all good")
+	_finish(true, "tide, lift, payout, finds, shop, save and settings all good")

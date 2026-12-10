@@ -1,0 +1,81 @@
+class_name Upgrades
+## Upgrade tracks sold at the shop board. Upgrades belong to the crew (the
+## host's save), not to one sailor. Each tier is [cost, name, value]; the
+## track's "base" is the value before you've bought anything.
+
+const TRACKS := [
+	{"id": "bag", "name": "Bigger Bag", "unit": "finds",
+		"desc": "How many small finds each sailor can carry before stashing them aboard.",
+		"base": 6, "tiers": [[40, "Duffel bag", 10], [150, "Fish crate on a strap", 16], [450, "Wheelbarrow", 30]]},
+	{"id": "shovel", "name": "Better Shovels", "unit": "% per dig",
+		"desc": "How much mud each shovelful shifts.",
+		"base": 3.5, "tiers": [[80, "Sharpened spades", 5.0], [260, "Steel spades", 7.0], [800, "Water jet pump", 12.0]]},
+	{"id": "winch", "name": "Faster Winch", "unit": "m/s",
+		"desc": "How fast the crane hauls in and pays out.",
+		"base": 1.6, "tiers": [[120, "Greased gears", 2.3], [380, "Diesel winch", 3.2], [1000, "Turbo winch", 5.5]]},
+	{"id": "crane", "name": "Crane Capacity", "unit": "t",
+		"desc": "The heaviest pull the crane can manage. Bigger means less digging.",
+		"base": 2.0, "tiers": [[250, "Steel cable", 3.0], [750, "Hydraulic boost", 4.5], [2000, "Twin rams", 8.0]]},
+	{"id": "tide", "name": "Longer Low Tide", "unit": "min",
+		"desc": "Extra minutes before the sea comes back.",
+		"base": 0.0, "tiers": [[200, "Tide tables", 2.0], [650, "Moon charts", 4.0], [1600, "Harbourmaster's favour", 7.0]]},
+	{"id": "magnet", "name": "Magnet Rake", "unit": "m reach",
+		"desc": "Grab small finds from further away.",
+		"base": 1.4, "tiers": [[300, "Magnet rake", 3.0], [900, "Big magnet rake", 6.0]]},
+	{"id": "luck", "name": "Lucky Charms", "unit": "% find chance",
+		"desc": "Chance of turning up something while digging.",
+		"base": 18.0, "tiers": [[150, "Rabbit's foot", 28.0], [500, "Mermaid's comb", 42.0]]},
+	{"id": "sonar", "name": "Sonar Buoy", "unit": "finds per tide",
+		"desc": "How many small finds turn up on the mud each low tide.",
+		"base": 30, "tiers": [[200, "Sonar buoy", 45], [650, "Metal detector", 65], [1500, "Side-scan sonar", 90]]},
+]
+
+
+static func track(id: String) -> Dictionary:
+	for t in TRACKS:
+		if t["id"] == id:
+			return t
+	return {}
+
+
+static func max_level(id: String) -> int:
+	var t := track(id)
+	return t["tiers"].size() if not t.is_empty() else 0
+
+
+## Effect value at a given level (0 = nothing bought).
+static func value(id: String, level: int) -> float:
+	var t := track(id)
+	if t.is_empty():
+		return 0.0
+	if level <= 0:
+		return float(t["base"])
+	var tiers: Array = t["tiers"]
+	return float(tiers[mini(level, tiers.size()) - 1][2])
+
+
+static func tier_name(id: String, level: int) -> String:
+	var t := track(id)
+	if t.is_empty() or level <= 0:
+		return "Standard issue"
+	var tiers: Array = t["tiers"]
+	return str(tiers[mini(level, tiers.size()) - 1][1])
+
+
+## Cost of the next tier, or -1 if maxed out.
+static func next_cost(id: String, level: int) -> int:
+	var t := track(id)
+	if t.is_empty():
+		return -1
+	var tiers: Array = t["tiers"]
+	if level >= tiers.size():
+		return -1
+	return int(tiers[level][0])
+
+
+static func format_value(id: String, v: float) -> String:
+	var t := track(id)
+	var unit: String = t.get("unit", "")
+	if absf(v - roundf(v)) < 0.01:
+		return "%d %s" % [int(roundf(v)), unit]
+	return "%.1f %s" % [v, unit]

@@ -115,6 +115,7 @@ func _gameplay_tab() -> Control:
 	box.add_child(UIKit.row("Sailor language", _option("gameplay", "language",
 		["Salty (full cussing)", "Bleeped (#@!%)", "Clean (family friendly)"])))
 	box.add_child(UIKit.row("Show control hints", _check("gameplay", "show_hints")))
+	box.add_child(UIKit.row("Slack Tide (host: double low tide)", _check("gameplay", "slack_tide")))
 	return box.get_parent()
 
 

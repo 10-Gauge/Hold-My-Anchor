@@ -29,6 +29,8 @@ var boom_length := 8.0
 var rope_length := 5.0
 
 var operator_id := 0
+var capacity_kg := CAPACITY_KG
+var winch_speed := WINCH_SPEED
 var attached: RigidBody3D = null  # salvage body clipped to the hook, if any
 var tension_kg := 0.0
 var stalled := false
@@ -273,10 +275,10 @@ func server_step(delta: float) -> void:
 	boom_length = clampf(boom_length + inp.y * BOOM_SPEED * delta, BOOM_MIN, BOOM_MAX)
 
 	var reel := inp.z  # +1 hauls in, -1 pays out
-	stalled = reel > 0.0 and tension_kg > CAPACITY_KG
+	stalled = reel > 0.0 and tension_kg > capacity_kg
 	if stalled:
 		reel = 0.0
-	rope_length = clampf(rope_length - reel * WINCH_SPEED * delta, ROPE_MIN, ROPE_MAX)
+	rope_length = clampf(rope_length - reel * winch_speed * delta, ROPE_MIN, ROPE_MAX)
 
 	_apply_turret()
 	_apply_rope()
