@@ -173,7 +173,7 @@ func _apply_quality() -> void:
 	environment.volumetric_fog_length = 80.0
 	environment.volumetric_fog_sky_affect = 0.0
 	sun.shadow_enabled = Settings.shadows_enabled()
-	Build.set_outlines(bool(Settings.get_value("graphics", "outlines")))
+	Build.set_outlines(bool(Settings.get_value("graphics", "ink_outlines")))
 
 
 

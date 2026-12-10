@@ -143,7 +143,7 @@ static func _outline() -> ShaderMaterial:
 
 ## Turns the sailors' ink outlines on or off.
 static func set_outlines(on: bool) -> void:
-	_outline().set_shader_parameter("width", 0.011 if on else 0.0)
+	_outline().set_shader_parameter("width", 0.008 if on else 0.0)
 
 
 static func emissive(color: Color, energy: float = 2.0) -> StandardMaterial3D:

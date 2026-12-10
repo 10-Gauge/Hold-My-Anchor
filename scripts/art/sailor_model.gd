@@ -126,13 +126,36 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 	_belly.position = Vector3(0, 0.32, -0.04)
 	torso.add_child(_belly)
 	var body := Build.sphere_mesh(0.44, crew_color, 20)
-	body.scale = Vector3(1.0, 1.08, 0.92)
+	body.scale = Vector3(0.95, 1.14, 0.86)
 	body.position.y = 0.08
 	_belly.add_child(Build.with_pattern(body, shirt_pattern))
 	# overalls: the oilskin comes right up over the gut
-	var gut := Build.sphere_mesh(0.4, trousers if overalls else crew_color, 18)
-	gut.position = Vector3(0, -0.06, -0.1)
+	var gut := Build.sphere_mesh(0.37, trousers if overalls else crew_color, 18)
+	gut.position = Vector3(0, -0.06, -0.08)
 	_belly.add_child(Build.with_pattern(gut, Build.Pattern.FABRIC if overalls else shirt_pattern))
+	# the jumper: a ribbed roll collar, a patch pocket and a few buttons
+	var collar := Build.torus_mesh(0.15, 0.26, crew_color.darkened(0.18), 18)
+	collar.position = Vector3(0, 0.5, 0.0)
+	collar.scale = Vector3(1.0, 1.4, 0.95)
+	_belly.add_child(Build.with_pattern(collar, Build.Pattern.FABRIC))
+	if not overalls:
+		var pocket := Build.box_mesh(Vector3(0.13, 0.12, 0.025), crew_color.darkened(0.12))
+		pocket.position = Vector3(-0.17, 0.3, -0.325)
+		pocket.rotation = Vector3(-0.35, -0.42, 0)
+		_belly.add_child(Build.with_pattern(pocket, Build.Pattern.FABRIC))
+		var flap := Build.box_mesh(Vector3(0.14, 0.035, 0.03), crew_color.darkened(0.3))
+		flap.position = pocket.position + Vector3(0, 0.06, -0.008)
+		flap.rotation = pocket.rotation
+		_belly.add_child(flap)
+		var button_col := Color(0.85, 0.8, 0.7) if crew_color.get_luminance() < 0.5 else Color(0.18, 0.14, 0.12)
+		for k in 3:
+			var y := 0.38 - k * 0.12
+			if belly_peek and y < 0.15:
+				break
+			var b := Build.cylinder_mesh(0.022, 0.012, button_col, 8)
+			b.rotation.x = PI / 2 - 0.4 + k * 0.2
+			b.position = Vector3(0, y, -0.31 - k * 0.045)
+			_belly.add_child(b)
 	if belly_peek:
 		# the jumper's a size too small
 		var tum := Build.sphere_mesh(0.36, skin, 16)
@@ -212,6 +235,7 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 	# --- the head ---
 	head = Node3D.new()
 	head.position = Vector3(0, 0.84, -0.02)
+	head.scale = Vector3.ONE * 0.9
 	torso.add_child(head)
 	var skull := Build.sphere_mesh(0.34, skin, 20)
 	skull.position.y = 0.2
@@ -226,7 +250,7 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 	var earring_side := -1 if rng.randf() < 0.5 else 1
 	var earring := rng.randf() < 0.4
 	for sx in [-1, 1]:
-		var ear := Build.sphere_mesh(0.1, skin, 10)
+		var ear := Build.sphere_mesh(0.08, skin, 10)
 		ear.position = Vector3(sx * 0.34, 0.2, 0.02)
 		ear.scale = Vector3(0.45, 1.0, 0.8)
 		ear.rotation.y = sx * -0.5
@@ -238,28 +262,29 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 			head.add_child(ring)
 
 	# the nose: the star of the show
-	var nose_col := skin.lerp(Color(0.95, 0.35, 0.32), rng.randf_range(0.3, 0.65))
+	var nose_col := skin.lerp(Color(0.9, 0.42, 0.38), rng.randf_range(0.15, 0.35))
 	match rng.randi() % 3:
 		0:  # potato
-			var n := Build.sphere_mesh(rng.randf_range(0.11, 0.15), nose_col, 14)
-			n.position = Vector3(0, 0.16, -0.36)
+			var n := Build.sphere_mesh(rng.randf_range(0.075, 0.095), nose_col, 14)
+			n.position = Vector3(0, 0.16, -0.33)
 			n.scale = Vector3(1.0, 0.9, 0.95)
 			head.add_child(Build.with_pattern(n, Build.Pattern.SKIN))
 		1:  # long and pointy
-			var n := Build.cylinder_mesh(0.07, 0.3, nose_col, 10, 0.015)
-			n.rotation.x = -PI / 2 + 0.25
-			n.position = Vector3(0, 0.15, -0.44)
+			var n := Build.cylinder_mesh(0.05, 0.17, nose_col, 10, 0.02)
+			n.rotation.x = -PI / 2 + 0.35
+			n.position = Vector3(0, 0.15, -0.38)
 			head.add_child(Build.with_pattern(n, Build.Pattern.SKIN))
 		_:  # bulb with a wart
-			var n := Build.sphere_mesh(0.1, nose_col, 12)
-			n.position = Vector3(0, 0.13, -0.37)
+			var n := Build.sphere_mesh(0.075, nose_col, 12)
+			n.position = Vector3(0, 0.14, -0.335)
 			n.scale = Vector3(0.9, 1.2, 1.0)
 			head.add_child(Build.with_pattern(n, Build.Pattern.SKIN))
 			var wart := Build.sphere_mesh(0.025, nose_col.darkened(0.2), 6)
-			wart.position = Vector3(0.06, 0.18, -0.45)
+			wart.position = Vector3(0.045, 0.18, -0.4)
 			head.add_child(wart)
 
 	# googly eyes, never quite the same size
+	var iris_col: Color = [Color(0.35, 0.22, 0.12), Color(0.25, 0.42, 0.6), Color(0.3, 0.45, 0.3), Color(0.45, 0.35, 0.2)][seed_value % 4]
 	var patch_side := 0
 	if rng.randf() < 0.2:
 		patch_side = -1 if rng.randf() < 0.5 else 1
@@ -269,9 +294,9 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 		patch_side = 0  # a monocle and a patch would be showing off
 	for sx in [-1, 1]:
 		var pivot := Node3D.new()
-		pivot.position = Vector3(sx * 0.12, 0.3, -0.28)
+		pivot.position = Vector3(sx * 0.115, 0.29, -0.29)
 		head.add_child(pivot)
-		var size := rng.randf_range(0.075, 0.105)
+		var size := rng.randf_range(0.075, 0.105) * 0.66
 		if sx == patch_side:
 			var patch := Build.cylinder_mesh(0.085, 0.03, INK, 12)
 			patch.rotation.x = PI / 2 - 0.3
@@ -283,9 +308,19 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 		var pupil_root := Node3D.new()
 		pupil_root.position.z = -size * 0.82
 		pivot.add_child(pupil_root)
-		var pupil := Build.sphere_mesh(size * 0.48, INK, 8)
+		var iris := Build.sphere_mesh(size * 0.6, iris_col, 10)
+		iris.scale = Vector3(1, 1, 0.35)
+		pupil_root.add_child(iris)
+		var pupil := Build.sphere_mesh(size * 0.32, INK, 8)
 		pupil.scale = Vector3(1, 1, 0.5)
+		pupil.position.z = -size * 0.08
 		pupil_root.add_child(pupil)
+		# heavy upper lid, so the eyes look lived-in rather than googly
+		var lid := Build.sphere_mesh(size * 1.12, skin.darkened(0.06), 12)
+		lid.scale = Vector3(1.05, 0.62, 1.0)
+		lid.position = Vector3(0, size * 0.42, -size * 0.05)
+		lid.rotation.x = 0.25
+		pivot.add_child(Build.with_pattern(lid, Build.Pattern.SKIN))
 		var glint := Build.sphere_mesh(size * 0.14, Color(1, 1, 1), 6)
 		glint.position = Vector3(0.012, 0.015, -size * 0.25)
 		pupil_root.add_child(glint)

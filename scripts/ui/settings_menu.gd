@@ -79,7 +79,7 @@ func _graphics_tab() -> Control:
 	box.add_child(UIKit.row("Anti-aliasing", _option("graphics", "msaa", ["Off", "2x MSAA", "4x MSAA", "8x MSAA"])))
 	box.add_child(UIKit.row("Shadows", _option("graphics", "shadows", ["Off", "Low", "High"])))
 	box.add_child(UIKit.row("Effects", _option("graphics", "effects", ["Low (faster)", "High (ambient occlusion, light fog)"])))
-	box.add_child(UIKit.row("Sailor outlines", _check("graphics", "outlines")))
+	box.add_child(UIKit.row("Sailor outlines", _check("graphics", "ink_outlines")))
 	box.add_child(UIKit.row("Field of view", _slider("graphics", "fov", 60.0, 100.0, 1.0, "%d", 1.0)))
 	return box.get_parent()
 
