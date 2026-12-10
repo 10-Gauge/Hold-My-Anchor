@@ -725,7 +725,52 @@ func _add_grime(m: Node3D, count: int) -> void:
 		m.add_child(strand)
 
 
+## The hatchback from the model library, sat on the seabed for thirty years:
+## mud and rust dulling the paint, barnacles and weed hanging off it.
 func _model_car() -> Node3D:
+	var m := Node3D.new()
+	var car := Kit.make("city/car_hatchback.gltf", size.z)
+	if Kit.size_of(car) == Vector3.ONE:
+		return _model_car_built()
+	var sz := Kit.size_of(car)
+	# a touch squatter than the library's, to fit the hitbox
+	car.scale = Vector3(size.x / sz.x, size.y * 1.05 / sz.y, 1.0)
+	car.position.y = center_y - size.y * 0.5
+	m.add_child(car)
+	var grime := StandardMaterial3D.new()
+	grime.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	grime.albedo_color = Color(0.45, 0.32, 0.2, 0.55)
+	var tex := Build.texture("rust", "albedo")
+	if tex != null:
+		grime.albedo_texture = tex
+		grime.uv1_triplanar = true
+		grime.uv1_scale = Vector3.ONE * 0.8
+	grime.roughness = 0.9
+	_overlay(car, grime)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	for i in 26:
+		var b := Build.sphere_mesh(rng.randf_range(0.025, 0.05), Color(0.82, 0.8, 0.72), 6)
+		var side := 1.0 if rng.randf() < 0.5 else -1.0
+		b.position = Vector3(side * (size.x * 0.5 + 0.005), center_y - size.y * 0.5 + rng.randf_range(0.1, 0.55), rng.randf_range(-1.9, 1.9))
+		b.scale.y = 0.6
+		m.add_child(b)
+	for i in 7:
+		var weed := Build.capsule_mesh(0.025, rng.randf_range(0.25, 0.5), Color(0.22, 0.34, 0.16))
+		weed.position = Vector3((size.x * 0.5 + 0.02) * (1.0 if rng.randf() < 0.5 else -1.0), center_y + rng.randf_range(-0.1, 0.25), rng.randf_range(-1.8, 1.8))
+		weed.rotation.z = rng.randf_range(-0.3, 0.3)
+		m.add_child(weed)
+	return m
+
+
+static func _overlay(node: Node, mat: Material) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).material_overlay = mat
+	for c in node.get_children():
+		_overlay(c, mat)
+
+
+func _model_car_built() -> Node3D:
 	# Little hatchback that's been on the seabed for about thirty years.
 	var paint := Color(0.36, 0.6, 0.58)
 	var rust := Props.RUST
