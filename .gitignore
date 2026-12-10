@@ -1,0 +1,19 @@
+# Godot 4
+.godot/
+/android/
+export.cfg
+export_credentials.cfg
+*.translation
+
+# Builds
+/build/
+*.exe
+*.pck
+*.x86_64
+
+# Steam
+steam_appid.txt
+
+# OS
+.DS_Store
+Thumbs.db

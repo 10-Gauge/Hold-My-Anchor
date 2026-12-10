@@ -1,0 +1,76 @@
+name: Headless checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: "4.6.1"
+
+jobs:
+  godot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}
+
+      - name: Download Godot
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot
+          curl -fsSL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d ~/godot
+          mv ~/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 ~/godot/godot
+
+      - name: Import project
+        run: |
+          ~/godot/godot --headless --path . --import 2>&1 | tee import.log
+          ! grep -E "SCRIPT ERROR|Parse Error" import.log
+
+      - name: Parse every script
+        run: |
+          status=0
+          for f in $(git ls-files '*.gd'); do
+            echo "== $f"
+            if ! ~/godot/godot --headless --path . --check-only --script "res://$f" 2>&1 | tee -a check.log; then
+              status=1
+            fi
+          done
+          if grep -E "SCRIPT ERROR|Parse Error" check.log; then status=1; fi
+          exit $status
+
+      - name: Crane lift autotest (host only)
+        run: |
+          set -o pipefail
+          timeout 150 ~/godot/godot --headless --path . -- --host --autotest --name=Tester 2>&1 | tee autotest.log
+          grep -q "PASS:" autotest.log
+          ! grep -E "SCRIPT ERROR|Parse Error" autotest.log
+
+      - name: Two-player smoke test (host + client over ENet)
+        run: |
+          ~/godot/godot --headless --path . -- --host --name=Host --quit-after=14 > host.log 2>&1 &
+          host_pid=$!
+          sleep 3
+          timeout 60 ~/godot/godot --headless --path . -- --join=127.0.0.1 --name=Deckhand --quit-after=8 > client.log 2>&1 || true
+          wait $host_pid || true
+          echo "----- host -----";   cat host.log
+          echo "----- client -----"; cat client.log
+          ! grep -E "SCRIPT ERROR|Parse Error" host.log client.log
+          grep -E "Crew aboard:.*Host.*Deckhand" client.log
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-logs
+          path: "*.log"
+          if-no-files-found: ignore

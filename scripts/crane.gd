@@ -1,0 +1,264 @@
+extends Node3D
+## The barge crane: turret swing, telescoping boom, winch, and the hook.
+##
+## Only the host simulates it. The operator's keys arrive as an input vector
+## (swing, boom, winch) and everyone else just sees the result through the
+## world snapshot.
+##
+## The rope is a one-sided spring that only pulls when taut. Spring and
+## damping are scaled by the mass on the end, so an empty hook and a hanging
+## car both behave without the solver blowing up.
+
+const MAST_HEIGHT := 6.0
+const BOOM_MIN := 4.0
+const BOOM_MAX := 12.0
+const ROPE_MIN := 0.8
+const ROPE_MAX := 14.0
+const SWING_SPEED := 0.55    # rad/s
+const BOOM_SPEED := 2.0      # m/s
+const WINCH_SPEED := 1.6     # m/s
+const CAPACITY_KG := 2000.0  # the starter hand-winch crane
+const ROPE_K_PER_KG := 88.0  # ~1.5 Hz bounce regardless of load
+const ROPE_C_PER_KG := 10.0
+const MAX_STRETCH := 1.5
+const HOOK_MASS := 40.0
+const INPUT_TIMEOUT_MS := 300
+
+var yaw := 0.0
+var boom_length := 8.0
+var rope_length := 5.0
+
+var operator_id := 0
+var attached: RigidBody3D = null  # salvage body clipped to the hook, if any
+var tension_kg := 0.0
+var stalled := false
+
+var turret: Node3D
+var hook: RigidBody3D
+
+var _boom_mesh: MeshInstance3D
+var _rope_mesh: MeshInstance3D
+var _cab_seat: Marker3D
+var _cab_exit: Marker3D
+var _input := Vector3.ZERO
+var _input_time := 0
+var _hook_collision_layer := 1
+var _hook_collision_mask := 1
+
+
+func _ready() -> void:
+	var steel := Color(0.85, 0.55, 0.15)
+	var dark := Color(0.2, 0.2, 0.22)
+
+	var base := Build.static_box(Vector3(1.6, 0.6, 1.6), Vector3(0, 0.3, 0), dark, "Base")
+	add_child(base)
+
+	turret = Node3D.new()
+	turret.name = "Turret"
+	turret.position = Vector3(0, 0.6, 0)
+	add_child(turret)
+
+	var mast := Build.box_mesh(Vector3(0.6, MAST_HEIGHT, 0.6), steel)
+	mast.position = Vector3(0, MAST_HEIGHT * 0.5, 0)
+	turret.add_child(mast)
+
+	_boom_mesh = Build.box_mesh(Vector3(0.45, 0.45, 1.0), steel)
+	turret.add_child(_boom_mesh)
+
+	var counterweight := Build.box_mesh(Vector3(1.2, 0.9, 1.0), dark)
+	counterweight.position = Vector3(0, MAST_HEIGHT - 0.2, 1.4)
+	turret.add_child(counterweight)
+	var arm := Build.box_mesh(Vector3(0.35, 0.35, 1.4), steel)
+	arm.position = Vector3(0, MAST_HEIGHT, 0.7)
+	turret.add_child(arm)
+
+	_build_cab(steel, dark)
+
+	_rope_mesh = Build.cylinder_mesh(0.035, 1.0, Color(0.15, 0.13, 0.1))
+	_rope_mesh.top_level = true
+	add_child(_rope_mesh)
+
+	hook = RigidBody3D.new()
+	hook.name = "Hook"
+	hook.top_level = true
+	hook.mass = HOOK_MASS
+	hook.linear_damp = 0.4
+	hook.angular_damp = 3.0
+	hook.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	var block := Build.box_mesh(Vector3(0.35, 0.45, 0.25), Color(1.0, 0.8, 0.1))
+	block.position = Vector3(0, 0.15, 0)
+	hook.add_child(block)
+	var curl := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.1
+	torus.outer_radius = 0.2
+	torus.material = Build.mat(Color(0.25, 0.25, 0.28), 0.3)
+	curl.mesh = torus
+	curl.rotation.z = PI / 2.0
+	curl.position = Vector3(0, -0.2, 0)
+	hook.add_child(curl)
+	var shape := CollisionShape3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.3
+	shape.shape = sphere
+	hook.add_child(shape)
+	add_child(hook)
+
+	_apply_turret()
+	hook.global_position = tip_global() - Vector3(0, rope_length, 0)
+
+
+func _build_cab(steel: Color, dark: Color) -> void:
+	# Open-sided cab: roof, back wall and two front pillars. The pillars and
+	# boom get in the way of the operator's view on purpose, that's the
+	# spotter's job.
+	var cab := Node3D.new()
+	cab.name = "Cab"
+	cab.position = Vector3(1.3, 0.0, 0.2)
+	turret.add_child(cab)
+	var floor_plate := Build.box_mesh(Vector3(1.4, 0.1, 1.6), dark)
+	floor_plate.position = Vector3(0, 0.05, 0)
+	cab.add_child(floor_plate)
+	var roof := Build.box_mesh(Vector3(1.5, 0.12, 1.7), steel)
+	roof.position = Vector3(0, 2.0, 0)
+	cab.add_child(roof)
+	var back := Build.box_mesh(Vector3(1.4, 1.9, 0.1), steel.darkened(0.2))
+	back.position = Vector3(0, 1.0, 0.8)
+	cab.add_child(back)
+	for px in [-0.68, 0.68]:
+		var pillar := Build.box_mesh(Vector3(0.12, 1.9, 0.12), steel.darkened(0.2))
+		pillar.position = Vector3(px, 1.0, -0.78)
+		cab.add_child(pillar)
+	var lever := Build.box_mesh(Vector3(0.06, 0.4, 0.06), Color(0.8, 0.1, 0.1))
+	lever.position = Vector3(0.3, 0.9, -0.5)
+	cab.add_child(lever)
+
+	_cab_seat = Marker3D.new()
+	_cab_seat.position = Vector3(0, 0.1, 0.25)
+	cab.add_child(_cab_seat)
+	_cab_exit = Marker3D.new()
+	_cab_exit.position = Vector3(1.3, 0.2, 0.0)
+	cab.add_child(_cab_exit)
+
+
+func tip_global() -> Vector3:
+	return turret.to_global(Vector3(0, MAST_HEIGHT, -boom_length))
+
+
+func cab_seat_global() -> Vector3:
+	return _cab_seat.global_position
+
+
+func cab_exit_global() -> Vector3:
+	return _cab_exit.global_position
+
+
+func load_kg() -> float:
+	return tension_kg
+
+
+## Called by the world when an operator's input arrives (host only).
+func set_operator_input(v: Vector3) -> void:
+	_input = v.clamp(Vector3(-1, -1, -1), Vector3(1, 1, 1))
+	_input_time = Time.get_ticks_msec()
+
+
+func attach(body: RigidBody3D) -> void:
+	attached = body
+	hook.freeze = true
+	_hook_collision_layer = hook.collision_layer
+	_hook_collision_mask = hook.collision_mask
+	hook.collision_layer = 0
+	hook.collision_mask = 0
+
+
+func detach() -> void:
+	if attached == null:
+		return
+	attached = null
+	hook.collision_layer = _hook_collision_layer
+	hook.collision_mask = _hook_collision_mask
+	if multiplayer.is_server():
+		hook.freeze = false
+		hook.linear_velocity = Vector3.ZERO
+
+
+## Host only, every physics tick.
+func server_step(delta: float) -> void:
+	var inp := Vector3.ZERO
+	if operator_id != 0 and Time.get_ticks_msec() - _input_time < INPUT_TIMEOUT_MS:
+		inp = _input
+
+	yaw = wrapf(yaw + inp.x * SWING_SPEED * delta, -PI, PI)
+	boom_length = clampf(boom_length + inp.y * BOOM_SPEED * delta, BOOM_MIN, BOOM_MAX)
+
+	var reel := inp.z  # +1 hauls in, -1 pays out
+	stalled = reel > 0.0 and tension_kg > CAPACITY_KG
+	if stalled:
+		reel = 0.0
+	rope_length = clampf(rope_length - reel * WINCH_SPEED * delta, ROPE_MIN, ROPE_MAX)
+
+	_apply_turret()
+	_apply_rope()
+
+
+func _apply_rope() -> void:
+	var tip := tip_global()
+	var body: RigidBody3D
+	var point: Vector3
+	if attached != null:
+		body = attached
+		point = attached.to_global(attached.get("attach_local"))
+		hook.global_position = point
+	else:
+		body = hook
+		point = hook.global_position + Vector3(0, 0.35, 0)
+
+	tension_kg = 0.0
+	var d := point - tip
+	var dist := d.length()
+	if dist <= rope_length or dist < 0.001:
+		return
+	var dir := d / dist
+	var stretch := minf(dist - rope_length, MAX_STRETCH)
+	var m := body.mass
+
+	if body.freeze:
+		# Stuck in the mud: nothing moves, but the winch can still feel how
+		# hard it's pulling.
+		tension_kg = ROPE_K_PER_KG * m * stretch / 9.8
+		return
+
+	var offset := point - body.global_position
+	var v := body.linear_velocity + body.angular_velocity.cross(offset)
+	var f := ROPE_K_PER_KG * m * stretch + ROPE_C_PER_KG * m * v.dot(dir)
+	if f <= 0.0:
+		return
+	body.apply_force(-dir * f, offset)
+	tension_kg = f / 9.8
+
+
+func _apply_turret() -> void:
+	turret.rotation.y = yaw
+	_boom_mesh.scale = Vector3(1, 1, boom_length)
+	_boom_mesh.position = Vector3(0, MAST_HEIGHT, -boom_length * 0.5)
+
+
+## Clients: take the latest snapshot values (smoothing happens in _process).
+var _net_yaw := 0.0
+var _net_boom := 8.0
+
+
+func apply_snapshot(snap_yaw: float, snap_boom: float, snap_rope: float) -> void:
+	_net_yaw = snap_yaw
+	_net_boom = snap_boom
+	rope_length = snap_rope
+
+
+func _process(delta: float) -> void:
+	if not multiplayer.is_server():
+		var t := 1.0 - exp(-15.0 * delta)
+		yaw = lerp_angle(yaw, _net_yaw, t)
+		boom_length = lerpf(boom_length, _net_boom, t)
+		_apply_turret()
+	Build.stretch_between(_rope_mesh, tip_global(), hook.global_position + Vector3(0, 0.35, 0))

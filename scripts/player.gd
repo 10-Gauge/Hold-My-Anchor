@@ -1,0 +1,228 @@
+extends CharacterBody3D
+## A sailor. Each peer owns and moves its own sailor and broadcasts where it
+## is; everybody else just smooths toward the latest position.
+
+const SPEED := 5.0
+const JUMP_VELOCITY := 5.2
+const GRAVITY := 14.0
+const MOUSE_SENSITIVITY := 0.0025
+const EYE_HEIGHT := 1.55
+const SEND_RATE := 20.0
+const DIG_REACH := 3.6
+const SIGNALS := ["UP!", "DOWN!", "LEFT!", "RIGHT!", "STOP!", "WIGGLE IT!"]
+
+var peer_id := 1
+var display_name := "Sailor"
+var crew_color := Color.WHITE
+var world: Node  # set by world.gd before add_child
+
+var camera: Camera3D
+var _pitch := 0.0
+var _send_accum := 0.0
+var _was_seated := false
+var _has_net_state := false
+var _target_pos := Vector3.ZERO
+var _target_yaw := 0.0
+var _name_label: Label3D
+var _signal_label: Label3D
+var _signal_timer := 0.0
+
+
+func _ready() -> void:
+	var shape := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.35
+	capsule.height = 1.7
+	shape.shape = capsule
+	shape.position = Vector3(0, 0.85, 0)
+	add_child(shape)
+
+	_build_body()
+
+	_name_label = Label3D.new()
+	_name_label.text = display_name
+	_name_label.position = Vector3(0, 2.2, 0)
+	_name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_name_label.font_size = 48
+	_name_label.pixel_size = 0.004
+	_name_label.outline_size = 12
+	add_child(_name_label)
+
+	_signal_label = Label3D.new()
+	_signal_label.position = Vector3(0, 2.65, 0)
+	_signal_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_signal_label.no_depth_test = true
+	_signal_label.font_size = 96
+	_signal_label.pixel_size = 0.005
+	_signal_label.outline_size = 24
+	_signal_label.modulate = Color(1, 0.9, 0.3)
+	_signal_label.visible = false
+	add_child(_signal_label)
+
+	if is_multiplayer_authority():
+		camera = Camera3D.new()
+		camera.position = Vector3(0, EYE_HEIGHT, 0)
+		camera.fov = 75
+		add_child(camera)
+		camera.make_current()
+		_name_label.visible = false
+	_target_pos = global_position
+
+
+func _build_body() -> void:
+	# Lumpy gray-box sailor: barrel body, big head, beanie, beard.
+	var body := Build.cylinder_mesh(0.38, 1.0, crew_color)
+	body.position = Vector3(0, 0.75, 0)
+	add_child(body)
+	var head := Build.sphere_mesh(0.3, Color(0.93, 0.75, 0.6))
+	head.position = Vector3(0, 1.5, 0)
+	add_child(head)
+	var beanie := Build.cylinder_mesh(0.27, 0.22, crew_color.darkened(0.35))
+	beanie.position = Vector3(0, 1.75, 0)
+	add_child(beanie)
+	var beard := Build.box_mesh(Vector3(0.4, 0.25, 0.15), Color(0.35, 0.25, 0.18))
+	beard.position = Vector3(0, 1.32, -0.24)
+	add_child(beard)
+	var nose := Build.sphere_mesh(0.09, Color(0.9, 0.45, 0.4))
+	nose.position = Vector3(0, 1.5, -0.3)
+	add_child(nose)
+	for bx in [-0.15, 0.15]:
+		var boot := Build.box_mesh(Vector3(0.2, 0.25, 0.35), Color(0.15, 0.12, 0.1))
+		boot.position = Vector3(bx, 0.12, -0.05)
+		add_child(boot)
+
+
+func is_seated() -> bool:
+	return world != null and world.crane.operator_id == peer_id
+
+
+func hand_position() -> Vector3:
+	var forward := -global_transform.basis.z
+	return global_position + forward * 1.0 + Vector3(0, 1.1, 0)
+
+
+func look_direction() -> Vector3:
+	if camera != null:
+		return -camera.global_transform.basis.z
+	return -global_transform.basis.z
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not is_multiplayer_authority():
+		return
+	var motion := event as InputEventMouseMotion
+	if motion != null and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		rotate_y(-motion.relative.x * MOUSE_SENSITIVITY)
+		_pitch = clampf(_pitch - motion.relative.y * MOUSE_SENSITIVITY, -1.45, 1.45)
+		camera.rotation.x = _pitch
+	elif event.is_action_pressed("free_mouse"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif event is InputEventMouseButton and event.is_pressed() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		get_viewport().set_input_as_handled()
+
+
+func _physics_process(delta: float) -> void:
+	if not is_multiplayer_authority():
+		_smooth_remote(delta)
+		_tick_signal(delta)
+		return
+
+	var seated := is_seated()
+	if seated:
+		velocity = Vector3.ZERO
+		global_position = world.crane.cab_seat_global()
+		_send_crane_input()
+		if Input.is_action_just_pressed("let_go"):
+			world.rpc_id(1, "request_let_go")
+	else:
+		if _was_seated:
+			global_position = world.crane.cab_exit_global()
+		_walk(delta)
+		if Input.is_action_just_pressed("dig") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			_try_dig()
+	_was_seated = seated
+
+	if Input.is_action_just_pressed("interact"):
+		world.rpc_id(1, "request_interact")
+	for i in SIGNALS.size():
+		if Input.is_action_just_pressed("signal_%d" % (i + 1)):
+			show_signal.rpc(i)
+
+	if global_position.y < -20.0:
+		global_position = world.spawn_point(peer_id)
+		velocity = Vector3.ZERO
+
+	_send_accum += delta
+	if _send_accum >= 1.0 / SEND_RATE:
+		_send_accum = 0.0
+		_net_state.rpc(global_position, rotation.y)
+	_tick_signal(delta)
+
+
+func _walk(delta: float) -> void:
+	if not is_on_floor():
+		velocity.y -= GRAVITY * delta
+	elif Input.is_action_just_pressed("jump"):
+		velocity.y = JUMP_VELOCITY
+	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var dir := (global_transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
+	if dir != Vector3.ZERO:
+		velocity.x = dir.x * SPEED
+		velocity.z = dir.z * SPEED
+	else:
+		velocity.x = move_toward(velocity.x, 0, SPEED * 8.0 * delta)
+		velocity.z = move_toward(velocity.z, 0, SPEED * 8.0 * delta)
+	move_and_slide()
+
+
+func _send_crane_input() -> void:
+	var swing := Input.get_axis("move_right", "move_left")
+	var boom := Input.get_axis("move_back", "move_forward")
+	var winch := Input.get_axis("winch_down", "winch_up")
+	world.rpc_id(1, "crane_input", Vector3(swing, boom, winch))
+
+
+func _try_dig() -> void:
+	var car: Node3D = world.car
+	var flat := car.global_position - global_position
+	flat.y = 0
+	if flat.length() <= DIG_REACH:
+		world.rpc_id(1, "request_dig")
+
+
+func _smooth_remote(delta: float) -> void:
+	if not _has_net_state:
+		return
+	var t := 1.0 - exp(-15.0 * delta)
+	global_position = global_position.lerp(_target_pos, t)
+	rotation.y = lerp_angle(rotation.y, _target_yaw, t)
+
+
+func _tick_signal(delta: float) -> void:
+	if _signal_timer > 0.0:
+		_signal_timer -= delta
+		if _signal_timer <= 0.0:
+			_signal_label.visible = false
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _net_state(pos: Vector3, yaw: float) -> void:
+	_target_pos = pos
+	_target_yaw = yaw
+	if not _has_net_state:
+		_has_net_state = true
+		global_position = pos
+		rotation.y = yaw
+
+
+@rpc("authority", "call_local", "reliable")
+func show_signal(index: int) -> void:
+	if index < 0 or index >= SIGNALS.size():
+		return
+	var text: String = SIGNALS[index]
+	_signal_label.text = text
+	_signal_label.visible = true
+	_signal_timer = 2.5
+	if world != null:
+		world.on_hand_signal(display_name, text)
