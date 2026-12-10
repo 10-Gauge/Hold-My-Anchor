@@ -36,6 +36,8 @@ Press F5 and two windows open, already connected.
 
 ### Playing with friends over Steam
 
+- Friends who don't use Godot can grab the latest Windows build from the [playtest release](https://github.com/10-Gauge/Hold-My-Anchor/releases/tag/playtest). It's rebuilt on every push to this branch.
+
 - Everyone needs Steam running and logged in, and the two of you need to be Steam friends.
 - Host starts a **New Game** or **Continue**. That opens a friends-only Steam lobby.
 - Invite friends from the Esc menu (**Invite Friends**), or they can pick **Join a Friend** and click your name, or right-click you in their Steam friends list and choose **Join Game**.

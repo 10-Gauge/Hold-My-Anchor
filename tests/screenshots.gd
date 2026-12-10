@@ -337,3 +337,53 @@ func _run() -> void:
 		await _capture("%02d_shop_inside" % i)
 		i += 1
 	get_tree().quit(0)
+
+
+## Sets up something worth looking at: low tide, a half-dug car, a piano and
+## a safe in the mud, finds scattered about, the hook nearby, and a few
+## stand-in sailors around the dig site.
+func _stage(world: Node) -> void:
+	world.start_draining()
+	world._begin_low_tide()
+	world.tide_time_left = 431.0
+	var car = world.salvage[0]
+	car.set_kind("car")
+	car.bury_at(Vector3(1.5, 0, -14), 0.3)
+	world.salvage[1].set_kind("piano")
+	world.salvage[1].bury_at(Vector3(-9.0, 0, -3.5), 1.1)
+	world.salvage[1].add_dig(0.6)
+	world.salvage[2].set_kind("safe")
+	world.salvage[2].bury_at(Vector3(9.0, 0, -7.5), 0.5)
+	world.salvage[2].add_dig(0.3)
+	car.add_dig(0.45)
+	var crane = world.crane
+	crane.yaw = atan2(-(car.global_position.x - crane.global_position.x), -(car.global_position.z - crane.global_position.z))
+	crane.boom_length = 9.0
+	crane.rope_length = 6.0
+	crane.reset_hook()
+
+	var me = world.local_player()
+	if me != null:
+		me.global_position = Vector3(4.0, 0.1, -9.0)
+		me.look_at(Vector3(car.global_position.x, 0.1, car.global_position.z), Vector3.UP)
+		me.rotation.x = 0
+		me.rotation.z = 0
+
+	var dummies := [
+		["Mags", Color(0.25, 0.55, 0.85), Vector3(-0.6, 0.0, -11.2)],
+		["Old Pete", Color(0.95, 0.75, 0.2), Vector3(3.8, 0.0, -12.5)],
+		["Dot", Color(0.35, 0.7, 0.35), Vector3(1.0, 2.1, 2.0)],
+	]
+	var n := 900
+	for d in dummies:
+		var p = PlayerScript.new()
+		p.name = "Dummy%d" % n
+		p.peer_id = n
+		p.display_name = d[0]
+		p.crew_color = d[1]
+		p.world = world
+		p.set_multiplayer_authority(n)
+		p.position = d[2]
+		world.players_root.add_child(p)
+		p.look_at(Vector3(car.global_position.x, p.global_position.y, car.global_position.z), Vector3.UP)
+		n += 1
