@@ -61,6 +61,12 @@ The shop sells nine upgrade tracks for the whole crew: bigger bags, better shove
 
 Now and then a **whale** gets stranded on the flats. Splash it with E to keep it happy, then get the whole crew behind it and shove it back to the sea. More sailors push much faster. Saving one pays big and everyone gets a whale-tooth necklace.
 
+**Gulls.** At low tide a flock of seagulls circles the flats. Every so often one picks a sailor out on the mud and dives at their head. Run sideways and it'll usually miss. They also drop their business on you, deck included, which leaves a splat on your screen and on your hat. Pecks cost a bit of health. Lose it all and you're knocked out for a few seconds, then wake up on deck with nothing lost. The first-aid box on the front of the wheelhouse patches you up for $5 (free if the crew's broke).
+
+Somewhere in the metal salvage (cars, safes, vending machines) there's an **old rusty shotgun**. Once it turns up it hangs on the gun rack by the wheelhouse. Grab it with E, click to fire, and clear the gulls out for the rest of the tide. They're back next tide.
+
+The flats are alive, too: crabs scuttle about and run sideways from sailors, starfish flex, snails creep along and clams snap shut when you walk past.
+
 Sound is all made in code when the game starts: digging, coins, the bell, the winch, gulls, waves and a little sea shanty that speeds up as the tide runs out.
 
 | Key | On foot | In the cab |
@@ -120,7 +126,7 @@ The transport is ENet today. `scripts/net.gd` is the only place that knows that,
 Every push runs the **Headless checks** workflow on GitHub Actions:
 
 - imports the project (any script that fails to compile shows up here or in the next steps),
-- runs `tests/crane_lift_test.gd`, which rings in a low tide, digs a car out, clips on, hauls it free, swings it over the deck, lowers it, unclips, checks the payout, picks up and stashes a small find, buys an upgrade, lets the drones fetch some finds, shoves a whale back to sea, lets the tide come back in, then checks a save round trip and the language filter,
+- runs `tests/crane_lift_test.gd`, which rings in a low tide, digs a car out, clips on, hauls it free, swings it over the deck, lowers it, unclips, checks the payout, picks up and stashes a small find, buys an upgrade, lets the drones fetch some finds, shoves a whale back to sea, gets pecked, pooped on, patched up and knocked out by gulls, then takes the shotgun and drops one, lets the tide come back in, then checks a save round trip and the language filter,
 - starts a host and a client on the same runner and checks they connect without script errors,
 - makes a new save, quits, and continues it.
 

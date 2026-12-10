@@ -27,6 +27,12 @@ var _target_money := 0
 var _banner: VBoxContainer
 var _banner_title: Label
 var _banner_sub: Label
+var _health_bar: ProgressBar
+var _health_fill: StyleBoxFlat
+var _flash: ColorRect
+var _splats: _Splats
+var _ko: Control
+var _ko_label: Label
 
 
 func _ready() -> void:
@@ -42,6 +48,62 @@ func _ready() -> void:
 	tl.add_child(_hauls)
 	_crew = _label(14, UIKit.MUTED)
 	tl.add_child(_crew)
+	# health: a little red bar under the crew list
+	var hrow := HBoxContainer.new()
+	hrow.add_theme_constant_override("separation", 8)
+	tl.add_child(hrow)
+	var hl := _label(15, Color(1.0, 0.55, 0.5), true)
+	hl.text = "HEALTH"
+	hrow.add_child(hl)
+	_health_bar = ProgressBar.new()
+	_health_bar.show_percentage = false
+	_health_bar.custom_minimum_size = Vector2(170, 14)
+	_health_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var hbg := StyleBoxFlat.new()
+	hbg.bg_color = Color(0.1, 0.05, 0.04, 0.65)
+	hbg.set_corner_radius_all(6)
+	hbg.set_border_width_all(2)
+	hbg.border_color = Color(0.2, 0.12, 0.08)
+	_health_fill = StyleBoxFlat.new()
+	_health_fill.bg_color = Color(0.85, 0.22, 0.18)
+	_health_fill.set_corner_radius_all(6)
+	_health_bar.add_theme_stylebox_override("background", hbg)
+	_health_bar.add_theme_stylebox_override("fill", _health_fill)
+	_health_bar.max_value = 100
+	_health_bar.value = 100
+	hrow.add_child(_health_bar)
+
+	# red flash when something hurts you, and gull mess on the "lens"
+	_flash = ColorRect.new()
+	_flash.color = Color(0.85, 0.05, 0.02, 0.0)
+	_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_flash)
+	_splats = _Splats.new()
+	_splats.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_splats.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_splats)
+
+	# knocked out
+	_ko = ColorRect.new()
+	(_ko as ColorRect).color = Color(0.05, 0.02, 0.08, 0.55)
+	_ko.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ko.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ko.visible = false
+	add_child(_ko)
+	_ko_label = UIKit.title("SEEING STARS...", 72)
+	_ko_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_ko_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_ko_label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_ko_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ko.add_child(_ko_label)
+	var ko_sub := _label(22, UIKit.TEXT)
+	ko_sub.text = "Back on deck in a sec. You don't lose a thing."
+	ko_sub.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	ko_sub.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	ko_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ko_sub.position.y += 60
+	_ko.add_child(ko_sub)
 
 	# tide clock, top centre
 	_tide_panel = _pill()
@@ -180,6 +242,10 @@ func _process(delta: float) -> void:
 			_money.pivot_offset = Vector2(0, _money.size.y * 0.5)
 			_money.scale = Vector2(1.12, 1.12)
 	_money.scale = _money.scale.lerp(Vector2.ONE, 1.0 - exp(-10.0 * delta))
+	_flash.color.a = move_toward(_flash.color.a, 0.0, delta * 1.2)
+	if _ko.visible:
+		_ko_label.rotation = sin(_t * 2.0) * 0.05
+		_ko_label.pivot_offset = _ko_label.size * 0.5
 	if _signal_t > 0.0:
 		_signal_t -= delta
 		_signal.visible = _signal_t > 0.0
@@ -319,3 +385,64 @@ func toast(text: String) -> void:
 	tween.tween_callback(p.queue_free)
 	while _toasts.get_child_count() > 6:
 		_toasts.get_child(0).free()
+
+
+func set_health(hp: int, max_hp: int) -> void:
+	_health_bar.max_value = max_hp
+	_health_bar.value = hp
+	var k := float(hp) / maxf(max_hp, 1)
+	_health_fill.bg_color = Color(0.85, 0.22, 0.18).lerp(Color(0.95, 0.75, 0.2), 0.0 if k > 0.35 else 0.5 + sin(_t * 8.0) * 0.5)
+
+
+## A quick red flash over the screen.
+func hurt() -> void:
+	_flash.color.a = 0.35
+
+
+## Bird mess on the camera. Wipes itself off over a few seconds.
+func splat() -> void:
+	_splats.add()
+
+
+func knocked(on: bool) -> void:
+	_ko.visible = on
+	if on:
+		_flash.color.a = 0.5
+
+
+class _Splats extends Control:
+	var _blobs: Array = []  # [centre, radius, age, seed]
+
+	func add() -> void:
+		var vp := get_viewport_rect().size
+		var c := Vector2(randf_range(0.2, 0.8) * vp.x, randf_range(0.15, 0.6) * vp.y)
+		_blobs.append([c, randf_range(70.0, 120.0), 0.0, randi()])
+
+	func _process(delta: float) -> void:
+		for b in _blobs:
+			b[2] += delta
+		_blobs = _blobs.filter(func(b: Array) -> bool: return b[2] < 7.0)
+		queue_redraw()
+
+	func _draw() -> void:
+		for b in _blobs:
+			var c: Vector2 = b[0]
+			var r: float = b[1]
+			var age: float = b[2]
+			var a := clampf(1.0 - (age - 4.0) / 3.0, 0.0, 1.0) * 0.92
+			var rng := RandomNumberGenerator.new()
+			rng.seed = b[3]
+			var white := Color(0.97, 0.97, 0.92, a)
+			draw_circle(c, r, white)
+			for k in 9:
+				var ang := rng.randf() * TAU
+				var d := r * rng.randf_range(0.7, 1.15)
+				draw_circle(c + Vector2(cos(ang), sin(ang)) * d, r * rng.randf_range(0.18, 0.4), white)
+			# drips running down
+			for k in 4:
+				var x := c.x + rng.randf_range(-0.7, 0.7) * r
+				var length := minf(age * rng.randf_range(25.0, 60.0), 220.0)
+				var top := c.y + r * 0.5
+				draw_line(Vector2(x, top), Vector2(x, top + length), white, rng.randf_range(10.0, 18.0))
+				draw_circle(Vector2(x, top + length), rng.randf_range(7.0, 11.0), white)
+			draw_circle(c + Vector2(r * 0.2, -r * 0.15), r * 0.22, Color(0.45, 0.42, 0.33, a))

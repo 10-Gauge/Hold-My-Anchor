@@ -275,3 +275,49 @@ static func gull() -> Node3D:
 	beak.position = Vector3(0, 0.02, -0.25)
 	n.add_child(beak)
 	return n
+
+
+## An old double-barrelled shotgun, rusty as anything. Points down -z.
+static func shotgun() -> Node3D:
+	var n := Node3D.new()
+	var stock := Build.box_mesh(Vector3(0.07, 0.11, 0.34), WOOD_DARK)
+	stock.position = Vector3(0, -0.04, 0.2)
+	stock.rotation.x = -0.18
+	n.add_child(stock)
+	var grip := Build.box_mesh(Vector3(0.06, 0.08, 0.18), WOOD)
+	grip.position = Vector3(0, 0.0, -0.02)
+	n.add_child(grip)
+	var action := Build.box_mesh(Vector3(0.075, 0.07, 0.12), RUST_DARK, 0.6)
+	action.position = Vector3(0, 0.02, -0.12)
+	n.add_child(action)
+	for sx in [-1, 1]:
+		var barrel := Build.cylinder_mesh(0.018, 0.62, RUST, 8)
+		barrel.material_override = Build.mat(RUST, 0.7, 0.3, Build.Pattern.RUST)
+		barrel.rotation.x = PI / 2
+		barrel.position = Vector3(sx * 0.019, 0.04, -0.48)
+		n.add_child(barrel)
+	var fore := Build.box_mesh(Vector3(0.06, 0.04, 0.22), WOOD)
+	fore.position = Vector3(0, 0.0, -0.32)
+	n.add_child(fore)
+	# a bit of rope where the sling used to be
+	var sling := Build.torus_mesh(0.012, 0.04, ROPE, 8)
+	sling.position = Vector3(0, -0.06, 0.08)
+	n.add_child(sling)
+	return n
+
+
+## A first-aid box screwed to the wall: white with a red cross.
+static func medkit() -> Node3D:
+	var n := Node3D.new()
+	var box := Build.box_mesh(Vector3(0.12, 0.42, 0.55), WHITE_PAINT, 0.5)
+	n.add_child(box)
+	var bar1 := Build.box_mesh(Vector3(0.02, 0.26, 0.08), Color(0.85, 0.12, 0.1))
+	bar1.position = Vector3(0.065, 0, 0)
+	n.add_child(bar1)
+	var bar2 := Build.box_mesh(Vector3(0.02, 0.08, 0.26), Color(0.85, 0.12, 0.1))
+	bar2.position = Vector3(0.065, 0, 0)
+	n.add_child(bar2)
+	var handle := Build.box_mesh(Vector3(0.05, 0.03, 0.2), Color(0.3, 0.3, 0.3))
+	handle.position = Vector3(0.04, 0.24, 0)
+	n.add_child(handle)
+	return n

@@ -148,3 +148,27 @@ static func splash_water(parent: Node, pos: Vector3) -> void:
 	_burst(parent, pos, 40, 1.0, _blob_mesh(0.08),
 		_grad([Color(0.75, 0.9, 1.0, 0.9), Color(0.55, 0.75, 0.85, 0.7)]),
 		Vector2(2.0, 5.0), 60.0, Vector3(0, -12, 0), Vector2(0.6, 1.6))
+
+
+## A gull meeting the business end of a shotgun.
+static func feathers(parent: Node, pos: Vector3) -> void:
+	_burst(parent, pos, 26, 2.4, _flake_mesh(0.1),
+		_grad([Color(1.0, 1.0, 1.0), Color(0.85, 0.85, 0.88), Color(0.6, 0.6, 0.62)]),
+		Vector2(1.5, 4.0), 180.0, Vector3(0, -1.2, 0), Vector2(0.6, 1.4))
+
+
+## Muzzle flash and a puff of smoke.
+static func muzzle(parent: Node, pos: Vector3) -> void:
+	_burst(parent, pos, 8, 0.12, _blob_mesh(0.07, true),
+		_grad([Color(1.0, 0.95, 0.6), Color(1.0, 0.55, 0.15)]),
+		Vector2(1.0, 3.0), 25.0, Vector3.ZERO, Vector2(0.8, 1.6))
+	_burst(parent, pos, 10, 1.2, _blob_mesh(0.1, true),
+		_grad([Color(0.85, 0.85, 0.82, 0.55), Color(0.6, 0.6, 0.6, 0.25)]),
+		Vector2(0.3, 1.0), 60.0, Vector3(0, 0.8, 0), Vector2(0.8, 1.8))
+
+
+## Getting patched up with the med kit.
+static func heal(parent: Node, pos: Vector3) -> void:
+	_burst(parent, pos, 22, 1.2, _blob_mesh(0.05, true),
+		_grad([Color(1.0, 1.0, 1.0), Color(0.5, 1.0, 0.55), Color(1.0, 0.35, 0.35)]),
+		Vector2(0.6, 1.8), 70.0, Vector3(0, 1.5, 0), Vector2(0.6, 1.4))

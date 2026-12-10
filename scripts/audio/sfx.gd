@@ -283,6 +283,49 @@ func _build_all() -> void:
 	_normalize(thud, 0.8)
 	_streams["thud"] = _to_wav(thud)
 
+	# shotgun: a sharp crack, a fat low boom and a rattly tail
+	var bang := _buf(1.2)
+	_mix(bang, _noise_burst(0.06, 60.0, 9000.0, 0.0005), 1.0)
+	var boom := _noise_burst(1.1, 4.5, 700.0, 0.001)
+	_mix(bang, boom, 1.6)
+	_mix(bang, _sweep(0.5, 95.0, 38.0, 7.0, 0.001), 1.2)
+	_normalize(bang, 0.95)
+	_streams["bang"] = _to_wav(bang)
+
+	# angry gull: a harsh, nasal squawk that bends down
+	var squawk := _buf(0.55)
+	var sph := 0.0
+	for i in squawk.size():
+		var t := float(i) / RATE
+		var f := lerpf(1350.0, 720.0, t / 0.55) + sin(t * 60.0) * 90.0
+		sph += f / RATE
+		var saw := fmod(sph, 1.0) * 2.0 - 1.0
+		squawk[i] = saw * minf(1.0, t / 0.01) * exp(-t * 4.0)
+	_bandpass(squawk, 1500.0, 1.8)
+	_normalize(squawk, 0.6)
+	_streams["squawk"] = _to_wav(squawk)
+
+	# something warm landing on your hat: splat
+	var splat := _noise_burst(0.25, 22.0, 1400.0, 0.001)
+	_bandpass(splat, 600.0, 1.2)
+	_mix(splat, _sweep(0.12, 260.0, 120.0, 30.0), 0.8)
+	_normalize(splat, 0.75)
+	_streams["splat"] = _to_wav(splat)
+
+	# a beak on a skull: tok!
+	var peck := _partials(0.16, [[1900.0, 1.0, 45.0], [3100.0, 0.5, 60.0], [700.0, 0.6, 35.0]])
+	_mix(peck, _noise_burst(0.03, 120.0, 6000.0), 0.6)
+	_normalize(peck, 0.8)
+	_streams["peck"] = _to_wav(peck)
+
+	# patched up: a quick rising chime
+	var heal := _buf(0.7)
+	var notes := [659.25, 830.6, 987.8, 1318.5]
+	for k in notes.size():
+		_mix(heal, _partials(0.45, [[notes[k], 1.0, 7.0], [notes[k] * 2.0, 0.3, 10.0]]), 0.6, int(k * 0.07 * RATE))
+	_normalize(heal, 0.6)
+	_streams["heal"] = _to_wav(heal)
+
 	# big wet splash
 	var splash := _buf(1.1)
 	for i in splash.size():

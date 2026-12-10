@@ -168,6 +168,64 @@ func _run() -> void:
 	await _capture("%02d_whale" % i)
 	i += 1
 
+	# gulls on the attack, critters underfoot, and a fresh splat on the "lens"
+	world.gulls._attack_cd = 999.0
+	world.gulls._poop_cd = 999.0
+	var victim: Node3D = world.players_root.get_node("Pusher1")
+	for k in mini(3, world.gulls._gulls.size()):
+		var g: Dictionary = world.gulls._gulls[k]
+		g["mode"] = 99  # parked for the photo
+		g["pos"] = world.whale.to_global(Vector3(2.2 + k * 0.9, 2.7 + k * 0.6, 1.6 + k * 0.9))
+		g["net_pos"] = g["pos"]
+		var gn: Node3D = g["node"]
+		gn.position = g["pos"]
+		gn.look_at(victim.global_position + Vector3(0, 1.6, 0), Vector3.UP)
+	var critters: Node = world.get_node("Critters")
+	for k in 4:
+		var crab: Node3D = critters._crabs[k][0]
+		crab.position = world.whale.to_global(Vector3(3.6 + k * 0.5, 0, 3.0 + (k % 2) * 0.8))
+		crab.position.y = 0.0
+		critters._crabs[k][2] = 30.0
+		critters._crabs[k][1] = Vector3.ZERO
+	for k in 2:
+		var star: Node3D = critters._stars[k][0]
+		star.position = world.whale.to_global(Vector3(4.6 + k * 0.7, 0, 4.2 - k * 0.5))
+		star.position.y = 0.02
+	var clam: Node3D = critters._clams[0][0]
+	clam.position = world.whale.to_global(Vector3(3.9, 0, 4.4))
+	clam.position.y = 0.0
+	world.health[1] = 45
+	world.hud.splat()
+	cam.global_position = world.whale.to_global(Vector3(6.2, 1.1, 5.4))
+	cam.look_at(world.whale.to_global(Vector3(1.6, 1.4, 2.4)), Vector3.UP)
+	await _wait(0.5)
+	await _capture("%02d_gulls" % i)
+	i += 1
+
+	# the shotgun on its rack and the first-aid box on the wheelhouse
+	world.has_shotgun = true
+	world.gun_holder = 0
+	world.health[1] = 100
+	cam.global_position = Vector3(-2.2, world.DECK_Y + 1.7, 2.6)
+	cam.look_at(Vector3(-2.8, world.DECK_Y + 1.0, 0.0), Vector3.UP)
+	await _wait(0.5)
+	await _capture("%02d_rack_and_medkit" % i)
+	i += 1
+
+	# first person with the shotgun, out on the flats
+	var me: Node3D = world.local_player()
+	if me != null and me.camera != null:
+		world.gun_holder = 1
+		me.global_position = world.whale.to_global(Vector3(7.0, 0.2, 6.5))
+		me.look_at(Vector3(world.whale.global_position.x, me.global_position.y, world.whale.global_position.z), Vector3.UP)
+		me.camera.rotation.x = 0.25
+		me.camera.make_current()
+		await _wait(0.6)
+		await _capture("%02d_shotgun" % i)
+		i += 1
+		world.gun_holder = 0
+		cam.make_current()
+
 	# the shop board, from the deck
 	world.money = 640
 	world.open_shop()

@@ -35,6 +35,16 @@ var _t := 0.0
 var _shake := 0.0
 var _last_step := 0
 const DIG_ANIM_TIME := 0.45
+const SHOT_COOLDOWN := 0.75
+
+var knocked := false  # flat out, seeing stars, until the host revives us
+var _knock_k := 0.0
+var _stars: Node3D
+var _gun: Node3D
+var _gun_kick := 0.0
+var _shot_cd := 0.0
+var _splat: Node3D
+var _splat_t := 0.0
 
 
 func _ready() -> void:
@@ -84,6 +94,27 @@ func _process(delta: float) -> void:
 	_t += delta
 	_animate(delta)
 	_footsteps()
+	_shot_cd -= delta
+	# knocked flat: tip over backwards with stars going round
+	_knock_k = move_toward(_knock_k, 1.0 if knocked else 0.0, delta * (3.0 if knocked else 2.0))
+	if _model != null:
+		_model.rotation.x = -_knock_k * 1.45
+		_model.position.y = -_knock_k * 0.25
+	if _stars != null:
+		_stars.visible = _knock_k > 0.5
+		_stars.rotation.y += delta * 4.0
+	if camera != null:
+		camera.position.y = lerpf(EYE_HEIGHT, 0.45, _knock_k)
+		camera.rotation.z = _knock_k * 0.5
+	if _gun != null:
+		_gun_kick = move_toward(_gun_kick, 0.0, delta * 5.0)
+		_gun.position = _gun.get_meta("rest") + Vector3(0, _gun_kick * 0.05, _gun_kick * 0.14)
+		_gun.rotation.x = _gun_kick * 0.35
+	if _splat != null:
+		_splat_t -= delta
+		if _splat_t <= 0.0:
+			_splat.queue_free()
+			_splat = null
 	if camera != null:
 		_shake = maxf(_shake - delta * 1.6, 0.0)
 		var k := _shake * _shake
@@ -119,6 +150,81 @@ func add_necklace() -> void:
 ## Screen shake (0..1). Adds up, so a big bang on top of digging hits harder.
 func add_shake(amount: float) -> void:
 	_shake = clampf(_shake + amount, 0.0, 1.0)
+
+
+func set_knocked(on: bool) -> void:
+	knocked = on
+	if on and _stars == null:
+		_stars = Node3D.new()
+		_stars.position = Vector3(0, 0.75, 0.9)
+		add_child(_stars)
+		for k in 4:
+			var star := Build.sphere_mesh(0.07, Color(1.0, 0.85, 0.2), 6)
+			star.material_override = Build.emissive(Color(1.0, 0.85, 0.2), 1.2)
+			var a := TAU * k / 4.0
+			star.position = Vector3(cos(a) * 0.35, 0, sin(a) * 0.35)
+			_stars.add_child(star)
+
+
+## Holding the crew's shotgun (or not). First person: it sits in view.
+func set_gun(on: bool) -> void:
+	if on == (_gun != null):
+		return
+	if not on:
+		_gun.queue_free()
+		_gun = null
+		return
+	_gun = Props.shotgun()
+	if camera != null:
+		_gun.set_meta("rest", Vector3(0.24, -0.26, -0.42))
+		camera.add_child(_gun)
+	else:
+		_gun.set_meta("rest", Vector3(0.28, 1.2, -0.35))
+		add_child(_gun)
+	_gun.position = _gun.get_meta("rest")
+
+
+func has_gun() -> bool:
+	return _gun != null
+
+
+## Bang. Purely visual; the host works out what got hit.
+func play_shot() -> void:
+	_gun_kick = 1.0
+	if camera != null:
+		add_shake(0.5)
+	var muzzle := muzzle_position()
+	Fx.muzzle(get_parent(), muzzle)
+	Sfx.play("bang", muzzle, 2.0, 0.06)
+
+
+func muzzle_position() -> Vector3:
+	if _gun != null:
+		return _gun.global_transform * Vector3(0, 0.04, -0.82)
+	return hand_position()
+
+
+## A gull's parting gift, sat on top of your hat for a while.
+func add_splat() -> void:
+	_splat_t = 25.0
+	if _splat != null or _model == null or _model.head == null:
+		return
+	_splat = Node3D.new()
+	_splat.position = Vector3(0.05, 0.5, 0.02)
+	_model.head.add_child(_splat)
+	var blob := Build.sphere_mesh(0.13, Color(0.97, 0.97, 0.92), 10)
+	blob.scale = Vector3(1.2, 0.45, 1.0)
+	_splat.add_child(blob)
+	for k in 3:
+		var drip := Build.sphere_mesh(0.045, Color(0.97, 0.97, 0.92), 6)
+		drip.scale = Vector3(1.0, 1.8, 1.0)
+		drip.position = Vector3(-0.1 + k * 0.1, -0.08 - k * 0.03, 0.08 - k * 0.05)
+		_splat.add_child(drip)
+	var dark := Build.sphere_mesh(0.04, Color(0.35, 0.33, 0.25), 6)
+	dark.position = Vector3(0.03, 0.04, 0.0)
+	_splat.add_child(dark)
+	if is_multiplayer_authority():
+		_model._shadow_only(_splat)
 
 
 func _footsteps() -> void:
@@ -213,15 +319,20 @@ func _physics_process(delta: float) -> void:
 		_send_crane_input(active)
 		if active and Input.is_action_just_pressed("let_go"):
 			world.rpc_id(1, "request_let_go")
+	elif knocked:
+		_walk(delta, false)
 	else:
 		if _was_seated:
 			global_position = world.crane.cab_exit_global()
 		_walk(delta, active)
 		if active and Input.is_action_just_pressed("dig"):
-			_try_dig()
+			if has_gun():
+				_try_shoot()
+			else:
+				_try_dig()
 	_was_seated = seated
 
-	if active:
+	if active and not knocked:
 		if Input.is_action_just_pressed("interact"):
 			world.local_interact()
 		for i in SIGNALS.size():
@@ -267,6 +378,14 @@ func _send_crane_input(active: bool) -> void:
 		v.y = Input.get_axis("move_back", "move_forward")
 		v.z = Input.get_axis("winch_down", "winch_up")
 	world.rpc_id(1, "crane_input", v)
+
+
+func _try_shoot() -> void:
+	if _shot_cd > 0.0:
+		return
+	_shot_cd = SHOT_COOLDOWN
+	play_shot()
+	world.rpc_id(1, "request_shoot", camera.global_position, look_direction())
 
 
 func _try_dig() -> void:

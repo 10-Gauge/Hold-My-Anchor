@@ -15,6 +15,7 @@ var _phase := "wait"
 var _rest_t := 0.0
 var _money_before := 0
 var _find_index := -1
+var _step := 0
 
 
 func _log(msg: String) -> void:
@@ -213,10 +214,92 @@ func _physics_process(delta: float) -> void:
 		"whale":
 			if world.whales_saved == 1 and world.money > _money_before:
 				_log("whale saved, +$%d" % (world.money - _money_before))
-				world.tide_time_left = 0.05
-				_goto("flood")
+				# keep the flock from doing anything random while we test
+				world.gulls._attack_cd = 999.0
+				world.gulls._poop_cd = 999.0
+				_step = 0
+				_goto("gulls")
 			elif _phase_t > 15.0:
 				_finish(false, "whale never got back to sea (z %.1f, pushers %d)" % [world.whale.global_position.z, world.whale.pushers])
+
+		"gulls":
+			var me = world.player_node(1)
+			match _step:
+				0:
+					if world.gulls.total() == 0:
+						_finish(false, "no gulls at low tide")
+						return
+					me.global_position = Vector3(8.0, 0.2, -20.0)
+					me.velocity = Vector3.ZERO
+					world.gull_peck(1, me.global_position + Vector3(0, 1.6, 0))
+					world.gull_peck(1, me.global_position + Vector3(0, 1.6, 0))
+					if int(world.health.get(1, 0)) != 60:
+						_finish(false, "two pecks should leave 60 health, got %s" % str(world.health.get(1)))
+						return
+					world.gulls._add_drop(me.global_position + Vector3(0, 5.0, 0), Vector3.ZERO, 1)
+					_step = 1
+					_phase_t = 0.0
+				1:
+					me.global_position = Vector3(8.0, 0.2, -20.0)
+					if int(world.health.get(1, 0)) == 55:
+						_log("pecked twice and pooped on, health 55")
+						me.global_position = Vector3(world.MEDKIT_POS.x, world.DECK_Y + 0.1, 0.9)
+						me.rotation.y = 0.0
+						me.velocity = Vector3.ZERO
+						_money_before = world.money
+						_step = 2
+						_phase_t = 0.0
+					elif _phase_t > 4.0:
+						_finish(false, "gull dropping never landed (health %s)" % str(world.health.get(1)))
+				2:
+					if _phase_t > 0.3:
+						world.request_interact()
+						if int(world.health.get(1, 0)) != 100 or world.money != _money_before - world.MEDKIT_COST:
+							_finish(false, "med kit didn't heal (health %s, $%d -> $%d)" % [str(world.health.get(1)), _money_before, world.money])
+							return
+						_log("med kit patched us up for $%d" % world.MEDKIT_COST)
+						me.global_position = Vector3(8.0, 0.2, -20.0)
+						for k in 5:
+							world.gull_peck(1, me.global_position + Vector3(0, 1.6, 0))
+						if not world.knocked.has(1) or not me.knocked:
+							_finish(false, "five pecks should knock a sailor out")
+							return
+						_step = 3
+						_phase_t = 0.0
+				3:
+					if not world.knocked.has(1):
+						if int(world.health.get(1, 0)) != 100 or not world.on_deck(me.global_position) or me.knocked:
+							_finish(false, "revive went wrong (health %s, on deck %s)" % [str(world.health.get(1)), str(world.on_deck(me.global_position))])
+							return
+						_log("knocked out and back on deck after %.1f s" % _phase_t)
+						world.has_shotgun = true
+						me.global_position = Vector3(world.RACK_POS.x + 0.3, world.DECK_Y + 0.1, 0.9)
+						me.rotation.y = 0.0
+						me.velocity = Vector3.ZERO
+						_step = 4
+						_phase_t = 0.0
+					elif _phase_t > 8.0:
+						_finish(false, "never got revived")
+				4:
+					if _phase_t > 0.3:
+						world.request_interact()
+						if world.gun_holder != 1:
+							_finish(false, "couldn't take the shotgun off the rack")
+							return
+						var g: Dictionary = world.gulls._gulls[0]
+						var origin: Vector3 = me.global_position + Vector3(0, 1.55, 0)
+						g["mode"] = 0
+						g["pos"] = origin + Vector3(3.0, 6.0, -12.0)
+						g["center"] = g["pos"]
+						g["radius"] = 0.01
+						var alive_before: int = world.gulls.alive_count()
+						world.request_shoot(origin, (g["pos"] - origin).normalized())
+						if world.gulls.alive_count() != alive_before - 1:
+							_finish(false, "shot missed a sitting gull (%d alive)" % world.gulls.alive_count())
+							return
+						_log("took the shotgun and dropped a gull (%d left)" % world.gulls.alive_count())
+						world.tide_time_left = 0.05
+						_goto("flood")
 
 		"flood":
 			if world.tide_state == "high":

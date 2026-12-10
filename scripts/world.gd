@@ -14,6 +14,8 @@ const JunkHeap := preload("res://scripts/art/junk_heap.gd")
 const StashCrate := preload("res://scripts/art/stash_crate.gd")
 const DronesScript := preload("res://scripts/drones.gd")
 const WhaleScript := preload("res://scripts/whale.gd")
+const GullsScript := preload("res://scripts/gulls.gd")
+const CrittersScript := preload("res://scripts/art/critters.gd")
 
 const DECK_Y := 2.0
 const BARGE_SIZE := Vector3(10.0, 2.0, 16.0)
@@ -25,6 +27,30 @@ const HEAP_POS := Vector3(0.2, DECK_Y + 0.05, 6.75)
 const STASH_REACH := 2.4
 const DOCK_POS := Vector3(-2.8, DECK_Y + 2.55, -1.2)  # drone pads on the wheelhouse roof
 const HEAP_PER_HAUL := 3
+const MAX_HEALTH := 100
+const POOP_DAMAGE := 5
+const KO_SECONDS := 4.5
+const MEDKIT_POS := Vector3(-3.85, DECK_Y + 1.0, -0.02)  # on the front of the wheelhouse
+const MEDKIT_REACH := 1.5
+const MEDKIT_COST := 5
+const RACK_POS := Vector3(-1.75, DECK_Y + 0.95, 0.0)
+const RACK_REACH := 1.5
+const METAL_KINDS := ["car", "safe", "vending"]
+const BARKS_PECKED := [
+	"A gull just pecked %s right on the noggin!",
+	"%s got a beak to the skull. Bloody birds.",
+	"Ow! That gull's got it in for %s.",
+]
+const BARKS_POOPED := [
+	"A gull crapped on %s. Right on the hat.",
+	"Direct hit on %s! The gulls are cheering.",
+	"%s has been christened by a seagull.",
+]
+const BARKS_KO := [
+	"%s got done in by a seagull. Back on deck in a jiffy, nothing lost.",
+	"%s is out cold. The gulls are doing a little dance.",
+	"Man down! %s will be fine after a sit on the deck.",
+]
 const SNAPSHOT_RATE := 20.0
 const DIG_COOLDOWN_MS := 300
 const DIG_REACH := 4.0
@@ -88,6 +114,14 @@ var stash_crate: StashCrate
 var drones: DronesScript
 var whale: WhaleScript
 var whales_saved := 0
+var gulls: GullsScript
+var health: Dictionary = {}  # peer -> hp
+var knocked: Dictionary = {}  # host: peer -> true while out cold
+var has_shotgun := false
+var gun_holder := 0
+var _metal_hauls := 0
+var _last_shot_ms: Dictionary = {}
+var _rack_gun: Node3D
 
 var tide_state := "high"  # high, draining, low, flooding
 var tide_time_left := 0.0
@@ -135,6 +169,10 @@ func _ready() -> void:
 	_rng.randomize()
 	add_child(SceneryScript.new())
 	_build_tide_water()
+	var critters := CrittersScript.new()
+	critters.name = "Critters"
+	critters.world = self
+	add_child(critters)
 	_build_bell_and_shop()
 	stash_crate = StashCrate.new()
 	stash_crate.name = "StashCrate"
@@ -151,6 +189,10 @@ func _ready() -> void:
 	whale = WhaleScript.new()
 	whale.name = "Whale"
 	add_child(whale)
+	gulls = GullsScript.new()
+	gulls.name = "Gulls"
+	gulls.world = self
+	add_child(gulls)
 	heap = JunkHeap.new()
 	heap.name = "JunkHeap"
 	heap.position = HEAP_POS
@@ -276,6 +318,43 @@ func _build_bell_and_shop() -> void:
 	text.rotation.y = PI
 	shop.add_child(text)
 	add_child(Build.static_collider(Vector3(0.3, 1.6, 1.7), SHOP_POS + Vector3(0, -0.3, 0)))
+
+	# first-aid box on the front of the wheelhouse
+	var kit := Props.medkit()
+	kit.position = MEDKIT_POS
+	kit.rotation.y = -PI / 2
+	add_child(kit)
+	var kit_label := Label3D.new()
+	kit_label.text = "FIRST AID  $%d" % MEDKIT_COST
+	kit_label.font_size = 28
+	kit_label.outline_size = 8
+	kit_label.pixel_size = 0.005
+	kit_label.position = MEDKIT_POS + Vector3(0, 0.36, 0.08)
+	add_child(kit_label)
+
+	# gun rack: two pegs, and the shotgun on them once somebody finds it
+	var rack := Node3D.new()
+	rack.name = "GunRack"
+	rack.position = RACK_POS
+	add_child(rack)
+	var board2 := Build.box_mesh(Vector3(1.0, 0.3, 0.04), Props.WOOD_DARK)
+	rack.add_child(board2)
+	for sx in [-0.32, 0.32]:
+		var peg := Build.box_mesh(Vector3(0.05, 0.06, 0.16), Props.WOOD)
+		peg.position = Vector3(sx, -0.04, 0.09)
+		rack.add_child(peg)
+	_rack_gun = Props.shotgun()
+	_rack_gun.rotation.y = PI / 2
+	_rack_gun.position = Vector3(0.1, 0.02, 0.12)
+	_rack_gun.visible = false
+	rack.add_child(_rack_gun)
+	var rack_label := Label3D.new()
+	rack_label.text = "GULL CONTROL"
+	rack_label.font_size = 26
+	rack_label.outline_size = 8
+	rack_label.pixel_size = 0.005
+	rack_label.position = Vector3(0, 0.26, 0.04)
+	rack.add_child(rack_label)
 
 
 func _in_drop_zone(p: Vector3) -> bool:
@@ -417,6 +496,8 @@ func _sync_players() -> void:
 		if not Net.roster.has(cid):
 			if hook_holder == cid:
 				hook_holder = 0
+			if gun_holder == cid:
+				gun_holder = 0
 			if multiplayer.is_server() and crane.operator_id == cid:
 				crane.operator_id = 0
 			child.queue_free()
@@ -470,6 +551,7 @@ func _physics_process(delta: float) -> void:
 	_server_hook_guiding()
 	_server_check_break_free()
 	drones.server_step(delta)
+	_server_gulls(delta)
 	if whale.server_step(delta, _player_nodes()):
 		_whale_saved()
 	_check_accum += delta
@@ -541,6 +623,7 @@ func _begin_low_tide() -> void:
 	_spawn_finds.rpc(_finds_seed, _finds_count)
 	_toast.rpc(BARKS_TIDE_OUT.pick_random())
 	_fx.rpc("horn", Vector3.ZERO)
+	gulls.spawn(mini(3 + tide_number, 9))
 	# now and then something big washes up
 	if tide_number == 2 or (tide_number > 2 and _rng.randf() < 0.3):
 		var spot := Vector3(_rng.randf_range(-22.0, 22.0), 0, _rng.randf_range(-52.0, -44.0))
@@ -562,6 +645,7 @@ func _end_tide() -> void:
 	if whale.active and not whale.leaving:
 		whale.release()
 		_toast.rpc("The tide floated the whale off. Push it out yourselves next time for a reward!")
+	gulls.clear()
 	var left := finds.remaining()
 	_clear_finds.rpc()
 	var earned := money - _tide_start_money
@@ -668,6 +752,15 @@ func _server_check_delivery() -> void:
 		if bonus > 0:
 			msg += " ...and $%d inside it!" % bonus
 		_toast.rpc(msg)
+		if not has_shotgun and METAL_KINDS.has(s.kind):
+			_metal_hauls += 1
+			if _metal_hauls >= 2 or _rng.randf() < 0.45:
+				has_shotgun = true
+				var from := s.item_name
+				get_tree().create_timer(2.8).timeout.connect(func() -> void:
+					_banner.rpc("AN OLD RUSTY SHOTGUN!", "It was in the %s. It's on the gun rack by the wheelhouse." % from)
+					_toast.rpc("Found a rusty old shotgun in the %s! Grab it off the rack and sort those bloody gulls out." % from)
+					_fx.rpc("clunk", RACK_POS))
 		_fx.rpc("confetti", s.global_position + Vector3(0, 1.0, 0))
 		_cash_pop.rpc(s.global_position + Vector3(0, 2.0, 0), s.value + bonus)
 		get_tree().create_timer(2.5).timeout.connect(_stow_delivered.bind(i))
@@ -761,6 +854,25 @@ func request_interact() -> void:
 		if hook_holder == id:
 			hook_holder = 0
 		_toast.rpc("%s is on the crane. God help us." % who)
+		return
+
+	if p.hand_position().distance_to(MEDKIT_POS) < MEDKIT_REACH or p.global_position.distance_to(MEDKIT_POS) < MEDKIT_REACH:
+		_use_medkit(id)
+		return
+
+	if p.hand_position().distance_to(RACK_POS) < RACK_REACH or p.global_position.distance_to(RACK_POS) < RACK_REACH:
+		if not has_shotgun:
+			_private_toast.rpc_id(id, "An empty gun rack. Somebody must've lost a gun in the metal junk out there...")
+		elif gun_holder == id:
+			gun_holder = 0
+			_toast.rpc("%s put the shotgun back on the rack." % who)
+			_fx.rpc("clunk", RACK_POS)
+		elif gun_holder == 0:
+			gun_holder = id
+			_toast.rpc("%s grabbed the shotgun. Gulls, you've been warned." % who)
+			_fx.rpc("clunk", RACK_POS)
+		else:
+			_private_toast.rpc_id(id, "%s has the shotgun." % Net.player_name(gun_holder))
 		return
 
 	if near_bell(p.hand_position()):
@@ -884,6 +996,177 @@ func request_buy(track_id: String) -> void:
 
 # --- Messages from the host (run everywhere) ------------------------------------------
 
+@rpc("any_peer", "call_local", "reliable")
+func request_shoot(origin: Vector3, dir: Vector3) -> void:
+	if not multiplayer.is_server():
+		return
+	var id := _sender()
+	if gun_holder != id or knocked.has(id):
+		return
+	var now := Time.get_ticks_msec()
+	if now - int(_last_shot_ms.get(id, 0)) < 600:
+		return
+	_last_shot_ms[id] = now
+	_shot.rpc(id)
+	var before := gulls.alive_count()
+	var hits := gulls.shoot(origin, dir)
+	for h in hits:
+		_gull_fx.rpc("killed", h, id)
+	if not hits.is_empty():
+		if gulls.alive_count() == 0 and before > 0:
+			_banner.rpc("SKY'S CLEAR!", "%s saw off every gull. Peace and quiet till next tide." % Net.player_name(id))
+		elif hits.size() > 1:
+			_toast.rpc("%s got %d gulls with one shot!" % [Net.player_name(id), hits.size()])
+
+
+@rpc("authority", "call_local", "reliable")
+func _shot(shooter: int) -> void:
+	if shooter == multiplayer.get_unique_id():
+		return  # already played it locally the moment they clicked
+	var p := player_node(shooter)
+	if p != null:
+		p.play_shot()
+
+
+## Host: which sailors the gulls can bother right now.
+func _server_gulls(delta: float) -> void:
+	if gulls.total() == 0:
+		return
+	var targets := {}
+	var everyone := {}
+	for id in Net.roster.keys():
+		var p := player_node(id)
+		if p == null or knocked.has(id) or crane.operator_id == id:
+			continue
+		everyone[id] = p
+		if tide_state == "low" and not on_deck(p.global_position):
+			targets[id] = p
+	if tide_state != "low":
+		everyone = {}
+	gulls.server_step(delta, targets, everyone)
+
+
+## Host: called by the gulls when one connects.
+func gull_peck(id: int, pos: Vector3) -> void:
+	if knocked.has(id):
+		return
+	_hurt(id, GullsScript.DAMAGE, pos, "peck")
+
+
+func gull_poop_hit(id: int, pos: Vector3) -> void:
+	if knocked.has(id):
+		return
+	var p := player_node(id)
+	var dmg := 0 if p == null or on_deck(p.global_position) else POOP_DAMAGE
+	_hurt(id, dmg, pos, "poop")
+
+
+## Host: screeches, misses and splats, for everyone to hear.
+func gull_event(kind: String, pos: Vector3, id: int) -> void:
+	_gull_fx.rpc(kind, pos, id)
+
+
+func _hurt(id: int, amount: int, pos: Vector3, kind: String) -> void:
+	var hp := maxi(int(health.get(id, MAX_HEALTH)) - amount, 0)
+	health[id] = hp
+	_ouch.rpc(id, pos, kind)
+	var who := Net.player_name(id)
+	if hp <= 0:
+		_knock_out(id)
+	elif kind == "peck":
+		_toast.rpc(BARKS_PECKED.pick_random() % who)
+	elif kind == "poop":
+		_toast.rpc(BARKS_POOPED.pick_random() % who)
+
+
+func _knock_out(id: int) -> void:
+	knocked[id] = true
+	if hook_holder == id:
+		hook_holder = 0
+	_knocked.rpc(id, true)
+	_toast.rpc(BARKS_KO.pick_random() % Net.player_name(id))
+	get_tree().create_timer(KO_SECONDS).timeout.connect(func() -> void:
+		knocked.erase(id)
+		health[id] = MAX_HEALTH
+		_knocked.rpc(id, false)
+		if Net.roster.has(id):
+			_revived.rpc_id(id))
+
+
+func _use_medkit(id: int) -> void:
+	var hp := int(health.get(id, MAX_HEALTH))
+	if hp >= MAX_HEALTH:
+		_private_toast.rpc_id(id, "You're fit as a fiddle. Save the plasters.")
+		return
+	var cost := MEDKIT_COST if money >= MEDKIT_COST else 0
+	money -= cost
+	health[id] = MAX_HEALTH
+	var who := Net.player_name(id)
+	_toast.rpc("%s patched themselves up%s." % [who, " (-$%d)" % cost if cost > 0 else " (on the house, we're skint)"])
+	_fx.rpc("heal", MEDKIT_POS + Vector3(0, 0.2, 0.4))
+
+
+@rpc("authority", "call_local", "reliable")
+func _ouch(id: int, pos: Vector3, kind: String) -> void:
+	var p := player_node(id)
+	var local := id == multiplayer.get_unique_id()
+	match kind:
+		"peck":
+			Sfx.play("peck", pos, 2.0)
+			Sfx.play("squawk", pos, 0.0, 0.15)
+			Sfx.play("grunt", pos, -2.0, 0.25, "Voice")
+			Fx.feathers(self, pos)
+			if local:
+				hud.hurt()
+				if p != null:
+					p.add_shake(0.45)
+		"poop":
+			Sfx.play("splat", pos, 2.0)
+			if p != null:
+				p.add_splat()
+			if local:
+				hud.splat()
+
+
+@rpc("authority", "call_local", "reliable")
+func _gull_fx(kind: String, pos: Vector3, id: int) -> void:
+	match kind:
+		"screech":
+			Sfx.play("squawk", pos, 6.0, 0.1)
+		"miss":
+			Sfx.play("squawk", pos, 0.0, 0.2)
+			if id == multiplayer.get_unique_id():
+				hud.toast("Dodged it!")
+		"poop":
+			Sfx.play("gull", pos, -2.0, 0.2)
+		"splat":
+			Sfx.play("splat", pos, -6.0)
+			Fx.pickup(self, pos)
+		"killed":
+			Fx.feathers(self, pos)
+			Sfx.play("squawk", pos, 2.0, 0.3)
+
+
+@rpc("authority", "call_local", "reliable")
+func _knocked(id: int, on: bool) -> void:
+	var p := player_node(id)
+	if p != null:
+		p.set_knocked(on)
+	if id == multiplayer.get_unique_id():
+		hud.knocked(on)
+	if on and p != null:
+		Sfx.play("groan", p.global_position, 0.0, 0.2)
+
+
+@rpc("authority", "call_local", "reliable")
+func _revived() -> void:
+	var me := local_player()
+	if me != null:
+		me.global_position = spawn_point(me.peer_id)
+		me.velocity = Vector3.ZERO
+	hud.toast("You come round on deck with a sore head. Nothing lost.")
+
+
 @rpc("authority", "call_local", "reliable")
 func _toast(text: String) -> void:
 	hud.toast(text)
@@ -939,6 +1222,9 @@ func _fx(kind: String, pos: Vector3) -> void:
 		"stow":
 			Fx.dust(self, pos)
 			Sfx.play("thud", pos, -2.0)
+		"heal":
+			Fx.heal(self, pos)
+			Sfx.play("heal", pos, 0.0, 0.0)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1070,6 +1356,8 @@ func get_save_data() -> Dictionary:
 		"hauls": hauls,
 		"finds_stashed": finds_stashed,
 		"whales_saved": whales_saved,
+		"has_shotgun": has_shotgun,
+		"metal_hauls": _metal_hauls,
 		"tide_number": tide_number,
 		"upgrades": upgrades,
 		"crane": {"yaw": crane.yaw, "boom": crane.boom_length, "rope": crane.rope_length},
@@ -1102,6 +1390,8 @@ func _load_from_save() -> bool:
 	hauls = int(w.get("hauls", 0))
 	finds_stashed = int(w.get("finds_stashed", 0))
 	whales_saved = int(w.get("whales_saved", 0))
+	has_shotgun = bool(w.get("has_shotgun", false))
+	_metal_hauls = int(w.get("metal_hauls", 0))
 	stash_crate.set_total(finds_stashed)
 	tide_number = int(w.get("tide_number", 0))
 	var saved_upgrades: Dictionary = w.get("upgrades", {})
@@ -1152,6 +1442,7 @@ func _send_snapshot() -> void:
 		items, attached_index, crane.operator_id, hook_holder, crane.tension_kg, crane.stalled,
 		money, hauls, tide_state, tide_time_left, tide_total, tide_number,
 		finds_stashed, drones_state(), whale.state(), whales_saved,
+		health, has_shotgun, gun_holder, gulls.state(),
 	]
 	for id in Net.roster.keys():
 		if id == 1:
@@ -1203,6 +1494,10 @@ func _snapshot(s: Array) -> void:
 	apply_drones_state(s[17])
 	whale.apply_state(s[18])
 	whales_saved = s[19]
+	health = s[20]
+	has_shotgun = s[21]
+	gun_holder = s[22]
+	gulls.apply_state(s[23])
 	if not _has_snapshot:
 		_has_snapshot = true
 		crane.hook.global_transform = _net_hook_xf
@@ -1225,6 +1520,10 @@ func _process(delta: float) -> void:
 	_update_hud()
 	_update_heap()
 	_update_audio(delta)
+	for p in players_root.get_children():
+		if p is PlayerScript:
+			(p as PlayerScript).set_gun(gun_holder == (p as PlayerScript).peer_id)
+	_rack_gun.visible = has_shotgun and gun_holder == 0
 	if whales_saved > 0:
 		for p in players_root.get_children():
 			if p is PlayerScript and not (p as PlayerScript).has_necklace():
@@ -1275,7 +1574,7 @@ func _local_pickups(delta: float) -> void:
 	if _pick_cooldown > 0.0 or tide_state != "low":
 		return
 	var me := local_player()
-	if me == null or my_bag_count >= bag_capacity():
+	if me == null or me.knocked or my_bag_count >= bag_capacity():
 		return
 	var idx := finds.nearest(me.global_position, pickup_radius())
 	if idx >= 0:
@@ -1293,6 +1592,7 @@ func _update_hud() -> void:
 		_shop.refresh(money, upgrades)
 	hud.set_tide(tide_state, tide_time_left, tide_total)
 	hud.set_bag(my_bag_count, bag_capacity(), my_bag_worth)
+	hud.set_health(int(health.get(multiplayer.get_unique_id(), MAX_HEALTH)), MAX_HEALTH)
 
 	var me := local_player()
 	if me == null:
@@ -1319,6 +1619,21 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	var pos := me.global_position
 	if near_shop(pos):
 		return "[E] Browse the shop"
+	var hand0 := me.hand_position()
+	if hand0.distance_to(MEDKIT_POS) < MEDKIT_REACH or pos.distance_to(MEDKIT_POS) < MEDKIT_REACH:
+		if int(health.get(my_id, MAX_HEALTH)) >= MAX_HEALTH:
+			return "The first-aid box. You're fit as a fiddle."
+		return "[E] Patch yourself up ($%d)" % MEDKIT_COST
+	if hand0.distance_to(RACK_POS) < RACK_REACH or pos.distance_to(RACK_POS) < RACK_REACH:
+		if not has_shotgun:
+			return "An empty gun rack. Something out in the metal junk might fit it."
+		if gun_holder == my_id:
+			return "[E] Put the shotgun back"
+		if gun_holder == 0:
+			return "[E] Take the rusty shotgun"
+		return "%s has the shotgun." % Net.player_name(gun_holder)
+	if me.has_gun():
+		return "[Click] Shoot the gulls (%d left)   ·   Put it back on the rack to dig" % gulls.alive_count()
 	if whale.active and not whale.leaving and whale._skin_distance(pos) < 4.0:
 		return "THE WHALE!  Walk into it to push it toward the sea (%d pushing)   ·   [E] Splash it with water (%d%% wet)" % [whale.pushers, int(whale.wetness * 100.0)]
 	if near_stash(pos) and my_bag_count == 0:
