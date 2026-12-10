@@ -43,6 +43,10 @@ func _ready() -> void:
 	label.position = Vector3(0, 0.33, -0.455)
 	label.rotation.y = PI
 	add_child(label)
+	var label2 := label.duplicate() as Label3D
+	label2.position = Vector3(0.555, 0.33, 0)
+	label2.rotation.y = PI / 2
+	add_child(label2)
 	# lid propped open behind it
 	_lid = Node3D.new()
 	_lid.position = Vector3(0, 0.68, 0.43)
@@ -60,20 +64,23 @@ func _ready() -> void:
 	dome.height = 1.0
 	_pile_mesh = MeshInstance3D.new()
 	_pile_mesh.mesh = dome
-	_pile_mesh.material_override = Build.mat(Color(0.62, 0.5, 0.3), 0.6, 0.3)
+	_pile_mesh.material_override = Build.mat(Color(0.66, 0.52, 0.3), 0.8, 0.0, Build.Pattern.STONE)
 	_pile_mesh.scale = Vector3(1.85, 0.5, 1.45)
 	_pile.add_child(_pile_mesh)
 	# glints of treasure poking out
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
-	for i in 14:
+	for i in 36:
 		var bit: MeshInstance3D
 		var c: Color = [Color(0.95, 0.78, 0.25), Color(0.85, 0.85, 0.9), Color(0.3, 0.6, 0.4), Color(0.7, 0.3, 0.25)][i % 4]
 		if i % 3 == 0:
 			bit = Build.cylinder_mesh(0.07, 0.02, c, 10)
 		else:
 			bit = Build.box_mesh(Vector3(0.12, 0.05, 0.08), c, 0.4)
-		bit.position = Vector3(rng.randf_range(-0.35, 0.35), 0.22, rng.randf_range(-0.27, 0.27))
+		var bx := rng.randf_range(-0.4, 0.4)
+		var bz := rng.randf_range(-0.3, 0.3)
+		var dome_y := 0.25 * sqrt(maxf(0.0, 1.0 - (bx * bx) / 0.2 - (bz * bz) / 0.12))
+		bit.position = Vector3(bx, dome_y, bz)
 		bit.rotation = Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(-PI, PI), 0)
 		_pile.add_child(bit)
 	_set_fill(0.0)

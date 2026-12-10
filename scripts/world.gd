@@ -123,6 +123,7 @@ var _last_rope := 0.0
 var _groan_cd := 0.0
 var _gull_cd := 4.0
 var _heap_ready := false
+var _shop_money := -1
 
 # client-side smoothing targets
 var _net_hook_xf := Transform3D()
@@ -1287,6 +1288,9 @@ func _update_hud() -> void:
 	for id in Net.roster.keys():
 		crew.append(Net.roster[id]["name"])
 	hud.set_info(money, hauls, tide_number, crew)
+	if shop_open() and money != _shop_money:
+		_shop_money = money
+		_shop.refresh(money, upgrades)
 	hud.set_tide(tide_state, tide_time_left, tide_total)
 	hud.set_bag(my_bag_count, bag_capacity(), my_bag_worth)
 

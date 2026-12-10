@@ -89,9 +89,9 @@ static func sparkle(parent: Node, pos: Vector3) -> void:
 
 ## Heavy thing hits the deck.
 static func dust(parent: Node, pos: Vector3) -> void:
-	_burst(parent, pos, 24, 1.2, _blob_mesh(0.15, true),
-		_grad([Color(0.75, 0.68, 0.58, 0.6), Color(0.6, 0.55, 0.5, 0.5)]),
-		Vector2(1.0, 2.5), 85.0, Vector3(0, 0.3, 0), Vector2(0.8, 2.0))
+	_burst(parent, pos, 12, 0.6, _blob_mesh(0.09, true),
+		_grad([Color(0.78, 0.7, 0.6, 0.45), Color(0.65, 0.6, 0.55, 0.3)]),
+		Vector2(0.8, 1.8), 85.0, Vector3(0, 0.4, 0), Vector2(0.6, 1.3))
 
 
 ## Haul delivered.

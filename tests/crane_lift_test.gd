@@ -140,6 +140,7 @@ func _physics_process(delta: float) -> void:
 			crane.set_operator_input(Vector3(0, 0, 1))
 			if world.money - _money_before >= car.value:
 				_log("car hauled aboard, money = $%d" % world.money)
+				crane.operator_id = 0
 				_goto("find")
 			elif _phase_t > 10.0:
 				_finish(false, "no payout; car at %s, buried=%s" % [str(car.global_position), car.buried])

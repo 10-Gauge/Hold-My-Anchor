@@ -62,7 +62,7 @@ func _draw() -> void:
 
 	# rope hanging from the end of ANCHOR, swinging a little
 	var swing := sin(_t * 1.3) * 0.12
-	var hang := Vector2(632, 268)
+	var hang := Vector2(8, 272)
 	var length := 34.0
 	var end := hang + Vector2(sin(swing), cos(swing)) * length
 	_rope(hang, end, 6.0)

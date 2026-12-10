@@ -89,6 +89,32 @@ func _run() -> void:
 		await _capture("%02d_%s" % [i, spot[0]])
 		i += 1
 
+	# crew line-up on deck, for checking faces
+	var names := ["Barnacle Bill", "Squid", "Nan", "Gristle", "Moby"]
+	for k in names.size():
+		var p = PlayerScript.new()
+		p.name = "LineUp%d" % k
+		p.peer_id = 910 + k * 3
+		p.display_name = names[k]
+		p.crew_color = [Color(0.85, 0.2, 0.2), Color(0.2, 0.5, 0.9), Color(0.3, 0.7, 0.3), Color(0.95, 0.65, 0.15), Color(0.6, 0.35, 0.75)][k]
+		p.world = world
+		p.peg_leg = 1 if k == 2 else 0
+		p.set_multiplayer_authority(910 + k * 3)
+		p.position = Vector3(-2.4 + k * 1.2, 2.0, 4.6)
+		p.rotation.y = PI + (k - 2) * 0.12
+		world.players_root.add_child(p)
+	cam.fov = 50
+	cam.global_position = Vector3(0.0, 3.4, 8.2)
+	cam.look_at(Vector3(0.0, 3.0, 4.6), Vector3.UP)
+	await _wait(1.0)
+	await _capture("%02d_crew" % i)
+	i += 1
+	cam.global_position = Vector3(3.2, 3.2, 7.0)
+	cam.look_at(Vector3(-0.6, 3.0, 4.6), Vector3.UP)
+	await _wait(0.6)
+	await _capture("%02d_crew_side" % i)
+	i += 1
+
 	# the stern: junk heap and finds crate, with drones out working
 	world.hauls = 9
 	world.finds_stashed = 90
@@ -107,7 +133,9 @@ func _run() -> void:
 	await _capture("%02d_finds_crate" % i)
 	i += 1
 	var d0 = world.drones._drones[0]["node"]
-	cam.global_position = d0.global_position + Vector3(1.6, 0.8, 1.6)
+	var away: Vector3 = d0.global_position - Vector3(0, d0.global_position.y, 0)
+	away = away.normalized() if away.length() > 0.1 else Vector3(1, 0, 0)
+	cam.global_position = d0.global_position + away * 2.2 + Vector3(0, 0.6, 0)
 	cam.look_at(d0.global_position, Vector3.UP)
 	await _wait(0.1)
 	await _capture("%02d_drone" % i)
@@ -134,32 +162,6 @@ func _run() -> void:
 	cam.look_at(Vector3(-13.5, 1.0, -29.0), Vector3.UP)
 	await _wait(1.0)
 	await _capture("%02d_whale" % i)
-	i += 1
-
-	# crew line-up on deck, for checking faces
-	var names := ["Barnacle Bill", "Squid", "Nan", "Gristle", "Moby"]
-	for k in names.size():
-		var p = PlayerScript.new()
-		p.name = "LineUp%d" % k
-		p.peer_id = 910 + k * 3
-		p.display_name = names[k]
-		p.crew_color = [Color(0.85, 0.2, 0.2), Color(0.2, 0.5, 0.9), Color(0.3, 0.7, 0.3), Color(0.95, 0.65, 0.15), Color(0.6, 0.35, 0.75)][k]
-		p.world = world
-		p.peg_leg = 1 if k == 2 else 0
-		p.set_multiplayer_authority(910 + k * 3)
-		p.position = Vector3(-2.4 + k * 1.2, 2.0, 4.6)
-		p.rotation.y = PI + (k - 2) * 0.12
-		world.players_root.add_child(p)
-	cam.fov = 50
-	cam.global_position = Vector3(0.0, 3.4, 8.2)
-	cam.look_at(Vector3(0.0, 3.0, 4.6), Vector3.UP)
-	await _wait(1.0)
-	await _capture("%02d_crew" % i)
-	i += 1
-	cam.global_position = Vector3(3.2, 3.2, 7.0)
-	cam.look_at(Vector3(-0.6, 3.0, 4.6), Vector3.UP)
-	await _wait(0.6)
-	await _capture("%02d_crew_side" % i)
 	i += 1
 
 	# the shop board, from the deck
