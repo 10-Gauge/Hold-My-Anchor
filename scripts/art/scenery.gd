@@ -1585,7 +1585,7 @@ func _build_store(root: Node3D) -> void:
 	store.name = "Store"
 	store.position = Vector3(STORE_X, DECK_Y, 0)
 	root.add_child(store)
-	var wall_col := Color(0.38, 0.5, 0.55)
+	var wall_col := Color(0.86, 0.74, 0.52)  # warm cream inside, like an old chandlery
 	var trim := Color(0.92, 0.9, 0.84)
 	var wood_mat := Build.mat(Props.WOOD, 0.85, 0.0, Build.Pattern.WOOD)
 	var h := 4.6
@@ -1646,11 +1646,11 @@ func _build_store(root: Node3D) -> void:
 	sub.rotation.y = -PI / 2
 	store.add_child(sub)
 	# warm lights inside
-	for z in [-4.0, 4.0]:
+	for z in [-4.5, 0.0, 4.5]:
 		var light := OmniLight3D.new()
-		light.light_color = Color(1.0, 0.85, 0.6)
-		light.light_energy = 1.4
-		light.omni_range = 7.0
+		light.light_color = Color(1.0, 0.86, 0.62)
+		light.light_energy = 2.2
+		light.omni_range = 8.0
 		light.position = Vector3(STORE_DEPTH * 0.5, h - 0.4, z)
 		store.add_child(light)
 		var shade := Build.cylinder_mesh(0.35, 0.25, Color(0.15, 0.3, 0.25), 12, 0.1)

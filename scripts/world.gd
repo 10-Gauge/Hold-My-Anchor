@@ -231,9 +231,9 @@ func _ready() -> void:
 	wheel_label.text = "SEA CHART"
 	wheel_label.font_size = 30
 	wheel_label.outline_size = 8
-	wheel_label.pixel_size = 0.005
+	wheel_label.pixel_size = 0.0028
 	wheel_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	wheel_label.position = WHEEL_POS + Vector3(0, 1.7, -0.2)
+	wheel_label.position = WHEEL_POS + Vector3(0, 1.62, -0.25)
 	add_child(wheel_label)
 	_build_ramp_lever()
 	stash_crate = StashCrate.new()
