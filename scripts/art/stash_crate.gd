@@ -65,7 +65,7 @@ func _ready() -> void:
 	_pile_mesh = MeshInstance3D.new()
 	_pile_mesh.mesh = dome
 	_pile_mesh.material_override = Build.mat(Color(0.66, 0.52, 0.3), 0.8, 0.0, Build.Pattern.STONE)
-	_pile_mesh.scale = Vector3(1.85, 0.5, 1.45)
+	_pile_mesh.scale = Vector3(0.98, 0.55, 0.78)
 	_pile.add_child(_pile_mesh)
 	# glints of treasure poking out
 	var rng := RandomNumberGenerator.new()

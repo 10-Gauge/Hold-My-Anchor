@@ -135,7 +135,7 @@ func _run() -> void:
 	var d0 = world.drones._drones[0]["node"]
 	var away: Vector3 = d0.global_position - Vector3(0, d0.global_position.y, 0)
 	away = away.normalized() if away.length() > 0.1 else Vector3(1, 0, 0)
-	cam.global_position = d0.global_position + away * 2.2 + Vector3(0, 0.6, 0)
+	cam.global_position = d0.global_position + away * 3.0 + Vector3(0, 1.6, 0)
 	cam.look_at(d0.global_position, Vector3.UP)
 	await _wait(0.1)
 	await _capture("%02d_drone" % i)
@@ -155,7 +155,7 @@ func _run() -> void:
 		w.peg_leg = 1 if k == 1 else 0
 		w.set_multiplayer_authority(950 + k * 5)
 		world.players_root.add_child(w)
-		var spot: Vector3 = world.whale.to_global(Vector3(-1.4 + k * 1.4, 0, 4.6))
+		var spot: Vector3 = world.whale.to_global([Vector3(2.0, 0, 0.6), Vector3(2.0, 0, 2.4), Vector3(0.0, 0, 6.2)][k])
 		w.global_position = Vector3(spot.x, 0.0, spot.z)
 		w.look_at(Vector3(world.whale.global_position.x, 0.0, world.whale.global_position.z), Vector3.UP)
 	cam.global_position = Vector3(-4.0, 4.0, -21.0)

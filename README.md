@@ -55,9 +55,13 @@ Hauling something big:
 4. **Haul.** Reel in. If the winch stalls, it's still too stuck, so keep digging. Once the mud lets go, swing it over the deck and lower it onto the yellow drop zone.
 5. **Unclip.** Operator presses X to let go, or the spotter unclips with E. It has to be sitting still in the zone, unclipped, to pay out. Safes sometimes have cash inside.
 
-Small finds get picked up just by walking over them. Your bag holds 6 to start; walk back aboard to stash them for cash.
+Small finds get picked up just by walking over them. Your bag holds 6 to start; walk up to the **FINDS** crate by the wheelhouse and they tip in for cash. The crate fills up over the whole voyage. Every big haul that pays out gets cut up and thrown on the **junk heap** at the stern, so the barge slowly turns into a floating scrapyard.
 
-The shop sells eight upgrade tracks for the whole crew: bigger bags, better shovels, a faster winch, crane capacity, a longer low tide, a magnet rake, lucky charms and a sonar buoy (more finds per tide).
+The shop sells nine upgrade tracks for the whole crew: bigger bags, better shovels, a faster winch, crane capacity, a longer low tide, a magnet rake, lucky charms, a sonar buoy (more finds per tide) and **salvage drones**. Drones fly out on their own at low tide, grab small finds off the mud and drop them in the crate (one drone, then a claw that carries three, then a second drone, then a swarm of four).
+
+Now and then a **whale** gets stranded on the flats. Splash it with E to keep it happy, then get the whole crew behind it and shove it back to the sea. More sailors push much faster. Saving one pays big and everyone gets a whale-tooth necklace.
+
+Sound is all made in code when the game starts: digging, coins, the bell, the winch, gulls, waves and a little sea shanty that speeds up as the tide runs out.
 
 | Key | On foot | In the cab |
 |---|---|---|
@@ -116,7 +120,7 @@ The transport is ENet today. `scripts/net.gd` is the only place that knows that,
 Every push runs the **Headless checks** workflow on GitHub Actions:
 
 - imports the project (any script that fails to compile shows up here or in the next steps),
-- runs `tests/crane_lift_test.gd`, which rings in a low tide, digs a car out, clips on, hauls it free, swings it over the deck, lowers it, unclips, checks the payout, picks up and stashes a small find, buys an upgrade, lets the tide come back in, then checks a save round trip and the language filter,
+- runs `tests/crane_lift_test.gd`, which rings in a low tide, digs a car out, clips on, hauls it free, swings it over the deck, lowers it, unclips, checks the payout, picks up and stashes a small find, buys an upgrade, lets the drones fetch some finds, shoves a whale back to sea, lets the tide come back in, then checks a save round trip and the language filter,
 - starts a host and a client on the same runner and checks they connect without script errors,
 - makes a new save, quits, and continues it.
 
