@@ -469,6 +469,10 @@ func _try_shoot() -> void:
 	if _shot_cd > 0.0:
 		return
 	_shot_cd = SHOT_COOLDOWN
+	if world.shells <= 0:
+		Sfx.play("click", global_position, -2.0, 0.05)
+		world.rpc_id(1, "request_shoot", camera.global_position, look_direction())
+		return
 	play_shot()
 	world.rpc_id(1, "request_shoot", camera.global_position, look_direction())
 

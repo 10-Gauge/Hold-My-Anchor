@@ -135,6 +135,12 @@ var gulls: GullsScript
 var health: Dictionary = {}  # peer -> hp
 var knocked: Dictionary = {}  # host: peer -> true while out cold
 var has_shotgun := false
+var shells := 0  # shared by the crew
+const SHELLS_START := 12
+const SHELL_PACK := 10
+const SHELL_COST := 20
+const SHELLS_MAX := 40
+const SHOT_RANGE := 45.0
 var gun_holder := 0
 var _metal_hauls := 0
 var _last_shot_ms: Dictionary = {}
@@ -245,6 +251,7 @@ func _ready() -> void:
 	whale = WhaleScript.new()
 	whale.name = "Whale"
 	add_child(whale)
+	SalvageScript.carcass_source = whale._model
 	gulls = GullsScript.new()
 	gulls.name = "Gulls"
 	gulls.world = self
@@ -643,6 +650,16 @@ func _update_store() -> void:
 	if look == "":
 		hud.set_tooltip("")
 		return
+	if look == "shells":
+		var sbody := "A box of %d shells for the rusty shotgun on the gun rack. Keeps the gulls honest." % SHELL_PACK
+		sbody += "\n\nThe crew has %d of %d." % [shells, SHELLS_MAX]
+		if not has_shotgun:
+			hud.set_tooltip("Shotgun Shells", sbody + "\nNo shotgun yet. Something in the metal junk might have one.", "$%d" % SHELL_COST)
+		elif shells >= SHELLS_MAX:
+			hud.set_tooltip("Shotgun Shells", sbody, "Can't carry any more")
+		else:
+			hud.set_tooltip("Shotgun Shells", sbody, "$%d   [E] to buy" % SHELL_COST if money >= SHELL_COST else "$%d   (you've got $%d)" % [SHELL_COST, money])
+		return
 	var t := Upgrades.track(look)
 	var level := int(upgrades.get(look, 0))
 	var cost := Upgrades.next_cost(look, level)
@@ -690,6 +707,26 @@ func _build_store_stock() -> void:
 		tag.rotation.y = -PI / 2
 		_store.add_child(tag)
 		_stands.append([id, spot, tag, item])
+	if i < STAND_SPOTS.size():
+		# not an upgrade: a crate of shotgun shells you can keep buying
+		var spot: Vector3 = STAND_SPOTS[i]
+		var crate := Build.box_mesh(Vector3(0.8, 0.9, 0.8), Props.WOOD_DARK)
+		crate.material_override = Build.mat(Props.WOOD_DARK, 0.85, 0.0, Build.Pattern.WOOD)
+		crate.position = spot + Vector3(0, 0.45, 0)
+		_store.add_child(crate)
+		_store.add_child(Build.static_collider(Vector3(0.8, 0.9, 0.8), spot + Vector3(0, 0.45, 0)))
+		var box := ShopItems.model("shells")
+		box.position = spot + Vector3(0, 0.92, 0)
+		box.rotation.y = -PI / 2 + 0.3
+		_store.add_child(box)
+		var tag := Label3D.new()
+		tag.font_size = 30
+		tag.outline_size = 8
+		tag.pixel_size = 0.004
+		tag.position = spot + Vector3(-0.42, 0.6, 0)
+		tag.rotation.y = -PI / 2
+		_store.add_child(tag)
+		_stands.append(["shells", spot, tag, box])
 	_refresh_price_tags()
 
 
@@ -697,6 +734,10 @@ func _refresh_price_tags() -> void:
 	for st in _stands:
 		var id: String = st[0]
 		var tag: Label3D = st[2]
+		if id == "shells":
+			tag.text = "Shotgun shells x%d\n$%d" % [SHELL_PACK, SHELL_COST]
+			tag.modulate = Color(0.6, 1.0, 0.6) if money >= SHELL_COST and has_shotgun else Color(1.0, 0.95, 0.85)
+			continue
 		var level := int(upgrades.get(id, 0))
 		var cost := Upgrades.next_cost(id, level)
 		var name_text := str(Upgrades.track(id)["name"])
@@ -914,6 +955,14 @@ func _end_tide() -> void:
 		var p := player_node(id)
 		if p != null and not on_deck(p.global_position) and crane.operator_id != id:
 			_wash_aboard.rpc_id(id)
+	for i in salvage.size():
+		var c := salvage[i]
+		if c.active and c.kind == "whale" and not on_deck(c.global_position) and not _delivering.has(i):
+			if crane.attached == c:
+				crane.detach()
+			c.freeze = true
+			c.set_active(false)
+			c.global_position = Vector3(0, -30, 0)
 	if whale.active and not whale.leaving:
 		whale.release()
 		_toast.rpc("The tide floated the whale off. Push it out yourselves next time for a reward!")
@@ -1061,6 +1110,11 @@ func _server_check_delivery() -> void:
 		money += worth + bonus + level_pay
 		hauls += 1
 		var msg := "Hauled the %s aboard! +$%d" % [s.item_name, worth]
+		if s.kind == "whale":
+			var crew_name := Net.player_name(crane.operator_id) if crane.operator_id != 0 else "Somebody"
+			get_tree().create_timer(1.2).timeout.connect(func() -> void:
+				_banner.rpc("WELL. THAT'S ONE WAY TO DO IT.", "The fish market's going to have a field day. +$%d" % worth))
+			msg = "%s landed a WHOLE WHALE on the barge. Nobody tell the harbourmaster. +$%d" % [crew_name, worth]
 		if level_pay > 0:
 			msg += " Set down level, +$%d tidy work bonus." % level_pay
 		if bonus > 0:
@@ -1070,6 +1124,7 @@ func _server_check_delivery() -> void:
 			_metal_hauls += 1
 			if _metal_hauls >= 2 or _rng.randf() < 0.45:
 				has_shotgun = true
+				shells = maxi(shells, SHELLS_START)
 				var from := s.item_name
 				get_tree().create_timer(2.8).timeout.connect(func() -> void:
 					_banner.rpc("AN OLD RUSTY SHOTGUN!", "It was in the %s. It's on the gun rack by the wheelhouse." % from)
@@ -1412,6 +1467,15 @@ func request_buy(track_id: String) -> void:
 	if not docked():
 		_private_toast.rpc_id(_sender(), "The shop's at the harbour dock. Sail there at high tide.")
 		return
+	if track_id == "shells":
+		if not has_shotgun or shells >= SHELLS_MAX or money < SHELL_COST:
+			return
+		money -= SHELL_COST
+		shells = mini(shells + SHELL_PACK, SHELLS_MAX)
+		_toast.rpc("%s bought a box of shotgun shells (%d now)." % [Net.player_name(_sender()), shells])
+		_fx.rpc("buy", SHOP_POS + Vector3(0.2, 0.4, 0))
+		save_now(false)
+		return
 	var level := int(upgrades.get(track_id, 0))
 	var cost := Upgrades.next_cost(track_id, level)
 	if cost < 0 or money < cost:
@@ -1438,7 +1502,20 @@ func request_shoot(origin: Vector3, dir: Vector3) -> void:
 	if now - int(_last_shot_ms.get(id, 0)) < 600:
 		return
 	_last_shot_ms[id] = now
+	if shells <= 0:
+		_private_toast.rpc_id(id, "*click* Out of shells! Buy more at the harbour dock.")
+		return
+	shells -= 1
+	if shells == 0:
+		_private_toast.rpc_id(id, "That was your last shell. More at the harbour dock.")
 	_shot.rpc(id)
+	var whale_at := whale.ray_hit(origin, dir, SHOT_RANGE)
+	if whale_at != Vector3.INF:
+		whale.toughness -= 1
+		if whale.toughness <= 0:
+			_kill_whale()
+		else:
+			_whale_flinch.rpc()
 	var before := gulls.alive_count()
 	var hits := gulls.shoot(origin, dir)
 	for h in hits:
@@ -1448,6 +1525,53 @@ func request_shoot(origin: Vector3, dir: Vector3) -> void:
 			_banner.rpc("SKY'S CLEAR!", "%s saw off every gull. Peace and quiet till next tide." % Net.player_name(id))
 		elif hits.size() > 1:
 			_toast.rpc("%s got %d gulls with one shot!" % [Net.player_name(id), hits.size()])
+
+
+@rpc("authority", "call_local", "unreliable")
+func _whale_flinch() -> void:
+	whale.flinch()
+
+
+## Host: the whale's had enough. It stops being a whale to save and becomes a
+## very large piece of cargo lying on the mud.
+func _kill_whale() -> void:
+	var xf := whale.global_transform
+	var slot := -1
+	for i in salvage.size():
+		if not salvage[i].active and not _delivering.has(i):
+			slot = i
+			break
+	if slot < 0:
+		# bump whichever piece has been dug the least (and isn't on the hook)
+		var least := 2.0
+		for i in salvage.size():
+			var s := salvage[i]
+			if _delivering.has(i) or crane.attached == s or not s.buried:
+				continue
+			if s.dig < least:
+				least = s.dig
+				slot = i
+	if slot < 0:
+		whale.toughness = 1  # nowhere to put it right now; try again next shot
+		return
+	whale.active = false
+	whale.visible = false
+	var carcass := salvage[slot]
+	carcass.set_kind("whale")
+	carcass.bury_at(Vector3(xf.origin.x, 0, xf.origin.z), xf.basis.get_euler().y)
+	carcass.buried = false
+	carcass.dig = 1.0
+	carcass.global_transform = Transform3D(xf.basis, Vector3(xf.origin.x, 1.25, xf.origin.z))
+	carcass.freeze = false
+	carcass.refresh_visuals()
+	_whale_down.rpc(xf.origin)
+
+
+@rpc("authority", "call_local", "reliable")
+func _whale_down(pos: Vector3) -> void:
+	Sfx.play("whale", pos + Vector3(0, 2, 0), 2.0, 0.0, "SFX", 0.6)
+	Fx.dust(self, pos + Vector3(0, 0.5, 0))
+	_shake_near(pos, 0.5)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1973,6 +2097,7 @@ func get_save_data() -> Dictionary:
 		"finds_stashed": finds_stashed,
 		"whales_saved": whales_saved,
 		"has_shotgun": has_shotgun,
+		"shells": shells,
 		"metal_hauls": _metal_hauls,
 		"tide_number": tide_number,
 		"upgrades": upgrades,
@@ -2009,6 +2134,7 @@ func _load_from_save() -> bool:
 	finds_stashed = int(w.get("finds_stashed", 0))
 	whales_saved = int(w.get("whales_saved", 0))
 	has_shotgun = bool(w.get("has_shotgun", false))
+	shells = int(w.get("shells", SHELLS_START if has_shotgun else 0))
 	_metal_hauls = int(w.get("metal_hauls", 0))
 	stash_crate.set_total(finds_stashed)
 	tide_number = int(w.get("tide_number", 0))
@@ -2053,7 +2179,7 @@ func _send_snapshot() -> void:
 		money, hauls, tide_state, tide_time_left, tide_total, tide_number,
 		finds_stashed, drones_state(), whale.state(), whales_saved,
 		health, has_shotgun, gun_holder, gulls.state(),
-		site, sail_to, sail_progress(), ramp_down,
+		site, sail_to, sail_progress(), ramp_down, shells,
 	]
 	for id in Net.roster.keys():
 		if id == 1:
@@ -2114,6 +2240,7 @@ func _snapshot(s: Array) -> void:
 	site = s[24]
 	sail_to = s[25]
 	ramp_down = s[27]
+	shells = s[28]
 	var p: float = s[26]
 	if p < 0.0 or absf(p - _sail_p) > 0.08:
 		_sail_p = p
@@ -2302,6 +2429,12 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return "Under way to %s. Enjoy the sea air." % Sites.site_name(sail_to)
 	if docked():
 		var stand := targeted_stand(me)
+		if stand == "shells":
+			if not has_shotgun:
+				return "Shells, for a shotgun you haven't found yet."
+			if shells >= SHELLS_MAX:
+				return "You can't carry any more shells (%d)." % shells
+			return "[E] Buy %d shotgun shells for $%d (you have %d)" % [SHELL_PACK, SHELL_COST, shells] if money >= SHELL_COST else "Need $%d for shells" % SHELL_COST
 		if stand != "":
 			var level := int(upgrades.get(stand, 0))
 			var cost := Upgrades.next_cost(stand, level)
@@ -2325,10 +2458,12 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		if gun_holder == my_id:
 			return "[E] Put the shotgun back"
 		if gun_holder == 0:
-			return "[E] Take the rusty shotgun"
+			return "[E] Take the rusty shotgun (%d shells)" % shells
 		return "%s has the shotgun." % Net.player_name(gun_holder)
 	if me.has_gun():
-		return "[Click] Shoot the gulls (%d left)   ·   Put it back on the rack to dig" % gulls.alive_count()
+		if shells <= 0:
+			return "Out of shells! Buy more at the harbour dock.   ·   Put it back on the rack to dig"
+		return "[Click] Shoot the gulls (%d left)   ·   %d shells   ·   Put it back on the rack to dig" % [gulls.alive_count(), shells]
 	if whale.active and not whale.leaving and whale._skin_distance(pos) < 4.0:
 		return "THE WHALE!  Walk into it to push it toward the sea (%d pushing)   ·   [E] Splash it with water (%d%% wet)" % [whale.pushers, int(whale.wetness * 100.0)]
 	if near_stash(pos) and my_bag_count == 0:

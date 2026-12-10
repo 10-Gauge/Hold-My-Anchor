@@ -313,6 +313,7 @@ func _physics_process(delta: float) -> void:
 							return
 						_log("knocked out and back on deck after %.1f s" % _phase_t)
 						world.has_shotgun = true
+						world.shells = world.SHELLS_START
 						me.global_position = Vector3(world.RACK_POS.x + 0.3, world.DECK_Y + 0.1, 0.9)
 						me.rotation.y = 0.0
 						me.velocity = Vector3.ZERO
@@ -421,8 +422,8 @@ func _sail_phase() -> void:
 				if not world.docked():
 					_finish(false, "didn't end up at the dock")
 					return
-				if world._stands.size() != Upgrades.TRACKS.size():
-					_finish(false, "shop has %d stands for %d upgrades" % [world._stands.size(), Upgrades.TRACKS.size()])
+				if world._stands.size() != Upgrades.TRACKS.size() + 1:
+					_finish(false, "shop has %d stands for %d upgrades plus shells" % [world._stands.size(), Upgrades.TRACKS.size()])
 					return
 				if world.ramp_down:
 					_finish(false, "ramp should be up after sailing")
@@ -446,6 +447,24 @@ func _sail_phase() -> void:
 					_finish(false, "stern extension isn't walkable or isn't a drop zone")
 					return
 				_log("barge extended to %.0f m, boom reaches %.0f m" % [stern_z + world.BARGE_SIZE.z * 0.5, world.crane.boom_max])
+				var shells_before: int = world.shells
+				world.money = maxi(world.money, world.SHELL_COST)
+				world.request_buy("shells")
+				if world.shells <= shells_before:
+					_finish(false, "couldn't buy shotgun shells at the dock")
+					return
+				# the whale, the hard way
+				world.whale.spawn(Vector3(0, 0, -22))
+				world.whale.toughness = 1
+				world._kill_whale()
+				var carcass_ok := false
+				for sv in world.salvage:
+					if sv.active and sv.kind == "whale" and not sv.buried:
+						carcass_ok = true
+				if not carcass_ok or world.whale.active:
+					_finish(false, "whale didn't turn into cargo")
+					return
+				_log("bought shells (%d), and the whale can be landed as cargo" % world.shells)
 				_step = 0
 				_check_saving_and_settings()
 			elif _phase_t > world.SAIL_SECONDS + 4.0:

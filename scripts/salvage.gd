@@ -47,6 +47,10 @@ const KINDS := {
 		"size": Vector3(2.5, 2.7, 8.0), "center_y": 0.0, "slop": 2500.0, "big": 2,
 		"points": [[Vector3(-1.0, 1.37, -3.4), 0.3], [Vector3(1.0, 1.37, 3.4), 0.35],
 			[Vector3(1.0, 1.37, -3.4), 0.4], [Vector3(-1.0, 1.37, 3.4), 0.45]]},
+	"whale": {"name": "whale", "mass": 6500.0, "suction": 0.0, "value": 30000,
+		"size": Vector3(2.6, 2.3, 7.0), "center_y": 0.0, "slop": 0.0, "big": 3,
+		"points": [[Vector3(0.0, 1.1, -2.6), 0.0], [Vector3(0.0, 1.0, 2.2), 0.0],
+			[Vector3(-0.9, 0.9, -0.3), 0.0], [Vector3(0.9, 0.9, -0.3), 0.0]]},
 }
 
 const BIG_KINDS := ["wheelhouse", "bus"]
@@ -79,6 +83,8 @@ var size := Vector3(1.8, 1.3, 4.1)
 var center_y := 0.15
 
 var _model: Node3D
+## the whale's own model, copied when one ends up as cargo (set by the world)
+static var carcass_source: Node3D
 var _shape: CollisionShape3D
 ## how far above the flats the top of a buried item pokes out
 const POKE_OUT := 0.12
@@ -143,6 +149,7 @@ func set_kind(new_kind: String) -> void:
 		"rowboat": _model = _model_rowboat()
 		"wheelhouse": _model = _model_wheelhouse()
 		"bus": _model = _model_bus()
+		"whale": _model = _model_carcass()
 		_: _model = _model_car()
 	_model.name = "Model"
 	add_child(_model)
@@ -361,7 +368,8 @@ func break_free() -> void:
 
 func refresh_visuals() -> void:
 	for i in _rings.size():
-		_rings[i].visible = point_exposed(i)
+		# no shackles on a whale until someone's actually slung a strop round it
+		_rings[i].visible = point_exposed(i) and (kind != "whale" or rigged.has(i))
 		_rings[i].material_override = _ring_rigged_mat if rigged.has(i) else _ring_mat
 	_refresh_pit()
 
@@ -572,6 +580,20 @@ func _model_rowboat() -> Node3D:
 	holder.add_child(m)
 	_add_grime(holder, 6)
 	return holder
+
+
+func _model_carcass() -> Node3D:
+	if carcass_source == null or not is_instance_valid(carcass_source):
+		return _model_car()
+	var m := Node3D.new()
+	var copy := carcass_source.duplicate() as Node3D
+	copy.position = Vector3(0, -1.15, 0.3)
+	copy.rotation = Vector3.ZERO
+	copy.scale = Vector3.ONE
+	m.add_child(copy)
+	# belly up, eyes crossed out
+	m.rotation.z = 0.0
+	return m
 
 
 func _model_wheelhouse() -> Node3D:

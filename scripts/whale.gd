@@ -16,6 +16,10 @@ var active := false
 var wetness := 1.0
 var pushers := 0
 var leaving := false  # swimming off after being saved (or the tide came in)
+## hidden: how many more shotgun hits it'll take (host only)
+var toughness := 0
+const TOUGHNESS := 14
+var _flinch := 0.0
 
 var _model: Node3D
 var _tail: Node3D
@@ -57,6 +61,7 @@ func spawn(at: Vector3) -> void:
 	active = true
 	leaving = false
 	wetness = 1.0
+	toughness = TOUGHNESS
 	global_position = Vector3(at.x, 0.0, at.z)
 	rotation.y = randf_range(-0.4, 0.4)  # head pointing roughly out to sea
 	visible = true
@@ -110,6 +115,37 @@ func release() -> void:
 		_leave_t = 0.0
 
 
+## Host: does a shot from origin along dir hit the whale? Returns the hit point
+## or Vector3.INF.
+func ray_hit(origin: Vector3, dir: Vector3, max_range: float) -> Vector3:
+	if not active or leaving:
+		return Vector3.INF
+	dir = dir.normalized()
+	var a := to_global(Vector3(0, 1.1, -LENGTH * 0.45))
+	var b := to_global(Vector3(0, 1.1, LENGTH * 0.45))
+	# closest approach between the shot and the body's spine
+	var best := Vector3.INF
+	var best_d := 1.5
+	for k in 24:
+		var p := a.lerp(b, k / 23.0)
+		var v := p - origin
+		var along := v.dot(dir)
+		if along < 0.0 or along > max_range:
+			continue
+		var d := (v - dir * along).length()
+		if d < best_d:
+			best_d = d
+			best = origin + dir * along
+	return best
+
+
+## Everyone: a hit lands. It just grumbles and shuffles, nothing that says
+## it can come to harm.
+func flinch() -> void:
+	_flinch = 1.0
+	Sfx.play("whale", global_position + Vector3(0, 2, 0), -6.0, 0.15)
+
+
 func _skin_distance(pos: Vector3) -> float:
 	# distance to a capsule along the body
 	var local := to_local(pos)
@@ -159,7 +195,8 @@ func _process(delta: float) -> void:
 	# breathing, and a sad little wobble when it's drying out
 	var breathe := 1.0 + sin(_t * 1.4) * 0.025
 	_model.scale = Vector3(breathe, 1.0 / breathe, 1.0)
-	_model.rotation.z = sin(_t * 0.8) * 0.03
+	_flinch = move_toward(_flinch, 0.0, delta * 2.5)
+	_model.rotation.z = sin(_t * 0.8) * 0.03 + sin(_t * 30.0) * 0.04 * _flinch
 	# tail flops now and then, faster when people are pushing
 	_flop_cd -= delta
 	var flop := 0.0

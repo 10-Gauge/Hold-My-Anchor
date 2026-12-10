@@ -15,6 +15,7 @@ static func model(id: String) -> Node3D:
 		"drone": return _drone()
 		"rig": return _slings()
 		"barge": return _plans()
+		"shells": return _shells()
 	return _book("???", Color(0.4, 0.4, 0.4))
 
 
@@ -247,3 +248,30 @@ static func _plans() -> Node3D:
 	hull.position = Vector3(-0.05, 0.08, 0.05)
 	m.add_child(hull)
 	return m
+
+
+## An open cardboard box of red shotgun shells.
+static func _shells() -> Node3D:
+	var n := Node3D.new()
+	var box := Build.box_mesh(Vector3(0.4, 0.14, 0.26), Color(0.75, 0.62, 0.4))
+	box.position.y = 0.07
+	n.add_child(box)
+	var lid := Build.box_mesh(Vector3(0.4, 0.02, 0.26), Color(0.8, 0.2, 0.15))
+	lid.position = Vector3(0, 0.2, 0.18)
+	lid.rotation.x = -1.1
+	n.add_child(lid)
+	for row in 3:
+		for col in 6:
+			var shell := Build.cylinder_mesh(0.022, 0.1, Color(0.85, 0.15, 0.12), 8)
+			shell.position = Vector3(-0.15 + col * 0.06, 0.17, -0.07 + row * 0.07)
+			n.add_child(shell)
+			var cap := Build.cylinder_mesh(0.024, 0.025, Color(0.85, 0.7, 0.3), 8)
+			cap.position = shell.position + Vector3(0, -0.04, 0)
+			n.add_child(cap)
+	for k in 3:
+		var loose := Build.cylinder_mesh(0.022, 0.1, Color(0.85, 0.15, 0.12), 8)
+		loose.rotation = Vector3(0, k * 0.8, PI / 2)
+		loose.position = Vector3(0.28 + k * 0.03, 0.025, -0.1 + k * 0.09)
+		n.add_child(loose)
+	return n
+
