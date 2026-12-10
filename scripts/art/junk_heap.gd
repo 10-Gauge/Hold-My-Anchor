@@ -1,5 +1,5 @@
 extends Node3D
-## The crew's haul, piled up on the stern. Grows by a few pieces for every
+## The crew's haul, piled up on the foredeck. Grows by a few pieces for every
 ## big item delivered, so the barge visibly fills up over a session. The
 ## layout is rolled from the piece number, so every peer builds the same
 ## heap and it comes back the same from a save.

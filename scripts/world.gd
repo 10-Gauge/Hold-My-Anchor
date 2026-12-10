@@ -36,7 +36,7 @@ const MEDKIT_REACH := 1.5
 const MEDKIT_COST := 5
 const RACK_POS := Vector3(-1.88, DECK_Y + 0.55, 0.0)  # under the window, right of the life ring
 const RACK_REACH := 1.5
-const WHEEL_POS := Vector3(-2.9, DECK_Y, -1.95)  # ship's wheel pedestal, inside the wheelhouse facing the bow
+const WHEEL_POS := Vector3(-2.9, DECK_Y, -1.0)  # ship's wheel pedestal, inside the wheelhouse facing the bow (+z)
 const WHEEL_REACH := 1.9
 const SAIL_SECONDS := 14.0
 const LEVER_POS := Vector3(4.35, DECK_Y, 2.25)  # ramp lever, by the starboard gangway
@@ -231,6 +231,7 @@ func _ready() -> void:
 	_wheel = Props.ships_wheel()
 	_wheel.name = "ShipsWheel"
 	_wheel.position = WHEEL_POS
+	_wheel.rotation.y = PI
 	add_child(_wheel)
 	add_child(Build.static_collider(Vector3(0.34, 1.0, 0.34), WHEEL_POS + Vector3(0, 0.5, 0), "WheelCollider"))
 	var wheel_label := Label3D.new()
@@ -239,7 +240,7 @@ func _ready() -> void:
 	wheel_label.outline_size = 8
 	wheel_label.pixel_size = 0.0028
 	wheel_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	wheel_label.position = WHEEL_POS + Vector3(0, 1.62, -0.25)
+	wheel_label.position = WHEEL_POS + Vector3(0, 1.62, 0.25)
 	add_child(wheel_label)
 	_build_ramp_lever()
 	stash_crate = StashCrate.new()
@@ -453,7 +454,7 @@ func _in_drop_zone(p: Vector3) -> bool:
 		return false
 	if absf(p.x) < 3.6 and p.z > -0.1 and p.z < 5.3:
 		return true
-	# the heavy-lift zone on the stern extension
+	# the heavy-lift zone on the bow extension
 	return _deck_extra > 0.0 and absf(p.x) < 4.4 and p.z > BARGE_SIZE.z * 0.5 + 0.4 \
 		and p.z < BARGE_SIZE.z * 0.5 + _deck_extra - 0.4
 
@@ -463,7 +464,7 @@ func on_deck(p: Vector3) -> bool:
 		and p.z < BARGE_SIZE.z * 0.5 + _deck_extra and p.y > DECK_Y - 0.3
 
 
-## How many metres of extra deck are bolted onto the stern.
+## How many metres the barge has been lengthened by, at the bow.
 func deck_extra() -> float:
 	return _deck_extra
 
@@ -779,7 +780,7 @@ func targeted_stand(me: PlayerScript) -> String:
 
 
 func wheel_hub() -> Vector3:
-	return WHEEL_POS + Vector3(0, 1.15, -0.22)
+	return WHEEL_POS + Vector3(0, 1.15, 0.22)
 
 
 func near_wheel(pos: Vector3) -> bool:

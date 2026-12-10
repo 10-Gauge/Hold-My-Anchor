@@ -30,8 +30,8 @@ var site := -1
 var _wake: Array[CPUParticles3D] = []
 var _base_fog := 0.0022
 var ramp: Node3D
-## the stern rail comes off when a deck extension is bolted on
-var stern_rail: Node3D
+## the bow rail comes off when the barge is lengthened
+var bow_rail: Node3D
 ## ramp angles about its hinge: resting on the mud, flat onto a quay, stowed up
 const RAMP_MUD := -0.31
 const RAMP_FLAT := 0.0
@@ -266,16 +266,17 @@ func _build_barge() -> void:
 	var hx := BARGE_SIZE.x * 0.5
 	var hz := BARGE_SIZE.z * 0.5
 
-	# hull: side profile with a raked bow (at -z) and stern, extruded across
+	# hull: side profile with a raked bow (at +z) and a squarer stern under
+	# the crane, extruded across. Profile x is -z once turned side-on.
 	var profile := PackedVector2Array([
-		Vector2(-8.25, DECK_Y - 0.02), Vector2(-7.7, -0.35), Vector2(6.6, -0.35), Vector2(8.4, DECK_Y - 0.02),
+		Vector2(-8.4, DECK_Y - 0.02), Vector2(-6.6, -0.35), Vector2(7.7, -0.35), Vector2(8.25, DECK_Y - 0.02),
 	])
 	var hull := Build.extrude(profile, BARGE_SIZE.x, HULL_RED, 0.7)
 	hull.rotation.y = PI / 2
 	barge.add_child(hull)
 	# dark bottom band and a pale stripe under the gunwale
 	var band_profile := PackedVector2Array([
-		Vector2(-7.95, 0.6), Vector2(-7.7, -0.35), Vector2(6.6, -0.35), Vector2(7.35, 0.6),
+		Vector2(-7.35, 0.6), Vector2(-6.6, -0.35), Vector2(7.7, -0.35), Vector2(7.95, 0.6),
 	])
 	var band := Build.extrude(band_profile, BARGE_SIZE.x + 0.04, HULL_DARK, 0.9)
 	band.rotation.y = PI / 2
@@ -317,15 +318,15 @@ func _build_barge() -> void:
 	# bulwark rail: posts + a top rail, with an opening for the ramp
 	var rail_col := Color(0.85, 0.8, 0.68)
 	_rail_run(barge, Vector3(-hx + 0.1, 0, -hz + 0.1), Vector3(hx - 0.1, 0, -hz + 0.1), rail_col)
-	stern_rail = Node3D.new()
-	stern_rail.name = "SternRail"
-	barge.add_child(stern_rail)
-	_rail_run(stern_rail, Vector3(-hx + 0.1, 0, hz - 0.1), Vector3(hx - 0.1, 0, hz - 0.1), rail_col)
+	bow_rail = Node3D.new()
+	bow_rail.name = "BowRail"
+	barge.add_child(bow_rail)
+	_rail_run(bow_rail, Vector3(-hx + 0.1, 0, hz - 0.1), Vector3(hx - 0.1, 0, hz - 0.1), rail_col)
 	_rail_run(barge, Vector3(-hx + 0.1, 0, -hz + 0.1), Vector3(-hx + 0.1, 0, hz - 0.1), rail_col)
 	_rail_run(barge, Vector3(hx - 0.1, 0, -hz + 0.1), Vector3(hx - 0.1, 0, -1.6), rail_col)
 	_rail_run(barge, Vector3(hx - 0.1, 0, 1.6), Vector3(hx - 0.1, 0, hz - 0.1), rail_col)
 	# invisible walls along the rails so nobody (or nothing) slides off
-	stern_rail.add_child(Build.static_collider(Vector3(BARGE_SIZE.x, 0.9, 0.2), Vector3(0, DECK_Y + 0.45, hz - 0.1)))
+	bow_rail.add_child(Build.static_collider(Vector3(BARGE_SIZE.x, 0.9, 0.2), Vector3(0, DECK_Y + 0.45, hz - 0.1)))
 	barge.add_child(Build.static_collider(Vector3(BARGE_SIZE.x, 0.9, 0.2), Vector3(0, DECK_Y + 0.45, -hz + 0.1)))
 	barge.add_child(Build.static_collider(Vector3(0.2, 0.9, BARGE_SIZE.z), Vector3(-hx + 0.1, DECK_Y + 0.45, 0)))
 	barge.add_child(Build.static_collider(Vector3(0.2, 0.9, 6.3), Vector3(hx - 0.1, DECK_Y + 0.45, -4.85)))
@@ -366,7 +367,8 @@ func _build_barge() -> void:
 	name_label.font_size = 110
 	name_label.outline_size = 0
 	name_label.pixel_size = 0.008
-	name_label.position = Vector3(0, 1.1, hz + 0.33)
+	name_label.position = Vector3(0, 1.1, -hz - 0.33)
+	name_label.rotation.y = PI
 	name_label.modulate = Color(0.95, 0.9, 0.78)
 	barge.add_child(name_label)
 	var port_label := Label3D.new()
@@ -374,12 +376,14 @@ func _build_barge() -> void:
 	port_label.font_size = 48
 	port_label.outline_size = 0
 	port_label.pixel_size = 0.008
-	port_label.position = Vector3(0, 0.55, hz + 0.25)
+	port_label.position = Vector3(0, 0.55, -hz - 0.25)
+	port_label.rotation.y = PI
 	port_label.modulate = Color(0.95, 0.9, 0.78)
 	barge.add_child(port_label)
 
 
-## Bolts `extra` metres of deck onto the stern (0 takes it off again). Its own
+## Lengthens the barge by `extra` metres with a new bow section (0 takes it
+## off again). Its own
 ## hull section, planks, rails, colliders and a striped heavy-lift drop zone.
 func set_extension(extra: float) -> void:
 	var barge := get_node_or_null("Barge") as Node3D
@@ -389,13 +393,14 @@ func set_extension(extra: float) -> void:
 	if old != null:
 		barge.remove_child(old)
 		old.queue_free()
-	if stern_rail != null:
-		stern_rail.visible = extra <= 0.0
-		for c in stern_rail.get_children():
+	if bow_rail != null:
+		bow_rail.visible = extra <= 0.0
+		for c in bow_rail.get_children():
 			if c is StaticBody3D:
 				for sh in c.get_children():
 					if sh is CollisionShape3D:
 						(sh as CollisionShape3D).disabled = extra > 0.0
+	_place_wake(extra)
 	if extra <= 0.0:
 		return
 	var hx := BARGE_SIZE.x * 0.5
@@ -419,7 +424,7 @@ func set_extension(extra: float) -> void:
 	var band := Build.extrude(band_profile, BARGE_SIZE.x - 0.26, HULL_DARK, 0.9)
 	band.rotation.y = PI / 2
 	ext.add_child(band)
-	# weld seam and bolt heads where the new section meets the old stern
+	# weld seam and bolt heads where the new section meets the old bow
 	for sx in [-1, 1]:
 		var seam := Build.box_mesh(Vector3(0.05, 1.7, 0.12), Props.RUST_DARK)
 		seam.position = Vector3(sx * (hx - 0.13), DECK_Y - 0.9, z0 + 0.05)
@@ -623,8 +628,8 @@ func _build_wheelhouse(barge: Node3D) -> void:
 	var head := 2.12
 	# walls as runs of panels: solid below the sill and above the head, glass between
 	var runs := [
-		[Vector3(-hx, 0, -hz), Vector3(hx, 0, -hz)],   # bow
-		[Vector3(-hx, 0, hz), Vector3(hx, 0, hz)],     # stern
+		[Vector3(-hx, 0, -hz), Vector3(hx, 0, -hz)],   # stern
+		[Vector3(-hx, 0, hz), Vector3(hx, 0, hz)],     # bow
 		[Vector3(-hx, 0, -hz), Vector3(-hx, 0, hz)],   # port
 		[Vector3(hx, 0, -hz), Vector3(hx, 0, HOUSE_DOOR.x)],  # starboard, ahead of the door
 		[Vector3(hx, 0, HOUSE_DOOR.y), Vector3(hx, 0, hz)],   # starboard, behind it
@@ -687,33 +692,33 @@ func _build_wheelhouse(barge: Node3D) -> void:
 	house.add_child(floor_mesh)
 	# console under the bow windows: dials, a radio, a mug
 	var console := Build.box_mesh(Vector3(hx * 2.0 - 0.3, 0.9, 0.45), Color(0.35, 0.28, 0.2))
-	console.position = Vector3(0, 0.45, -hz + 0.3)
+	console.position = Vector3(0, 0.45, hz - 0.3)
 	house.add_child(console)
 	var top_board := Build.box_mesh(Vector3(hx * 2.0 - 0.25, 0.05, 0.55), Color(0.5, 0.38, 0.25))
-	top_board.position = Vector3(0, 0.92, -hz + 0.32)
-	top_board.rotation.x = 0.25
+	top_board.position = Vector3(0, 0.92, hz - 0.32)
+	top_board.rotation.x = -0.25
 	house.add_child(top_board)
 	for k in 3:
 		var dial := Build.cylinder_mesh(0.08, 0.02, Color(0.95, 0.93, 0.85), 14)
-		dial.rotation.x = PI / 2 + 0.25
-		dial.position = Vector3(0.6 + k * 0.22, 0.98, -hz + 0.28)
+		dial.rotation.x = PI / 2 - 0.25
+		dial.position = Vector3(-0.6 - k * 0.22, 0.98, hz - 0.28)
 		house.add_child(dial)
 	var radio := Build.box_mesh(Vector3(0.4, 0.22, 0.25), Color(0.2, 0.2, 0.2))
-	radio.position = Vector3(-1.05, 1.06, -hz + 0.3)
+	radio.position = Vector3(1.05, 1.06, hz - 0.3)
 	house.add_child(radio)
 	var mug := Build.cylinder_mesh(0.045, 0.1, Color(0.9, 0.3, 0.25), 10)
-	mug.position = Vector3(-0.55, 1.0, -hz + 0.35)
+	mug.position = Vector3(0.55, 1.0, hz - 0.35)
 	house.add_child(mug)
-	# chart table at the back
+	# chart table at the back, away from the bow windows
 	var table := Build.box_mesh(Vector3(1.1, 0.06, 0.7), Color(0.5, 0.38, 0.25))
-	table.position = Vector3(-0.9, 0.95, hz - 0.45)
+	table.position = Vector3(-0.9, 0.95, -hz + 0.45)
 	house.add_child(table)
 	var chart := Build.box_mesh(Vector3(0.8, 0.01, 0.5), Color(0.92, 0.86, 0.68))
 	chart.position = table.position + Vector3(0, 0.04, 0)
 	house.add_child(chart)
 	for lx in [-0.45, 0.45]:
 		var leg := Build.box_mesh(Vector3(0.06, 0.92, 0.06), Color(0.4, 0.3, 0.2))
-		leg.position = table.position + Vector3(lx, -0.47, 0.25)
+		leg.position = table.position + Vector3(lx, -0.47, -0.25)
 		house.add_child(leg)
 	barge.add_child(Build.static_collider(Vector3(hx * 2.0 - 0.3, 0.9, 0.45), HOUSE_CENTER + console.position))
 	# warm light inside
@@ -743,8 +748,8 @@ func _build_wheelhouse(barge: Node3D) -> void:
 	house.add_child(flag)
 	_flags.append(flag)
 	var horn := Build.cylinder_mesh(0.06, 0.4, Color(0.75, 0.6, 0.3), 8, 0.15)
-	horn.rotation.x = PI / 2
 	horn.position = Vector3(0.4, WALL_H + 0.35, hz + 0.2)
+	horn.rotation.x = PI / 2
 	house.add_child(horn)
 	# lifebuoys on the outside
 	var lb := Props.lifebuoy()
@@ -1260,8 +1265,8 @@ func build_site(id: int) -> void:
 
 
 ## Sailing between spots. progress runs 0 to 1 over the trip, or -1 when
-## moored. The old spot slides away astern into a sea mist, the new one is
-## built while nobody can see, then slides in from ahead.
+## moored. The old spot slides away astern (-z) into a sea mist, the new one
+## is built while nobody can see, then slides in from ahead (+z).
 func voyage(progress: float, to_site: int) -> void:
 	var sailing := progress >= 0.0
 	for w in _wake:
@@ -1278,10 +1283,10 @@ func voyage(progress: float, to_site: int) -> void:
 	var dist := 90.0
 	if progress < 0.5:
 		var t := progress * 2.0
-		_site_root.position = Vector3(0, 0, dist * t * t)
+		_site_root.position = Vector3(0, 0, -dist * t * t)
 	else:
 		var t := (progress - 0.5) * 2.0
-		_site_root.position = Vector3(0, 0, -dist * (1.0 - t) * (1.0 - t))
+		_site_root.position = Vector3(0, 0, dist * (1.0 - t) * (1.0 - t))
 	if environment != null:
 		var mist := 1.0 - absf(progress - 0.5) * 2.0
 		environment.fog_density = lerpf(_base_fog, 0.06, smoothstep(0.2, 1.0, mist))
@@ -1290,14 +1295,13 @@ func voyage(progress: float, to_site: int) -> void:
 ## Foam peeling off the bow and down both sides while under way.
 func _build_wake() -> void:
 	var foam := Fx._blob_mesh(0.18, true)
-	var spots := [Vector3(-4.9, 1.45, -7.6), Vector3(4.9, 1.45, -7.6), Vector3(0, 1.45, -8.1), Vector3(-3.0, 1.45, 8.1), Vector3(3.0, 1.45, 8.1)]
-	for i in spots.size():
+	for i in 5:
 		var p := CPUParticles3D.new()
 		p.amount = 70
 		p.lifetime = 3.0
 		p.mesh = foam
 		p.emitting = false
-		p.direction = Vector3(signf(spots[i].x) * 0.6, 0.15, 1.0)
+		p.direction = Vector3(0.0 if i == 2 else (-0.6 if i % 2 == 0 else 0.6), 0.15, -1.0)
 		p.spread = 18.0
 		p.gravity = Vector3(0, -0.4, 0)
 		p.initial_velocity_min = 5.0
@@ -1312,9 +1316,16 @@ func _build_wake() -> void:
 		fade.set_color(0, Color(1, 1, 1, 0.85))
 		fade.set_color(1, Color(0.9, 0.95, 0.95, 0.0))
 		p.color_ramp = fade
-		p.position = spots[i]
 		add_child(p)
 		_wake.append(p)
+	_place_wake(0.0)
+
+
+## Bow spray sits at the bow, wherever a deck extension has moved it to.
+func _place_wake(extra: float) -> void:
+	var spots := [Vector3(-4.9, 1.45, 7.6 + extra), Vector3(4.9, 1.45, 7.6 + extra), Vector3(0, 1.45, 8.1 + extra), Vector3(-3.0, 1.45, -8.1), Vector3(3.0, 1.45, -8.1)]
+	for i in mini(_wake.size(), spots.size()):
+		_wake[i].position = spots[i]
 
 
 func _backdrop_hills(parent: Node3D, z: float, color: Color, height: Vector2) -> void:
