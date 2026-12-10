@@ -10,6 +10,7 @@ const SceneryScript := preload("res://scripts/art/scenery.gd")
 const FindsScript := preload("res://scripts/finds.gd")
 const HudScript := preload("res://scripts/ui/hud.gd")
 const ShopMenu := preload("res://scripts/ui/shop_menu.gd")
+const ChartMenu := preload("res://scripts/ui/chart_menu.gd")
 const JunkHeap := preload("res://scripts/art/junk_heap.gd")
 const StashCrate := preload("res://scripts/art/stash_crate.gd")
 const DronesScript := preload("res://scripts/drones.gd")
@@ -35,6 +36,9 @@ const MEDKIT_REACH := 1.5
 const MEDKIT_COST := 5
 const RACK_POS := Vector3(-1.88, DECK_Y + 0.55, 0.0)  # under the window, right of the life ring
 const RACK_REACH := 1.5
+const WHEEL_POS := Vector3(-3.3, DECK_Y, -3.15)  # ship's wheel pedestal, in front of the wheelhouse
+const WHEEL_REACH := 1.9
+const SAIL_SECONDS := 14.0
 const METAL_KINDS := ["car", "safe", "vending"]
 const BARKS_PECKED := [
 	"A gull just pecked %s right on the noggin!",
@@ -71,8 +75,6 @@ const DRAIN_SECONDS := 7.0
 const FLOOD_SECONDS := 9.0
 const HIGH_WATER := 1.35
 const LOW_WATER := -0.8
-
-const SALVAGE_POOL := ["car", "car", "piano", "piano", "safe", "vending", "rowboat", "rowboat"]
 
 const DIG_FINDS := [
 	["a bottle cap", 1], ["a bent fork", 2], ["somebody's dentures", 4],
@@ -126,6 +128,16 @@ var _metal_hauls := 0
 var _last_shot_ms: Dictionary = {}
 var _rack_gun: Node3D
 
+var scenery: Node3D
+## which salvage spot the barge is moored at (see Sites)
+var site := 0
+var sail_to := -1
+var sail_t := -1.0  # host: seconds into the trip, -1 when moored
+var _sail_p := -1.0  # clients: trip progress from the snapshot
+var _site_salvage: Dictionary = {}  # site id (String) -> salvage left behind there
+var _chart: Control
+var _wheel: Node3D
+
 var tide_state := "high"  # high, draining, low, flooding
 var tide_time_left := 0.0
 var tide_total := 1.0
@@ -170,13 +182,27 @@ var _has_snapshot := false
 
 func _ready() -> void:
 	_rng.randomize()
-	add_child(SceneryScript.new())
+	scenery = SceneryScript.new()
+	add_child(scenery)
 	_build_tide_water()
 	var critters := CrittersScript.new()
 	critters.name = "Critters"
 	critters.world = self
 	add_child(critters)
 	_build_bell_and_shop()
+	_wheel = Props.ships_wheel()
+	_wheel.name = "ShipsWheel"
+	_wheel.position = WHEEL_POS
+	add_child(_wheel)
+	add_child(Build.static_collider(Vector3(0.34, 1.0, 0.34), WHEEL_POS + Vector3(0, 0.5, 0), "WheelCollider"))
+	var wheel_label := Label3D.new()
+	wheel_label.text = "SEA CHART"
+	wheel_label.font_size = 30
+	wheel_label.outline_size = 8
+	wheel_label.pixel_size = 0.005
+	wheel_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	wheel_label.position = WHEEL_POS + Vector3(0, 1.85, -0.2)
+	add_child(wheel_label)
 	stash_crate = StashCrate.new()
 	stash_crate.name = "StashCrate"
 	stash_crate.position = STASH_POS
@@ -487,6 +513,29 @@ func near_bell(pos: Vector3) -> bool:
 	return pos.distance_to(BELL_POS) < BELL_REACH
 
 
+func wheel_hub() -> Vector3:
+	return WHEEL_POS + Vector3(0, 1.15, -0.22)
+
+
+func near_wheel(pos: Vector3) -> bool:
+	return pos.distance_to(wheel_hub()) < WHEEL_REACH
+
+
+func sailing() -> bool:
+	return sail_to >= 0
+
+
+## Why the barge can't sail right now, or "" if it can.
+func sail_block_reason() -> String:
+	if sailing():
+		return "We're under way to %s!" % Sites.site_name(sail_to)
+	if tide_state != "high":
+		return "The tide's out and we're sat on the mud. Sail at high tide."
+	if crane.attached != null:
+		return "Unhook the crane before we sail."
+	return ""
+
+
 # --- Players ----------------------------------------------------------------------
 
 func _sync_players() -> void:
@@ -550,6 +599,7 @@ func _physics_process(delta: float) -> void:
 		if not Saves.current_id.is_empty():
 			hud.toast("Autosaved.")
 	_server_tide(delta)
+	_server_sail(delta)
 	for s in salvage:
 		s.server_step(delta)
 	crane.server_step(delta)
@@ -607,7 +657,7 @@ func _server_tide(delta: float) -> void:
 
 ## Host: someone rang the bell.
 func start_draining() -> void:
-	if tide_state != "high":
+	if tide_state != "high" or sailing():
 		return
 	tide_state = "draining"
 	tide_time_left = DRAIN_SECONDS
@@ -624,7 +674,7 @@ func _begin_low_tide() -> void:
 	tide_time_left = tide_total
 	_refresh_salvage()
 	_finds_seed = _rng.randi()
-	_finds_count = int(Upgrades.value("sonar", int(upgrades.get("sonar", 0))))
+	_finds_count = int(Upgrades.value("sonar", int(upgrades.get("sonar", 0))) * Sites.finds_mult(site))
 	_spawn_finds.rpc(_finds_seed, _finds_count)
 	_toast.rpc(BARKS_TIDE_OUT.pick_random())
 	_fx.rpc("horn", Vector3.ZERO)
@@ -674,7 +724,7 @@ func _refresh_salvage() -> void:
 		if s.active and not _delivering.has(i):
 			continue
 		_delivering.erase(i)
-		s.set_kind(SALVAGE_POOL[_rng.randi() % SALVAGE_POOL.size()])
+		s.set_kind(Sites.pick_kind(site, _rng))
 		var spot := _pick_burial_spot(used)
 		used.append(spot)
 		s.bury_at(spot, _rng.randf_range(-PI, PI))
@@ -751,12 +801,13 @@ func _server_check_delivery() -> void:
 		var bonus := 0
 		if s.kind == "safe":
 			bonus = _rng.randi_range(50, 400)
+		var worth := int(roundf(s.value * Sites.pay_mult(site)))
 		var level_pay := 0
 		if s.uprightness() > 0.94:
-			level_pay = int(roundf(s.value * LEVEL_BONUS))
-		money += s.value + bonus + level_pay
+			level_pay = int(roundf(worth * LEVEL_BONUS))
+		money += worth + bonus + level_pay
 		hauls += 1
-		var msg := "Hauled the %s aboard! +$%d" % [s.item_name, s.value]
+		var msg := "Hauled the %s aboard! +$%d" % [s.item_name, worth]
 		if level_pay > 0:
 			msg += " Set down level, +$%d tidy work bonus." % level_pay
 		if bonus > 0:
@@ -772,7 +823,12 @@ func _server_check_delivery() -> void:
 					_toast.rpc("Found a rusty old shotgun in the %s! Grab it off the rack and sort those bloody gulls out." % from)
 					_fx.rpc("clunk", RACK_POS))
 		_fx.rpc("confetti", s.global_position + Vector3(0, 1.0, 0))
-		_cash_pop.rpc(s.global_position + Vector3(0, 2.0, 0), s.value + bonus + level_pay)
+		_cash_pop.rpc(s.global_position + Vector3(0, 2.0, 0), worth + bonus + level_pay)
+		for spot in Sites.SITES:
+			if int(spot["unlock"]) == hauls and hauls > 0:
+				var spot_name := str(spot["name"])
+				get_tree().create_timer(4.0).timeout.connect(func() -> void:
+					_banner.rpc("NEW SPOT ON THE CHART!", "%s. Take the wheel at high tide to sail there." % spot_name))
 		get_tree().create_timer(2.5).timeout.connect(_stow_delivered.bind(i))
 		save_now(false)
 
@@ -851,6 +907,9 @@ func local_interact() -> void:
 	if crane.operator_id != me.peer_id and near_shop(me.global_position):
 		open_shop()
 		return
+	if crane.operator_id != me.peer_id and near_wheel(me.hand_position()):
+		open_chart()
+		return
 	rpc_id(1, "request_interact")
 
 
@@ -896,7 +955,9 @@ func request_interact() -> void:
 		return
 
 	if near_bell(p.hand_position()):
-		if tide_state == "high":
+		if sailing():
+			_private_toast.rpc_id(id, "We're under way! Ring it when we've dropped anchor.")
+		elif tide_state == "high":
 			start_draining()
 			_toast.rpc("%s rang the tide bell! DING DING DING" % who)
 			_fx.rpc("bell", BELL_POS + Vector3(0.22, 0.1, 0))
@@ -1399,7 +1460,139 @@ func open_shop() -> void:
 
 
 func shop_open() -> bool:
-	return _shop != null and is_instance_valid(_shop)
+	return (_shop != null and is_instance_valid(_shop)) or chart_open()
+
+
+func chart_open() -> bool:
+	return _chart != null and is_instance_valid(_chart)
+
+
+func open_chart() -> void:
+	if chart_open():
+		return
+	_chart = ChartMenu.new()
+	_chart.refresh(site, hauls, sail_block_reason())
+	_chart.sail_requested.connect(func(id: int) -> void: rpc_id(1, "request_sail", id))
+	_chart.closed.connect(func() -> void:
+		_chart = null
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+	hud.add_child(_chart)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+# --- Sailing between salvage spots ------------------------------------------------------
+
+@rpc("any_peer", "call_local", "reliable")
+func request_sail(to: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var id := _sender()
+	if to < 0 or to >= Sites.count() or to == site:
+		return
+	var why := sail_block_reason()
+	if why.is_empty() and not Sites.unlocked(to, hauls):
+		why = "We don't know the way there yet. Haul more big stuff first."
+	if not why.is_empty():
+		_private_toast.rpc_id(id, why)
+		return
+	start_sail(to, Net.player_name(id))
+
+
+## Host only.
+func start_sail(to: int, who: String) -> void:
+	sail_to = to
+	sail_t = 0.0
+	hook_holder = 0
+	# whatever's still out here waits for us to come back
+	var left: Array = []
+	for i in salvage.size():
+		var s := salvage[i]
+		if not s.active or _delivering.has(i) or on_deck(s.global_position):
+			continue
+		left.append(_salvage_to_dict(s))
+		s.freeze = true
+		s.set_active(false)
+		s.global_position = Vector3(0, -30, 0)
+	_site_salvage[str(site)] = left
+	for pid in Net.roster.keys():
+		var p := player_node(pid)
+		if p != null and not on_deck(p.global_position) and crane.operator_id != pid:
+			_wash_aboard.rpc_id(pid)
+	_toast.rpc("%s took the wheel. Setting course for %s!" % [who, Sites.site_name(to)])
+	_banner.rpc("UNDER WAY", "Bound for %s" % Sites.site_name(to))
+	_fx.rpc("horn", Vector3.ZERO)
+
+
+func _server_sail(delta: float) -> void:
+	if sail_t < 0.0:
+		return
+	sail_t += delta
+	if sail_t >= SAIL_SECONDS * 0.5 and site != sail_to:
+		site = sail_to
+	if sail_t >= SAIL_SECONDS:
+		_arrive()
+
+
+func _arrive() -> void:
+	site = sail_to
+	sail_to = -1
+	sail_t = -1.0
+	var waiting: Array = _site_salvage.get(str(site), [])
+	_site_salvage.erase(str(site))
+	var slot := 0
+	for d in waiting:
+		while slot < salvage.size() and salvage[slot].active:
+			slot += 1
+		if slot >= salvage.size():
+			break
+		_salvage_from_dict(salvage[slot], d)
+	_refresh_salvage()
+	_fx.rpc("horn", Vector3.ZERO)
+	var info := Sites.get_site(site)
+	var sub := str(info["blurb"])
+	if not waiting.is_empty():
+		sub = "Your half-dug salvage is right where you left it."
+	_banner.rpc("DROPPED ANCHOR", "%s. %s" % [info["name"], sub])
+	_toast.rpc("Anchor's down at %s. Ring the bell when you're ready." % info["name"])
+	save_now(false)
+
+
+## Trip progress 0..1, or -1 when moored.
+func sail_progress() -> float:
+	if multiplayer.is_server():
+		return sail_t / SAIL_SECONDS if sail_t >= 0.0 else -1.0
+	return _sail_p if sail_to >= 0 else -1.0
+
+
+func _salvage_to_dict(s: SalvageScript) -> Dictionary:
+	var xf := s.global_transform
+	var q := xf.basis.get_rotation_quaternion()
+	return {
+		"kind": s.kind,
+		"pos": [xf.origin.x, xf.origin.y, xf.origin.z],
+		"rot": [q.x, q.y, q.z, q.w],
+		"dig": s.dig,
+		"buried": s.buried,
+		"slop": s.slop_kg,
+	}
+
+
+func _salvage_from_dict(s: SalvageScript, d: Dictionary) -> void:
+	s.set_kind(str(d.get("kind", "car")))
+	var p: Array = d.get("pos", [0, 0, -13])
+	var r: Array = d.get("rot", [0, 0, 0, 1])
+	s.set_active(true)
+	s.global_transform = Transform3D(
+		Basis(Quaternion(float(r[0]), float(r[1]), float(r[2]), float(r[3])).normalized()),
+		Vector3(float(p[0]), float(p[1]), float(p[2])))
+	s.buried = bool(d.get("buried", true))
+	s.dig = float(d.get("dig", 0.0))
+	s.slop_kg = 0.0 if s.buried else float(d.get("slop", 0.0))
+	s.mass = s.dry_mass + s.slop_kg
+	s.freeze = s.buried
+	s.linear_velocity = Vector3.ZERO
+	s.angular_velocity = Vector3.ZERO
+	s.refresh_visuals()
 
 
 # --- Saving ---------------------------------------------------------------------------
@@ -1411,16 +1604,7 @@ func get_save_data() -> Dictionary:
 		if not s.active or _delivering.has(i):
 			items.append({})
 			continue
-		var xf := s.global_transform
-		var q := xf.basis.get_rotation_quaternion()
-		items.append({
-			"kind": s.kind,
-			"pos": [xf.origin.x, xf.origin.y, xf.origin.z],
-			"rot": [q.x, q.y, q.z, q.w],
-			"dig": s.dig,
-			"buried": s.buried,
-			"slop": s.slop_kg,
-		})
+		items.append(_salvage_to_dict(s))
 	return {
 		"money": money,
 		"hauls": hauls,
@@ -1432,6 +1616,8 @@ func get_save_data() -> Dictionary:
 		"upgrades": upgrades,
 		"crane": {"yaw": crane.yaw, "boom": crane.boom_length, "rope": crane.rope_length},
 		"salvage": items,
+		"site": sail_to if sailing() else site,
+		"site_salvage": _site_salvage,
 	}
 
 
@@ -1476,25 +1662,15 @@ func _load_from_save() -> bool:
 		crane.rope_length = float(c.get("rope", 5.0))
 		crane.reset_hook()
 
+	site = clampi(int(w.get("site", 0)), 0, Sites.count() - 1)
+	scenery.build_site(site)
+	_site_salvage = w.get("site_salvage", {})
 	var items: Array = w.get("salvage", [])
 	for i in mini(items.size(), salvage.size()):
 		var d: Dictionary = items[i]
 		if d.is_empty() or not d.has("pos"):
 			continue
-		var s := salvage[i]
-		s.set_kind(str(d.get("kind", "car")))
-		var p: Array = d["pos"]
-		var r: Array = d.get("rot", [0, 0, 0, 1])
-		s.set_active(true)
-		s.global_transform = Transform3D(
-			Basis(Quaternion(float(r[0]), float(r[1]), float(r[2]), float(r[3])).normalized()),
-			Vector3(float(p[0]), float(p[1]), float(p[2])))
-		s.buried = bool(d.get("buried", true))
-		s.dig = float(d.get("dig", 0.0))
-		s.slop_kg = 0.0 if s.buried else float(d.get("slop", 0.0))
-		s.mass = s.dry_mass + s.slop_kg
-		s.freeze = s.buried
-		s.refresh_visuals()
+		_salvage_from_dict(salvage[i], d)
 	_refresh_salvage()
 	hud.toast("Welcome back to %s." % str(meta.get("name", "the barge")))
 	return true
@@ -1515,6 +1691,7 @@ func _send_snapshot() -> void:
 		money, hauls, tide_state, tide_time_left, tide_total, tide_number,
 		finds_stashed, drones_state(), whale.state(), whales_saved,
 		health, has_shotgun, gun_holder, gulls.state(),
+		site, sail_to, sail_progress(),
 	]
 	for id in Net.roster.keys():
 		if id == 1:
@@ -1572,12 +1749,17 @@ func _snapshot(s: Array) -> void:
 	has_shotgun = s[21]
 	gun_holder = s[22]
 	gulls.apply_state(s[23])
+	site = s[24]
+	sail_to = s[25]
+	var p: float = s[26]
+	if p < 0.0 or absf(p - _sail_p) > 0.08:
+		_sail_p = p
 	if not _has_snapshot:
 		_has_snapshot = true
 		crane.hook.global_transform = _net_hook_xf
 		for i in salvage.size():
 			salvage[i].global_transform = _net_salvage_xf[i]
-	if shop_open():
+	if _shop != null and is_instance_valid(_shop):
 		_shop.refresh(money, upgrades)
 
 
@@ -1590,6 +1772,16 @@ func _process(delta: float) -> void:
 		for i in salvage.size():
 			if salvage[i].active:
 				salvage[i].global_transform = salvage[i].global_transform.interpolate_with(_net_salvage_xf[i], t)
+	if not multiplayer.is_server() and _sail_p >= 0.0:
+		_sail_p = minf(_sail_p + delta / SAIL_SECONDS, 1.0)
+	var trip := sail_progress()
+	if trip >= 0.0:
+		scenery.voyage(trip, sail_to)
+		_wheel.get_node("Wheel").rotation.z = sin(trip * TAU * 2.0) * 2.5
+	else:
+		scenery.voyage(-1.0, site)
+		if scenery.site != site:
+			scenery.build_site(site)
 	_local_pickups(delta)
 	_update_hud()
 	_update_heap()
@@ -1663,7 +1855,7 @@ func _update_hud() -> void:
 	for id in Net.roster.keys():
 		crew.append(Net.roster[id]["name"])
 	hud.set_info(money, hauls, tide_number, crew)
-	if shop_open() and money != _shop_money:
+	if _shop != null and is_instance_valid(_shop) and money != _shop_money:
 		_shop_money = money
 		_shop.refresh(money, upgrades)
 	hud.set_tide(tide_state, tide_time_left, tide_total)
@@ -1703,8 +1895,12 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	if crane.operator_id == my_id or shop_open():
 		return ""
 	var pos := me.global_position
+	if sailing():
+		return "Under way to %s. Enjoy the sea air." % Sites.site_name(sail_to)
 	if near_shop(pos):
 		return "[E] Browse the shop"
+	if near_wheel(me.hand_position()):
+		return "[E] Take the wheel (sea chart)   ·   moored at %s" % Sites.site_name(site)
 	var hand0 := me.hand_position()
 	if hand0.distance_to(MEDKIT_POS) < MEDKIT_REACH or pos.distance_to(MEDKIT_POS) < MEDKIT_REACH:
 		if int(health.get(my_id, MAX_HEALTH)) >= MAX_HEALTH:

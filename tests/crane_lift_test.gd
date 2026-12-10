@@ -6,7 +6,7 @@ extends Node
 ##
 ## Run with:  godot --headless --path . -- --host --autotest
 
-const TIMEOUT_S := 150.0
+const TIMEOUT_S := 200.0
 
 var world: Node
 var _t := 0.0
@@ -333,6 +333,9 @@ func _physics_process(delta: float) -> void:
 						world.tide_time_left = 0.05
 						_goto("flood")
 
+		"sail":
+			_sail_phase()
+
 		"flood":
 			if world.tide_state == "high":
 				if world.heap.count() != world.hauls * world.HEAP_PER_HAUL:
@@ -342,9 +345,67 @@ func _physics_process(delta: float) -> void:
 					_finish(false, "finds left on the mud after the tide came in")
 					return
 				_log("tide %d done, back to high water" % world.tide_number)
-				_check_saving_and_settings()
+				_goto("sail")
 			elif _phase_t > 15.0:
 				_finish(false, "tide never came back (state %s)" % world.tide_state)
+
+
+## Sail to another spot and back. Half-dug salvage left behind should be
+## waiting when the barge comes home.
+func _sail_phase() -> void:
+	match _step:
+		0:
+			var s0 = world.salvage[0]
+			s0.set_kind("piano")
+			s0.bury_at(Vector3(-9.0, 0, -3.5), 0.4)
+			s0.add_dig(0.33)
+			if world.sail_block_reason() != "":
+				_finish(false, "can't sail at high tide: %s" % world.sail_block_reason())
+				return
+			world.request_sail(1)
+			if world.sailing():
+				_finish(false, "sailed somewhere still locked")
+				return
+			world.hauls = maxi(world.hauls, int(Sites.get_site(1)["unlock"]))
+			world.request_sail(1)
+			if not world.sailing():
+				_finish(false, "couldn't set sail for spot 1")
+				return
+			world.start_draining()
+			if world.tide_state != "high":
+				_finish(false, "rang the bell while under way")
+				return
+			_step = 1
+			_phase_t = 0.0
+		1:
+			if not world.sailing():
+				if world.site != 1 or world.scenery.site != 1:
+					_finish(false, "arrived at the wrong spot (%d, scenery %d)" % [world.site, world.scenery.site])
+					return
+				var left: Array = world._site_salvage.get("0", [])
+				if left.is_empty():
+					_finish(false, "didn't remember the half-dug piano")
+					return
+				_log("sailed to %s in %.1f s, left %d pieces at home" % [Sites.site_name(1), _phase_t, left.size()])
+				world.start_sail(0, "Autotest")
+				_step = 2
+				_phase_t = 0.0
+			elif _phase_t > world.SAIL_SECONDS + 3.0:
+				_finish(false, "trip never ended")
+		2:
+			if not world.sailing():
+				var found := false
+				for sv in world.salvage:
+					if sv.active and sv.kind == "piano" and absf(sv.dig - 0.33) < 0.01:
+						found = true
+				if world.site != 0 or not found:
+					_finish(false, "half-dug piano wasn't waiting at home (site %d)" % world.site)
+					return
+				_log("back home, half-dug piano still waiting")
+				_step = 0
+				_check_saving_and_settings()
+			elif _phase_t > world.SAIL_SECONDS + 3.0:
+				_finish(false, "trip home never ended")
 
 
 func _check_saving_and_settings() -> void:

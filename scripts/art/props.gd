@@ -321,3 +321,35 @@ static func medkit() -> Node3D:
 	handle.position = Vector3(0.04, 0.24, 0)
 	n.add_child(handle)
 	return n
+
+
+## Ship's wheel on a wooden pedestal. The wheel itself is the "Wheel" child,
+## spinning about its local z.
+static func ships_wheel() -> Node3D:
+	var root := Node3D.new()
+	var stand := Build.box_mesh(Vector3(0.32, 1.0, 0.32), WOOD_DARK)
+	stand.position.y = 0.5
+	root.add_child(stand)
+	var cap := Build.box_mesh(Vector3(0.4, 0.08, 0.4), WOOD)
+	cap.position.y = 1.02
+	root.add_child(cap)
+	var wheel := Node3D.new()
+	wheel.name = "Wheel"
+	wheel.position = Vector3(0, 1.15, -0.22)
+	root.add_child(wheel)
+	var rim := Build.torus_mesh(0.4, 0.47, WOOD, 24)
+	rim.rotation.x = PI / 2
+	wheel.add_child(rim)
+	var hub := Build.cylinder_mesh(0.09, 0.14, Color(0.75, 0.6, 0.3), 12)
+	hub.rotation.x = PI / 2
+	wheel.add_child(hub)
+	for i in 8:
+		var a := TAU * i / 8.0
+		var spoke := Build.cylinder_mesh(0.025, 0.86, WOOD_DARK, 6)
+		spoke.rotation.z = a
+		wheel.add_child(spoke)
+		var handle := Build.cylinder_mesh(0.035, 0.22, WOOD, 6, 0.025)
+		handle.rotation.z = a
+		handle.position = Vector3(-sin(a), cos(a), 0) * 0.56
+		wheel.add_child(handle)
+	return root

@@ -206,6 +206,7 @@ func _setup_input_map() -> void:
 	_bind_key("move_left", KEY_A)
 	_bind_key("move_right", KEY_D)
 	_bind_key("jump", KEY_SPACE)
+	_bind_key("sprint", KEY_SHIFT)
 	_bind_key("interact", KEY_E)
 	_bind_key("let_go", KEY_X)
 	_bind_key("winch_up", KEY_R)

@@ -1,0 +1,56 @@
+class_name Sites
+## Salvage spots the barge can sail to at high tide. Each has its own mix of
+## big salvage, pays a bit more the further out you go, and opens up once the
+## crew has hauled enough big stuff aboard.
+
+const SITES := [
+	{"id": 0, "name": "Mudlark Bay", "unlock": 0,
+		"blurb": "Home waters, right off the harbour. A bit of everything.",
+		"pool": ["car", "car", "piano", "piano", "safe", "vending", "rowboat", "rowboat"],
+		"pay": 1.0, "finds": 1.0, "chart": Vector2(0.5, 0.74),
+		"mud_dark": Color(0.32, 0.25, 0.18), "mud_light": Color(0.58, 0.48, 0.35)},
+	{"id": 1, "name": "Bonehulk Shoal", "unlock": 3,
+		"blurb": "A graveyard of old fishing boats. Rowboats galore, and pianos (nobody knows why).",
+		"pool": ["rowboat", "rowboat", "rowboat", "rowboat", "piano", "piano", "car"],
+		"pay": 1.15, "finds": 1.2, "chart": Vector2(0.2, 0.42),
+		"mud_dark": Color(0.38, 0.32, 0.23), "mud_light": Color(0.68, 0.59, 0.44)},
+	{"id": 2, "name": "Rustbucket Reach", "unlock": 8,
+		"blurb": "Where the scrapyard barge went down. Cars, safes and vending machines. Heavy metal.",
+		"pool": ["car", "car", "car", "safe", "safe", "vending", "vending", "vending"],
+		"pay": 1.3, "finds": 1.1, "chart": Vector2(0.8, 0.4),
+		"mud_dark": Color(0.25, 0.22, 0.19), "mud_light": Color(0.46, 0.41, 0.34)},
+	{"id": 3, "name": "Saltmere Edge", "unlock": 15,
+		"blurb": "The drowned edge of old Saltmere town. Posh junk, posher money.",
+		"pool": ["piano", "piano", "safe", "safe", "safe", "vending", "car"],
+		"pay": 1.6, "finds": 1.3, "chart": Vector2(0.5, 0.13),
+		"mud_dark": Color(0.27, 0.28, 0.2), "mud_light": Color(0.5, 0.5, 0.38)},
+]
+
+
+static func count() -> int:
+	return SITES.size()
+
+
+static func get_site(id: int) -> Dictionary:
+	return SITES[clampi(id, 0, SITES.size() - 1)]
+
+
+static func site_name(id: int) -> String:
+	return str(get_site(id)["name"])
+
+
+static func unlocked(id: int, hauls: int) -> bool:
+	return hauls >= int(get_site(id)["unlock"])
+
+
+static func pay_mult(id: int) -> float:
+	return float(get_site(id)["pay"])
+
+
+static func finds_mult(id: int) -> float:
+	return float(get_site(id)["finds"])
+
+
+static func pick_kind(id: int, rng: RandomNumberGenerator) -> String:
+	var pool: Array = get_site(id)["pool"]
+	return str(pool[rng.randi() % pool.size()])

@@ -261,6 +261,28 @@ func _run() -> void:
 	await _capture("%02d_rig_spreader" % i)
 	i += 1
 
+	# the other salvage spots, and the sea chart at the wheel
+	world.hauls = 20
+	for spot in [1, 2, 3]:
+		world.scenery.build_site(spot)
+		cam.global_position = Vector3(-22, 15, 26)
+		cam.look_at(Vector3(-4, 0, -26), Vector3.UP)
+		await _wait(0.8)
+		await _capture("%02d_spot_%s" % [i, Sites.site_name(spot).to_lower().replace(" ", "_")])
+		i += 1
+	world.scenery.build_site(0)
+	cam.global_position = world.WHEEL_POS + Vector3(-1.8, 2.0, -2.6)
+	cam.look_at(world.wheel_hub(), Vector3.UP)
+	await _wait(0.5)
+	await _capture("%02d_wheel" % i)
+	i += 1
+	world.hauls = 9
+	world.open_chart()
+	await _wait(0.8)
+	await _capture("%02d_chart" % i)
+	i += 1
+	world._chart.close()
+
 	# the shop board, from the deck
 	world.money = 640
 	world.open_shop()

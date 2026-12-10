@@ -60,6 +60,8 @@ Small finds get picked up just by walking over them. Your bag holds 6 to start; 
 
 The shop sells ten upgrade tracks for the whole crew: bigger bags, better shovels, a faster winch, crane capacity, rigging (two-leg sling, four-leg bridle, spreader bar), a longer low tide, a magnet rake, lucky charms, a sonar buoy (more finds per tide) and **salvage drones**. Drones fly out on their own at low tide, grab small finds off the mud and drop them in the crate (one drone, then a claw that carries three, then a second drone, then a swarm of four).
 
+**Sailing.** At high tide, press E at the ship's wheel in front of the wheelhouse to open the sea chart and pick a salvage spot. Each spot has its own mix of big salvage and pays more the further out it is: Mudlark Bay (home), Bonehulk Shoal (opens after 3 big hauls), Rustbucket Reach (8) and Saltmere Edge (15). Half-dug salvage stays where you left it until you sail back.
+
 Now and then a **whale** gets stranded on the flats. Splash it with E to keep it happy, then get the whole crew behind it and shove it back to the sea. More sailors push much faster. Saving one pays big and everyone gets a whale-tooth necklace.
 
 **Gulls.** At low tide a flock of seagulls circles the flats. Every so often one picks a sailor out on the mud and dives at their head. Run sideways and it'll usually miss. They also drop their business on you, deck included, which leaves a splat on your screen and on your hat. Pecks cost a bit of health. Lose it all and you're knocked out for a few seconds, then wake up on deck with nothing lost. The first-aid box on the front of the wheelhouse patches you up for $5 (free if the crew's broke).
@@ -73,6 +75,7 @@ Sound is all made in code when the game starts: digging, coins, the bell, the wi
 | Key | On foot | In the cab |
 |---|---|---|
 | WASD | Move | A/D swing, W/S boom |
+| Shift | Sprint | |
 | Mouse | Look | Look |
 | Space | Jump | |
 | E | Grab hook / clip / unclip / enter cab / ring bell / shop | Climb out |
@@ -106,6 +109,7 @@ scripts/ui/hud.gd             money, tide timer, bag, prompts, tide report
 scripts/ui/shop_menu.gd       the shop board
 scripts/art/                  props, scenery, particles, title backdrop
 scripts/crane.gd              turret, boom, winch, rope and hook physics
+scripts/sites.gd              salvage spots you can sail to
 scripts/salvage.gd            buried salvage kinds: suction, digging, rigging points, mud inside, models
 scripts/player.gd             sailors: movement, actions, hand signals
 scripts/build.gd              gray-box mesh helpers

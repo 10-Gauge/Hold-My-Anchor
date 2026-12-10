@@ -3,6 +3,7 @@ extends CharacterBody3D
 ## is; everybody else just smooths toward the latest position.
 
 const SPEED := 5.0
+const SPRINT := 1.75  # no stamina, run as much as you like
 const JUMP_VELOCITY := 5.2
 const GRAVITY := 14.0
 const EYE_HEIGHT := 1.55
@@ -413,6 +414,8 @@ func _walk(delta: float, active: bool) -> void:
 		input_dir = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (global_transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
 	var speed := SPEED
+	if active and Input.is_action_pressed("sprint"):
+		speed *= SPRINT
 	if world.water_level() > global_position.y + 0.3:
 		speed *= 0.55  # wading
 	if dir != Vector3.ZERO:

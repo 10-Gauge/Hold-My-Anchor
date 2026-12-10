@@ -20,6 +20,14 @@ var _gull_params: Array[Vector4] = []  # center x, center z, radius, speed
 var _t := 0.0
 var _rng := RandomNumberGenerator.new()
 var _sea_mat: ShaderMaterial
+var _mud_mat: ShaderMaterial
+## everything that belongs to the salvage spot rather than the barge: the
+## shore, the dressing on the flats, the seabed junk. Rebuilt when the barge
+## sails somewhere else, and slid past during the trip.
+var _site_root: Node3D
+var site := -1
+var _wake: Array[CPUParticles3D] = []
+var _base_fog := 0.0022
 
 
 func _ready() -> void:
@@ -27,12 +35,11 @@ func _ready() -> void:
 	_build_sky_and_light()
 	_build_ground()
 	_build_sea()
-	_build_tide_pools()
 	_build_barge()
-	_build_harbour()
-	_build_flats_dressing()
-	_build_seabed_junk()
+	_build_wake()
 	_build_gulls()
+	if site < 0:
+		build_site(0)
 	Settings.changed.connect(_apply_quality)
 	_apply_quality()
 
@@ -136,6 +143,7 @@ func _apply_quality() -> void:
 
 func _build_ground() -> void:
 	var mud_mat := Build.shader_mat("res://shaders/mud.gdshader")
+	_mud_mat = mud_mat
 	if Build.texture("mud", "albedo") != null:
 		mud_mat.set_shader_parameter("use_tex", true)
 		mud_mat.set_shader_parameter("mud_albedo", Build.texture("mud", "albedo"))
@@ -210,7 +218,7 @@ func _build_tide_pools() -> void:
 		pool.rotation.z = _rng.randf() * TAU
 		pool.position = pos
 		pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(pool)
+		_site_root.add_child(pool)
 		# darker wet mud ring around each pool
 		var ring := MeshInstance3D.new()
 		var scaled := PackedVector2Array()
@@ -221,7 +229,7 @@ func _build_tide_pools() -> void:
 		ring.rotation = pool.rotation
 		ring.position = pos - Vector3(0, 0.01, 0)
 		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(ring)
+		_site_root.add_child(ring)
 
 
 func _near_play_area(p: Vector3, margin: float) -> bool:
@@ -562,7 +570,7 @@ func _build_deck_clutter(barge: Node3D) -> void:
 func _build_harbour() -> void:
 	var town := Node3D.new()
 	town.name = "Harbour"
-	add_child(town)
+	_site_root.add_child(town)
 
 	# stone quay wall along the shore
 	var quay := Build.box_mesh(Vector3(150, 3.5, 6), STONE)
@@ -684,8 +692,11 @@ func _build_harbour() -> void:
 func _build_flats_dressing() -> void:
 	var dressing := Node3D.new()
 	dressing.name = "Flats"
-	add_child(dressing)
+	_site_root.add_child(dressing)
 
+	if site != 0:
+		_flats_rocks_and_weed(dressing)
+		return
 	var wreck := Props.wreck_ribs(12.0, _rng)
 	wreck.position = Vector3(-30, -0.3, -32)
 	wreck.rotation = Vector3(0.05, 0.6, 0.08)
@@ -707,7 +718,10 @@ func _build_flats_dressing() -> void:
 		p.position = Vector3(34 + _rng.randf_range(-0.2, 0.2), -0.1, 18 - i * 4.5)
 		p.rotation = Vector3(_rng.randf_range(-0.1, 0.1), 0, _rng.randf_range(-0.12, 0.12))
 		dressing.add_child(p)
+	_flats_rocks_and_weed(dressing)
 
+
+func _flats_rocks_and_weed(dressing: Node3D) -> void:
 	for i in 60:
 		var pos := Vector3(_rng.randf_range(-90, 90), 0, _rng.randf_range(-60, 60))
 		if _near_play_area(pos, 2.0):
@@ -754,7 +768,7 @@ func _seabed_spot(min_r: float, max_r: float, keep_clear_of_dig: bool) -> Vector
 func _build_seabed_junk() -> void:
 	var junk := Node3D.new()
 	junk.name = "SeabedJunk"
-	add_child(junk)
+	_site_root.add_child(junk)
 	var paint := [Color(0.2, 0.42, 0.55), Color(0.7, 0.25, 0.15), Color(0.3, 0.45, 0.3), Color(0.75, 0.6, 0.2)]
 
 	for i in 26:
@@ -895,3 +909,288 @@ func _build_gulls() -> void:
 		var cz := _rng.randf_range(-10, 50)
 		var speed := _rng.randf_range(0.15, 0.3) * (1 if i % 2 == 0 else -1)
 		_gull_params.append(Vector4(cx, cz, _rng.randf_range(8, 18), speed))
+
+
+# --- Salvage spots and sailing ---------------------------------------------------------
+
+## Tears down the old spot and builds the shore and flats for another one.
+## Same seed per spot, so every machine builds the same thing.
+func build_site(id: int) -> void:
+	id = clampi(id, 0, Sites.count() - 1)
+	if _site_root != null:
+		_site_root.free()
+	site = id
+	_site_root = Node3D.new()
+	_site_root.name = "Site"
+	add_child(_site_root)
+	_rng.seed = 20261210 + id * 7919
+	var info := Sites.get_site(id)
+	if _mud_mat != null:
+		_mud_mat.set_shader_parameter("mud_dark", info["mud_dark"])
+		_mud_mat.set_shader_parameter("mud_light", info["mud_light"])
+	_build_tide_pools()
+	match id:
+		1: _build_bonehulk()
+		2: _build_rustbucket()
+		3: _build_saltmere()
+		_: _build_harbour()
+	_build_flats_dressing()
+	_build_seabed_junk()
+
+
+## Sailing between spots. progress runs 0 to 1 over the trip, or -1 when
+## moored. The old spot slides away astern into a sea mist, the new one is
+## built while nobody can see, then slides in from ahead.
+func voyage(progress: float, to_site: int) -> void:
+	var sailing := progress >= 0.0
+	for w in _wake:
+		w.emitting = sailing and progress < 0.94
+	if _site_root == null:
+		return
+	if not sailing:
+		_site_root.position = Vector3.ZERO
+		if environment != null:
+			environment.fog_density = _base_fog
+		return
+	if progress >= 0.5 and site != to_site:
+		build_site(to_site)
+	var dist := 90.0
+	if progress < 0.5:
+		var t := progress * 2.0
+		_site_root.position = Vector3(0, 0, dist * t * t)
+	else:
+		var t := (progress - 0.5) * 2.0
+		_site_root.position = Vector3(0, 0, -dist * (1.0 - t) * (1.0 - t))
+	if environment != null:
+		var mist := 1.0 - absf(progress - 0.5) * 2.0
+		environment.fog_density = lerpf(_base_fog, 0.06, smoothstep(0.2, 1.0, mist))
+
+
+## Foam peeling off the bow and down both sides while under way.
+func _build_wake() -> void:
+	var foam := Fx._blob_mesh(0.18, true)
+	var spots := [Vector3(-4.9, 1.45, -7.6), Vector3(4.9, 1.45, -7.6), Vector3(0, 1.45, -8.1), Vector3(-3.0, 1.45, 8.1), Vector3(3.0, 1.45, 8.1)]
+	for i in spots.size():
+		var p := CPUParticles3D.new()
+		p.amount = 70
+		p.lifetime = 3.0
+		p.mesh = foam
+		p.emitting = false
+		p.direction = Vector3(signf(spots[i].x) * 0.6, 0.15, 1.0)
+		p.spread = 18.0
+		p.gravity = Vector3(0, -0.4, 0)
+		p.initial_velocity_min = 5.0
+		p.initial_velocity_max = 8.0
+		p.damping_min = 0.4
+		p.damping_max = 1.0
+		p.scale_amount_min = 0.6
+		p.scale_amount_max = 1.8
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		p.emission_box_extents = Vector3(0.2, 0.05, 2.5) if i < 2 else Vector3(1.5, 0.05, 0.2)
+		var fade := Gradient.new()
+		fade.set_color(0, Color(1, 1, 1, 0.85))
+		fade.set_color(1, Color(0.9, 0.95, 0.95, 0.0))
+		p.color_ramp = fade
+		p.position = spots[i]
+		add_child(p)
+		_wake.append(p)
+
+
+func _backdrop_hills(parent: Node3D, z: float, color: Color, height: Vector2) -> void:
+	for i in 9:
+		var outline := PackedVector2Array()
+		var width := _rng.randf_range(40, 80)
+		var h := _rng.randf_range(height.x, height.y)
+		outline.append(Vector2(-width * 0.5, 0))
+		for s in range(1, 7):
+			var t := float(s) / 7.0
+			outline.append(Vector2(lerpf(-width * 0.5, width * 0.5, t), sin(t * PI) * h * _rng.randf_range(0.8, 1.1)))
+		outline.append(Vector2(width * 0.5, 0))
+		var hill := Build.extrude(outline, _rng.randf_range(30, 50), color.darkened(_rng.randf_range(0.0, 0.25)), 1.0)
+		hill.position = Vector3(-110 + i * 28, -0.5, z + _rng.randf_range(0, 30))
+		parent.add_child(hill)
+
+
+## Bonehulk Shoal: a boat graveyard on a sandbank with a lonely lighthouse.
+func _build_bonehulk() -> void:
+	var root := Node3D.new()
+	root.name = "Bonehulk"
+	_site_root.add_child(root)
+	var spots := [Vector3(-26, 0, -30), Vector3(24, 0, -34), Vector3(-34, 0, 4), Vector3(30, 0, -6),
+		Vector3(-18, 0, 30), Vector3(22, 0, 26), Vector3(0, 0, -40), Vector3(-40, 0, -18)]
+	for i in spots.size():
+		var ribs := Props.wreck_ribs(_rng.randf_range(9.0, 15.0), _rng)
+		ribs.position = spots[i] + Vector3(0, -0.3, 0)
+		ribs.rotation = Vector3(_rng.randf_range(-0.08, 0.08), _rng.randf() * TAU, _rng.randf_range(-0.12, 0.12))
+		root.add_child(ribs)
+		if i % 2 == 0:
+			# a snapped mast still standing in the wreck
+			var mast := Build.cylinder_mesh(0.16, _rng.randf_range(5.0, 8.0), Props.WOOD_DARK, 8, 0.1)
+			mast.position = spots[i] + Vector3(_rng.randf_range(-1, 1), 2.5, _rng.randf_range(-1, 1))
+			mast.rotation = Vector3(_rng.randf_range(-0.35, 0.35), 0, _rng.randf_range(-0.35, 0.35))
+			root.add_child(mast)
+	var boat_cols := [Color(0.25, 0.45, 0.4), Color(0.75, 0.3, 0.2), Color(0.85, 0.8, 0.6), Color(0.25, 0.35, 0.6), Color(0.5, 0.55, 0.5)]
+	for i in 12:
+		var boat := Props.rowboat(boat_cols[_rng.randi() % boat_cols.size()].darkened(0.2))
+		boat.position = _seabed_spot(16.0, 50.0, true) + Vector3(0, -0.3, 0)
+		boat.rotation = Vector3(_rng.randf_range(-0.2, 0.2), _rng.randf() * TAU, _rng.randf_range(-0.5, 0.5))
+		root.add_child(boat)
+	# sandbank island behind, with a lighthouse and a fisherman's hut
+	var bank := Build.box_mesh(Vector3(120, 2.0, 40), Color(0.72, 0.64, 0.48))
+	bank.position = Vector3(-10, 0.6, 86)
+	root.add_child(bank)
+	_backdrop_hills(root, 120.0, Color(0.5, 0.55, 0.32), Vector2(8, 16))
+	var lh := Props.lighthouse()
+	lh.position = Vector3(18, 1.6, 80)
+	lh.scale = Vector3.ONE * 1.4
+	root.add_child(lh)
+	var hut := Props.house(6, 4, 5, Color(0.55, 0.42, 0.3), Color(0.3, 0.3, 0.32))
+	hut.position = Vector3(-14, 1.6, 82)
+	hut.rotation.y = PI
+	root.add_child(hut)
+	for i in 10:
+		var post := Props.post(_rng.randf_range(1.5, 2.6), 0.15)
+		post.position = Vector3(-30 + i * 3.4, -0.1, 62 + _rng.randf_range(-0.5, 0.5))
+		root.add_child(post)
+
+
+## Rustbucket Reach: a sunken scrapyard barge, wrecked cars, and the
+## breaker's yard cranes on the shore.
+func _build_rustbucket() -> void:
+	var root := Node3D.new()
+	root.name = "Rustbucket"
+	_site_root.add_child(root)
+	var rust := Build.mat(Props.RUST, 0.85, 0.3, Build.Pattern.RUST)
+	# the big sunk barge, lying over on its side
+	var hulk := Build.box_mesh(Vector3(9, 3.2, 26), Props.RUST)
+	hulk.material_override = rust
+	hulk.position = Vector3(-30, 0.4, -24)
+	hulk.rotation = Vector3(0.05, 0.5, 0.35)
+	root.add_child(hulk)
+	var hulk_house := Build.box_mesh(Vector3(4, 3, 4), Props.RUST.darkened(0.2))
+	hulk_house.material_override = rust
+	hulk_house.position = Vector3(-27, 2.2, -14)
+	hulk_house.rotation = Vector3(0.05, 0.5, 0.35)
+	root.add_child(hulk_house)
+	# old wrecks out on the flats, borrowed from the salvage models
+	var kinds := ["car", "car", "vending", "car", "safe", "vending", "car"]
+	for i in kinds.size():
+		var shell := _salvage_model(kinds[i])
+		shell.position = _seabed_spot(16.0, 46.0, true) + Vector3(0, -0.25, 0)
+		shell.rotation = Vector3(_rng.randf_range(-0.4, 0.4), _rng.randf() * TAU, _rng.randf_range(-1.4, 1.4))
+		root.add_child(shell)
+	for i in 6:
+		# stacks of tyres
+		var stack := Node3D.new()
+		var n := _rng.randi_range(3, 6)
+		for k in n:
+			var t := Props.tire(0.5)
+			t.position = Vector3(_rng.randf_range(-0.05, 0.05), 0.2 + k * 0.32, 0)
+			stack.add_child(t)
+		stack.position = _seabed_spot(14.0, 44.0, true)
+		stack.rotation = Vector3(0, 0, _rng.randf_range(-0.2, 0.2))
+		root.add_child(stack)
+	# breaker's yard on the shore: sheds and two gantry cranes
+	var yard := Build.box_mesh(Vector3(150, 3.0, 50), Color(0.38, 0.36, 0.33))
+	yard.position = Vector3(-15, 1.5, 95)
+	root.add_child(yard)
+	for i in 5:
+		var shed := Props.house(14, 7, 10, Color(0.5, 0.52, 0.5).darkened(_rng.randf() * 0.2), Color(0.55, 0.3, 0.2))
+		shed.position = Vector3(-60 + i * 22, 3.0, 92)
+		shed.rotation.y = PI
+		root.add_child(shed)
+	for gx in [-20.0, 26.0]:
+		var gantry := Node3D.new()
+		gantry.position = Vector3(gx, 3.0, 80)
+		root.add_child(gantry)
+		for lx in [-5.0, 5.0]:
+			var leg := Build.box_mesh(Vector3(0.8, 16, 0.8), Color(0.85, 0.55, 0.15))
+			leg.position = Vector3(lx, 8, 0)
+			gantry.add_child(leg)
+		var beam := Build.box_mesh(Vector3(12, 1.2, 1.2), Color(0.85, 0.55, 0.15))
+		beam.position = Vector3(0, 16, 0)
+		gantry.add_child(beam)
+		var jib := Build.box_mesh(Vector3(1.0, 1.0, 22), Color(0.85, 0.55, 0.15))
+		jib.position = Vector3(0, 16.5, -8)
+		gantry.add_child(jib)
+	_backdrop_hills(root, 130.0, Color(0.42, 0.45, 0.3), Vector2(10, 22))
+
+
+## Saltmere Edge: walls, chimneys and a church tower poking out of the mud.
+func _build_saltmere() -> void:
+	var root := Node3D.new()
+	root.name = "Saltmere"
+	_site_root.add_child(root)
+	var stone := STONE.darkened(0.15)
+	var stone_mat := Build.mat(stone, 0.9, 0.0, Build.Pattern.STONE)
+	# ruined cottage walls in rows, like streets
+	for i in 14:
+		var at := _seabed_spot(15.0, 52.0, true)
+		var wall := Build.box_mesh(Vector3(_rng.randf_range(3, 7), _rng.randf_range(1.0, 2.6), 0.5), stone)
+		wall.material_override = stone_mat
+		wall.position = at + Vector3(0, 0.4, 0)
+		wall.rotation = Vector3(0, round(_rng.randf_range(-2, 2)) * PI / 2 + _rng.randf_range(-0.1, 0.1), _rng.randf_range(-0.08, 0.08))
+		root.add_child(wall)
+		if i % 3 == 0:
+			var chimney := Build.box_mesh(Vector3(0.8, _rng.randf_range(2.5, 4.0), 0.8), Color(0.5, 0.32, 0.25))
+			chimney.position = at + Vector3(_rng.randf_range(-1.5, 1.5), 1.2, 0.6)
+			root.add_child(chimney)
+	# the old church tower, leaning
+	var tower := Node3D.new()
+	tower.position = Vector3(-24, 0, -36)
+	tower.rotation = Vector3(0.08, 0.3, -0.12)
+	root.add_child(tower)
+	var body := Build.box_mesh(Vector3(4, 13, 4), stone)
+	body.material_override = stone_mat
+	body.position.y = 5.5
+	tower.add_child(body)
+	var belfry := Build.box_mesh(Vector3(4.4, 0.6, 4.4), stone.darkened(0.2))
+	belfry.position.y = 12.2
+	tower.add_child(belfry)
+	var spire := Build.cylinder_mesh(3.0, 6.0, Color(0.25, 0.3, 0.3), 4, 0.02)
+	spire.position.y = 15.5
+	spire.rotation.y = PI / 4
+	tower.add_child(spire)
+	var face := Build.cylinder_mesh(0.9, 0.1, Color(0.85, 0.82, 0.7), 16)
+	face.rotation.x = PI / 2
+	face.position = Vector3(0, 9.5, 2.05)
+	tower.add_child(face)
+	# street lamps and gravestones
+	for i in 8:
+		var lamp := Build.cylinder_mesh(0.08, 3.2, Color(0.15, 0.17, 0.16), 6)
+		lamp.position = _seabed_spot(14.0, 40.0, true) + Vector3(0, 1.3, 0)
+		lamp.rotation = Vector3(_rng.randf_range(-0.3, 0.3), 0, _rng.randf_range(-0.3, 0.3))
+		root.add_child(lamp)
+		var head := Build.box_mesh(Vector3(0.4, 0.5, 0.4), Color(0.15, 0.17, 0.16))
+		head.position = Vector3(0, 1.7, 0)
+		lamp.add_child(head)
+	for i in 12:
+		var grave := Build.box_mesh(Vector3(0.6, 0.9, 0.15), stone.lightened(0.1))
+		grave.position = Vector3(-30 + _rng.randf_range(-6, 6), 0.3, -26 + _rng.randf_range(-5, 5))
+		grave.rotation = Vector3(_rng.randf_range(-0.3, 0.3), _rng.randf_range(-0.4, 0.4), _rng.randf_range(-0.3, 0.3))
+		root.add_child(grave)
+	# what's left of the town up on the cliff
+	var cliff := Build.box_mesh(Vector3(200, 12, 50), Color(0.5, 0.48, 0.42))
+	cliff.position = Vector3(-15, 4, 100)
+	root.add_child(cliff)
+	var walls := [Color(0.85, 0.8, 0.7), Color(0.7, 0.72, 0.7), Color(0.8, 0.7, 0.6)]
+	var x := -60.0
+	while x < 40.0:
+		var w := _rng.randf_range(5.0, 8.0)
+		var hs := Props.house(w, _rng.randf_range(4.0, 6.5), 6.0, walls[_rng.randi() % walls.size()], Color(0.28, 0.3, 0.32))
+		hs.position = Vector3(x + w * 0.5, 10.0, 84.0)
+		hs.rotation = Vector3(0, PI, _rng.randf_range(-0.04, 0.04))
+		root.add_child(hs)
+		x += w + _rng.randf_range(1.0, 5.0)
+	_backdrop_hills(root, 130.0, GRASS, Vector2(12, 24))
+
+
+## Just the model from a salvage kind, for dressing the flats.
+func _salvage_model(kind: String) -> Node3D:
+	var sv: Node = load("res://scripts/salvage.gd").new()
+	sv.call("set_kind", kind)
+	var m: Node3D = sv.get("_model")
+	sv.remove_child(m)
+	sv.free()
+	m.name = "Wreck"
+	return m
