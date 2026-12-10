@@ -344,6 +344,10 @@ func _run() -> void:
 		i += 1
 
 	# under way: out on the open sea with the wake streaming astern
+	world.tide_state = "high"
+	world._water_level = world.HIGH_WATER
+	for sv in world.salvage:
+		sv.set_active(false)
 	world.ramp_down = false
 	world.sail_to = world.site
 	world.boat_pos = Sites.sea_pos(world.site) + Vector2(-140.0, -260.0)
