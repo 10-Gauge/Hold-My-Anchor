@@ -217,6 +217,9 @@ func _physics_process(delta: float) -> void:
 				# keep the flock from doing anything random while we test
 				world.gulls._attack_cd = 999.0
 				world.gulls._poop_cd = 999.0
+				# drones paying in would muddle the money checks below
+				world.upgrades["drone"] = 0
+				world._apply_upgrades()
 				_step = 0
 				_goto("gulls")
 			elif _phase_t > 15.0:
@@ -253,6 +256,7 @@ func _physics_process(delta: float) -> void:
 						_finish(false, "gull dropping never landed (health %s)" % str(world.health.get(1)))
 				2:
 					if _phase_t > 0.3:
+						_money_before = world.money
 						world.request_interact()
 						if int(world.health.get(1, 0)) != 100 or world.money != _money_before - world.MEDKIT_COST:
 							_finish(false, "med kit didn't heal (health %s, $%d -> $%d)" % [str(world.health.get(1)), _money_before, world.money])
