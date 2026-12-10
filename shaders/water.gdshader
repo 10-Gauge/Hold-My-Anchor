@@ -59,7 +59,8 @@ void fragment() {
 	// small ripples on top
 	float r1 = noise(world_pos.xz * 3.0 + vec2(t * 0.7, t * 0.4));
 	float r2 = noise(world_pos.xz * 5.0 - vec2(t * 0.5, t * 0.9));
-	n_world = normalize(n_world + vec3(r1 - 0.5, 0.0, r2 - 0.5) * 0.25);
+	float dist_fade = 1.0 - smoothstep(15.0, 120.0, -VERTEX.z);
+	n_world = normalize(n_world + vec3(r1 - 0.5, 0.0, r2 - 0.5) * 0.25 * dist_fade);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);
 
 	// how deep is the water behind this pixel?
@@ -85,9 +86,9 @@ void fragment() {
 
 	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 	ALBEDO = water;
-	ROUGHNESS = mix(0.05, 0.4, foam);
+	ROUGHNESS = mix(mix(0.25, 0.08, dist_fade), 0.4, foam);
 	METALLIC = 0.0;
-	SPECULAR = 0.6 * sparkle;
+	SPECULAR = 0.5 * sparkle;
 	ALPHA = clamp(0.82 + fresnel * 0.18 + foam * 0.2, 0.0, 1.0);
 	EMISSION = water * 0.05;
 }

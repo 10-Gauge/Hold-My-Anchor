@@ -157,8 +157,9 @@ func _build_body() -> void:
 		else:
 			_arm_r = shoulder
 			var shovel := Props.shovel()
-			shovel.position = Vector3(0.05, -0.6, 0)
-			shovel.rotation = Vector3(-1.2, 0, 0)
+			# held mid-handle, blade down and forward
+			shovel.position = Vector3(0.05, -1.15, -0.23)
+			shovel.rotation = Vector3(0.39, 0, 0)
 			shovel.scale = Vector3(0.9, 0.9, 0.9)
 			shoulder.add_child(shovel)
 

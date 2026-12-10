@@ -4,12 +4,12 @@ render_mode cull_back, specular_schlick_ggx;
 // Low-tide mudflat: patchy colour, wet glossy streaks, sand ripples and the
 // odd shell fleck. All procedural so it tiles across any size of ground.
 
-uniform vec4 mud_dark : source_color = vec4(0.26, 0.2, 0.14, 1.0);
-uniform vec4 mud_light : source_color = vec4(0.55, 0.45, 0.32, 1.0);
+uniform vec4 mud_dark : source_color = vec4(0.32, 0.25, 0.18, 1.0);
+uniform vec4 mud_light : source_color = vec4(0.58, 0.48, 0.35, 1.0);
 uniform vec4 sand : source_color = vec4(0.72, 0.63, 0.47, 1.0);
 uniform vec4 algae : source_color = vec4(0.28, 0.35, 0.18, 1.0);
 uniform float wetness = 0.6;
-uniform float ripple_strength = 0.35;
+uniform float ripple_strength = 0.15;
 uniform vec3 barge_center = vec3(0.0, 0.0, 0.0);
 
 varying vec3 world_pos;
@@ -54,15 +54,17 @@ void fragment() {
 	vec3 col = mix(mud_dark.rgb, mud_light.rgb, smoothstep(0.3, 0.7, big));
 	col = mix(col, sand.rgb, smoothstep(0.62, 0.8, big + mid * 0.2) * 0.8);
 	col = mix(col, algae.rgb, smoothstep(0.62, 0.75, mid) * (1.0 - smoothstep(0.5, 0.7, big)) * 0.6);
-	col *= 0.9 + ripple * 0.12 + fine * 0.06;
+	col *= 0.95 + ripple * 0.05 + fine * 0.05;
 
 	// little white shell flecks
-	float shell = step(0.985, hash(floor(p * 6.0)));
-	col = mix(col, vec3(0.92, 0.88, 0.8), shell * 0.8);
+	vec2 cell = floor(p * 14.0);
+	float shell = step(0.9975, hash(cell));
+	float in_cell = 1.0 - smoothstep(0.15, 0.3, length(fract(p * 14.0) - 0.5));
+	col = mix(col, vec3(0.88, 0.84, 0.76), shell * in_cell * 0.7);
 
 	// wet patches: darker and shiny
 	float wet = smoothstep(0.45, 0.25, big + (mid - 0.5) * 0.4) * wetness;
-	col *= 1.0 - wet * 0.35;
+	col *= 1.0 - wet * 0.25;
 
 	// footprint-ish scuffs and a darker skirt around the barge
 	float near_barge = 1.0 - smoothstep(6.0, 14.0, length((p - barge_center.xz) * vec2(1.0, 0.7)));

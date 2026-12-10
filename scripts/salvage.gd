@@ -56,7 +56,7 @@ func _init() -> void:
 	mound_mesh.radial_segments = 14
 	mound_mesh.rings = 7
 	mound_mesh.is_hemisphere = true
-	_mud_mat = Build.mat(Color(0.24, 0.18, 0.12), 0.3)
+	_mud_mat = Build.mat(Color(0.3, 0.22, 0.15), 0.7)
 	mound_mesh.material = _mud_mat
 	_mound.mesh = mound_mesh
 	add_child(_mound)

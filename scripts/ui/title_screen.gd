@@ -48,6 +48,7 @@ func _build_backdrop() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(shade)
 	var version := UIKit.label("Prototype build", 13, UIKit.MUTED)
+	version.autowrap_mode = TextServer.AUTOWRAP_OFF
 	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	version.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	version.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -69,7 +70,7 @@ func show_main() -> void:
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var box := UIKit.vbox(10)
-	box.custom_minimum_size = Vector2(380, 0)
+	box.custom_minimum_size = Vector2(440, 0)
 	box.anchor_top = 0.5
 	box.anchor_bottom = 0.5
 	box.offset_left = 90

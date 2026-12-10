@@ -178,22 +178,21 @@ func _build_sea() -> void:
 
 
 func _build_tide_pools() -> void:
-	var pool_mat := Build.shader_mat("res://shaders/water.gdshader")
-	pool_mat.set_shader_parameter("wave_height", 0.0)
-	pool_mat.set_shader_parameter("foam_width", 0.04)
-	pool_mat.set_shader_parameter("depth_fade", 0.6)
-	pool_mat.set_shader_parameter("clarity", 0.9)
-	pool_mat.set_shader_parameter("shallow_color", Color(0.55, 0.72, 0.75))
+	var pool_mat := StandardMaterial3D.new()
+	pool_mat.albedo_color = Color(0.32, 0.45, 0.5, 0.82)
+	pool_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pool_mat.roughness = 0.04
+	pool_mat.metallic_specular = 0.8
 	for i in 26:
 		var pos := Vector3(_rng.randf_range(-70, 70), 0.025, _rng.randf_range(-55, 50))
 		if _near_play_area(pos, 9.0):
 			continue
 		var outline := PackedVector2Array()
-		var sides := 9
+		var sides := 18
 		var r := _rng.randf_range(1.2, 4.5)
 		for s in sides:
 			var a := TAU * s / sides
-			var rr := r * _rng.randf_range(0.6, 1.0)
+			var rr := r * (0.8 + 0.2 * sin(a * 3.0 + i))
 			outline.append(Vector2(cos(a) * rr * 1.4, sin(a) * rr))
 		var pool := MeshInstance3D.new()
 		pool.mesh = Build.extrude_mesh(outline, 0.01)
@@ -209,7 +208,7 @@ func _build_tide_pools() -> void:
 		for v in outline:
 			scaled.append(v * 1.25)
 		ring.mesh = Build.extrude_mesh(scaled, 0.005)
-		ring.material_override = Build.mat(Color(0.22, 0.17, 0.12), 0.25)
+		ring.material_override = Build.mat(Color(0.25, 0.19, 0.13), 0.35)
 		ring.rotation = pool.rotation
 		ring.position = pos - Vector3(0, 0.01, 0)
 		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -232,7 +231,7 @@ func _build_barge() -> void:
 
 	# hull: side profile with a raked bow (at -z) and stern, extruded across
 	var profile := PackedVector2Array([
-		Vector2(-8.25, DECK_Y + 0.05), Vector2(-7.7, -0.35), Vector2(6.6, -0.35), Vector2(8.4, DECK_Y + 0.05),
+		Vector2(-8.25, DECK_Y - 0.02), Vector2(-7.7, -0.35), Vector2(6.6, -0.35), Vector2(8.4, DECK_Y - 0.02),
 	])
 	var hull := Build.extrude(profile, BARGE_SIZE.x, HULL_RED, 0.7)
 	hull.rotation.y = PI / 2
@@ -274,8 +273,8 @@ func _build_barge() -> void:
 		var plank := Build.box_mesh(Vector3(plank_w - 0.04, 0.06, BARGE_SIZE.z - 0.4), shade)
 		plank.position = Vector3(x, DECK_Y + 0.03, 0)
 		planks.add_child(plank)
-	var deck_base := Build.box_mesh(Vector3(BARGE_SIZE.x - 0.3, 0.04, BARGE_SIZE.z - 0.3), DECK_WOOD.darkened(0.5))
-	deck_base.position.y = DECK_Y + 0.01
+	var deck_base := Build.box_mesh(Vector3(BARGE_SIZE.x - 0.1, 0.04, BARGE_SIZE.z - 0.1), DECK_WOOD.darkened(0.55))
+	deck_base.position.y = DECK_Y
 	planks.add_child(deck_base)
 
 	# bulwark rail: posts + a top rail, with an opening for the ramp
@@ -401,7 +400,7 @@ func _build_wheelhouse(barge: Node3D) -> void:
 	roof.position.y = 2.48
 	house.add_child(roof)
 	# windows all round
-	var glass := Build.glass(Color(0.35, 0.55, 0.65, 0.55))
+	var glass := Build.mat(Color(0.16, 0.26, 0.33), 0.08, 0.3)
 	for side in [Vector3(0, 0, 1.11), Vector3(0, 0, -1.11)]:
 		for x in [-0.9, 0.0, 0.9]:
 			var w := MeshInstance3D.new()
@@ -476,8 +475,8 @@ func _smoke(pos: Vector3) -> CPUParticles3D:
 	curve.add_point(Vector2(1, 1.6))
 	p.scale_amount_curve = curve
 	var grad := Gradient.new()
-	grad.set_color(0, Color(0.35, 0.35, 0.35, 0.7))
-	grad.set_color(1, Color(0.7, 0.68, 0.65, 0.0))
+	grad.set_color(0, Color(0.28, 0.27, 0.27, 0.45))
+	grad.set_color(1, Color(0.62, 0.6, 0.58, 0.0))
 	p.color_ramp = grad
 	var mesh := SphereMesh.new()
 	mesh.radius = 0.25
@@ -487,7 +486,7 @@ func _smoke(pos: Vector3) -> CPUParticles3D:
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.roughness = 1.0
 	mesh.material = m
 	p.mesh = mesh
 	return p
