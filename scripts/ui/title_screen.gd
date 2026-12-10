@@ -24,6 +24,7 @@ var _status: Label
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	theme = UIKit.theme()
 	_build_backdrop()
 	_status = UIKit.label("", 16, Color(1, 0.8, 0.45))
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -252,6 +253,7 @@ func _confirm_delete(id: String, save_name: String) -> void:
 	dialog.visibility_changed.connect(func() -> void:
 		if not dialog.visible:
 			dialog.queue_free())
+	dialog.theme = UIKit.theme()
 	add_child(dialog)
 	dialog.popup_centered()
 

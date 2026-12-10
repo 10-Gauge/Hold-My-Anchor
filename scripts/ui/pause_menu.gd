@@ -16,6 +16,7 @@ var _info: Label
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	theme = UIKit.theme()
 	add_child(UIKit.backdrop(Color(0, 0, 0, 0.45)))
 
 	var p := UIKit.panel(380)

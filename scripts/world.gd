@@ -148,7 +148,6 @@ func _ready() -> void:
 	heap.name = "JunkHeap"
 	heap.position = HEAP_POS
 	add_child(heap)
-	_ambience()
 
 	hud = HudScript.new()
 	hud.name = "HUD"
@@ -158,6 +157,7 @@ func _ready() -> void:
 	crane.name = "Crane"
 	crane.position = CRANE_POS
 	add_child(crane)
+	_ambience()
 
 	for i in SALVAGE_SLOTS:
 		var s: SalvageScript = SalvageScript.new()

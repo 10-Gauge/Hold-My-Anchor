@@ -26,7 +26,7 @@ var _name_override := ""
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
-	get_tree().root.theme = UIKit.make_theme()
+	get_tree().root.theme = UIKit.theme()
 	_setup_input_map()
 	_show_title_scene(true)
 

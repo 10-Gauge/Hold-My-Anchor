@@ -11,6 +11,7 @@ const INK := Color(0.2, 0.1, 0.04)       # dark outline / text on paper
 const WOOD_LIGHT := Color(0.6, 0.4, 0.22)
 const WOOD_DARK := Color(0.3, 0.19, 0.11)
 
+static var _theme: Theme
 static var _body_font: Font
 static var _heading_font: Font
 
@@ -163,7 +164,14 @@ static func _box(bg: Color, border: Color = Color(0, 0, 0, 0), border_w: int = 0
 	return sb
 
 
-## The game's UI theme, set on the root window so every menu picks it up.
+## The shared theme. Set it on each top-level Control: themes don't pass
+## through CanvasLayers.
+static func theme() -> Theme:
+	if _theme == null:
+		_theme = make_theme()
+	return _theme
+
+
 static func make_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font = body_font()

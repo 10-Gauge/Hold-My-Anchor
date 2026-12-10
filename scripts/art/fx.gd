@@ -106,7 +106,6 @@ static func mud_chunks(parent: Node, pos: Vector3) -> void:
 	var p := _burst(parent, pos, 6, 1.1, _flake_mesh(0.16),
 		_grad([Color(0.2, 0.14, 0.09), Color(0.32, 0.24, 0.16)]),
 		Vector2(2.0, 3.5), 45.0, Vector3(0, -14, 0), Vector2(0.7, 1.4))
-	p.collision_mode = CPUParticles3D.COLLISION_DISABLED
 
 
 ## A little puff and twinkle when a find is picked up.

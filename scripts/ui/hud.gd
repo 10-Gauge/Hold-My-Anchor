@@ -164,6 +164,9 @@ func _ready() -> void:
 
 	set_crane("", false)
 	set_hint("")
+	for c in get_children():
+		if c is Control:
+			(c as Control).theme = UIKit.theme()
 
 
 func _process(delta: float) -> void:
