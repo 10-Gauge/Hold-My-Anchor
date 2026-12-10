@@ -36,7 +36,7 @@ const MEDKIT_REACH := 1.5
 const MEDKIT_COST := 5
 const RACK_POS := Vector3(-1.88, DECK_Y + 0.55, 0.0)  # under the window, right of the life ring
 const RACK_REACH := 1.5
-const WHEEL_POS := Vector3(-3.3, DECK_Y, -3.15)  # ship's wheel pedestal, in front of the wheelhouse
+const WHEEL_POS := Vector3(-2.9, DECK_Y, -1.95)  # ship's wheel pedestal, inside the wheelhouse facing the bow
 const WHEEL_REACH := 1.9
 const SAIL_SECONDS := 14.0
 const LEVER_POS := Vector3(4.35, DECK_Y, 2.25)  # ramp lever, by the starboard gangway
@@ -227,7 +227,7 @@ func _ready() -> void:
 	wheel_label.outline_size = 8
 	wheel_label.pixel_size = 0.005
 	wheel_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	wheel_label.position = WHEEL_POS + Vector3(0, 1.85, -0.2)
+	wheel_label.position = WHEEL_POS + Vector3(0, 1.7, -0.2)
 	add_child(wheel_label)
 	_build_ramp_lever()
 	stash_crate = StashCrate.new()
@@ -2273,7 +2273,7 @@ func _update_hud() -> void:
 	var my_id := me.peer_id
 	if crane.operator_id == my_id:
 		var lines := PackedStringArray([
-			"CRANE   A/D swing   W/S boom   R raise hook   F lower hook   X let go   E climb out",
+			"CRANE   [A] [D] swing   [W] [S] boom   [R] raise hook   [F] lower hook   [X] let go   [E] climb out",
 			"Load %.1f t / %.1f t    Boom %.1f m    Rope %.1f m" % [crane.tension_kg / 1000.0, crane.capacity_kg / 1000.0, crane.boom_length, crane.rope_length],
 		])
 		var hauling := crane.attached as SalvageScript

@@ -550,7 +550,7 @@ func _build_drop_zone(barge: Node3D) -> void:
 ## Strings of flags from the wheelhouse roof out to the rails, plus a pennant
 ## on a pole. They flap about in _process.
 func _build_bunting(barge: Node3D) -> void:
-	var top := Vector3(-2.8, DECK_Y + 3.6, -1.2)
+	var top := Vector3(-2.9, DECK_Y + 3.6, -1.55)
 	var pole := Build.cylinder_mesh(0.04, 1.2, Color(0.9, 0.88, 0.82), 6)
 	pole.position = top - Vector3(0, 0.6, 0)
 	barge.add_child(pole)
@@ -595,77 +595,165 @@ func _build_bunting(barge: Node3D) -> void:
 		barge.add_child(line)
 
 
+## Walk-in wheelhouse: glass all round so whoever's at the wheel can see where
+## the barge is going, a door on the starboard side, the wheel and a little
+## console inside.
+const HOUSE_CENTER := Vector3(-2.9, DECK_Y, -1.55)
+const HOUSE_HALF := Vector2(1.7, 1.45)  # x, z
+const HOUSE_DOOR := Vector2(0.25, 1.15)  # z range of the door gap, local (clear of the bell)
+const WALL_H := 2.4
+
+
 func _build_wheelhouse(barge: Node3D) -> void:
 	var house := Node3D.new()
 	house.name = "Wheelhouse"
-	house.position = Vector3(-2.8, DECK_Y, -1.2)
+	house.position = HOUSE_CENTER
 	barge.add_child(house)
-	var white := Color(0.9, 0.88, 0.82)
-	var body := Build.box_mesh(Vector3(3.0, 2.4, 2.2), white)
-	body.position.y = 1.2
-	house.add_child(body)
-	var skirt := Build.box_mesh(Vector3(3.05, 0.5, 2.25), Color(0.25, 0.4, 0.5))
-	skirt.position.y = 0.25
-	house.add_child(skirt)
-	var roof := Build.box_mesh(Vector3(3.5, 0.15, 2.7), Color(0.25, 0.4, 0.5))
-	roof.position.y = 2.48
-	house.add_child(roof)
-	# windows all round
-	var glass := Build.mat(Color(0.16, 0.26, 0.33), 0.08, 0.3)
-	for side in [Vector3(0, 0, 1.11), Vector3(0, 0, -1.11)]:
-		for x in [-0.9, 0.0, 0.9]:
-			var w := MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = Vector3(0.7, 0.75, 0.04)
-			w.mesh = bm
-			w.material_override = glass
-			w.position = side + Vector3(x, 1.65, 0)
-			house.add_child(w)
-			var frame := Build.box_mesh(Vector3(0.8, 0.08, 0.06), Color(0.25, 0.4, 0.5))
-			frame.position = side + Vector3(x, 1.25, 0)
-			house.add_child(frame)
-	var door := Build.box_mesh(Vector3(0.05, 1.8, 0.8), Color(0.25, 0.4, 0.5))
-	door.position = Vector3(1.51, 0.95, 0.3)
+	var white := Color(0.92, 0.9, 0.84)
+	var trim := Color(0.2, 0.45, 0.65)
+	var hx := HOUSE_HALF.x
+	var hz := HOUSE_HALF.y
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.7, 0.88, 0.95, 0.18)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.roughness = 0.03
+	glass.metallic = 0.2
+	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var sill := 1.05
+	var head := 2.12
+	# walls as runs of panels: solid below the sill and above the head, glass between
+	var runs := [
+		[Vector3(-hx, 0, -hz), Vector3(hx, 0, -hz)],   # bow
+		[Vector3(-hx, 0, hz), Vector3(hx, 0, hz)],     # stern
+		[Vector3(-hx, 0, -hz), Vector3(-hx, 0, hz)],   # port
+		[Vector3(hx, 0, -hz), Vector3(hx, 0, HOUSE_DOOR.x)],  # starboard, ahead of the door
+		[Vector3(hx, 0, HOUSE_DOOR.y), Vector3(hx, 0, hz)],   # starboard, behind it
+	]
+	for r in runs:
+		var a: Vector3 = r[0]
+		var b: Vector3 = r[1]
+		var mid := (a + b) * 0.5
+		var length := a.distance_to(b)
+		var along_x := absf(b.x - a.x) > absf(b.z - a.z)
+		var size_of := func(h: float, t: float) -> Vector3:
+			return Vector3(length + 0.08, h, t) if along_x else Vector3(t, h, length + 0.08)
+		var low := Build.box_mesh(size_of.call(sill, 0.1), white)
+		low.position = mid + Vector3(0, sill * 0.5, 0)
+		house.add_child(low)
+		var top := Build.box_mesh(size_of.call(WALL_H - head, 0.1), white)
+		top.position = mid + Vector3(0, (head + WALL_H) * 0.5, 0)
+		house.add_child(top)
+		var stripe := Build.box_mesh(size_of.call(0.12, 0.12), trim)
+		stripe.position = mid + Vector3(0, sill - 0.06, 0)
+		house.add_child(stripe)
+		var pane := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = size_of.call(head - sill, 0.02)
+		pane.mesh = bm
+		pane.material_override = glass
+		pane.position = mid + Vector3(0, (sill + head) * 0.5, 0)
+		pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		house.add_child(pane)
+		# window mullions
+		var panes := maxi(1, int(round(length / 0.9)))
+		for k in panes + 1:
+			var p := a.lerp(b, float(k) / panes)
+			var post := Build.box_mesh(Vector3(0.07, head - sill, 0.07), trim)
+			post.position = p + Vector3(0, (sill + head) * 0.5, 0)
+			house.add_child(post)
+		barge.add_child(Build.static_collider(size_of.call(WALL_H, 0.12), HOUSE_CENTER + mid + Vector3(0, WALL_H * 0.5, 0)))
+	# door frame and an open door swung back against the wall
+	var door_mid := (HOUSE_DOOR.x + HOUSE_DOOR.y) * 0.5
+	var lintel := Build.box_mesh(Vector3(0.14, WALL_H - 2.0, HOUSE_DOOR.y - HOUSE_DOOR.x + 0.1), white)
+	lintel.position = Vector3(hx, (2.0 + WALL_H) * 0.5, door_mid)
+	house.add_child(lintel)
+	var door := Build.box_mesh(Vector3(0.82, 1.9, 0.05), trim)
+	door.position = Vector3(hx + 0.42, 0.97, HOUSE_DOOR.y + 0.03)
 	house.add_child(door)
-	var porthole := Build.torus_mesh(0.12, 0.18, Color(0.75, 0.6, 0.3))
-	porthole.rotation.z = PI / 2
-	porthole.position = Vector3(1.54, 1.4, 0.3)
+	var porthole := Build.torus_mesh(0.12, 0.18, Color(0.85, 0.68, 0.3))
+	porthole.rotation.x = PI / 2
+	porthole.position = door.position + Vector3(0, 0.45, 0.04)
 	house.add_child(porthole)
+	var step := Build.box_mesh(Vector3(0.4, 0.06, 1.0), Color(0.3, 0.3, 0.3))
+	step.position = Vector3(hx + 0.2, 0.03, door_mid)
+	house.add_child(step)
+	# roof with an overhang, plus a wooden floor inside
+	var roof := Build.box_mesh(Vector3(hx * 2.0 + 0.5, 0.15, hz * 2.0 + 0.5), trim)
+	roof.position.y = WALL_H + 0.08
+	house.add_child(roof)
+	barge.add_child(Build.static_collider(Vector3(hx * 2.0 + 0.5, 0.15, hz * 2.0 + 0.5), HOUSE_CENTER + Vector3(0, WALL_H + 0.08, 0)))
+	var floor_mesh := Build.box_mesh(Vector3(hx * 2.0 - 0.1, 0.03, hz * 2.0 - 0.1), DECK_WOOD.lightened(0.1))
+	floor_mesh.position.y = 0.075
+	house.add_child(floor_mesh)
+	# console under the bow windows: dials, a radio, a mug
+	var console := Build.box_mesh(Vector3(hx * 2.0 - 0.3, 0.9, 0.45), Color(0.35, 0.28, 0.2))
+	console.position = Vector3(0, 0.45, -hz + 0.3)
+	house.add_child(console)
+	var top_board := Build.box_mesh(Vector3(hx * 2.0 - 0.25, 0.05, 0.55), Color(0.5, 0.38, 0.25))
+	top_board.position = Vector3(0, 0.92, -hz + 0.32)
+	top_board.rotation.x = 0.25
+	house.add_child(top_board)
+	for k in 3:
+		var dial := Build.cylinder_mesh(0.08, 0.02, Color(0.95, 0.93, 0.85), 14)
+		dial.rotation.x = PI / 2 + 0.25
+		dial.position = Vector3(0.6 + k * 0.22, 0.98, -hz + 0.28)
+		house.add_child(dial)
+	var radio := Build.box_mesh(Vector3(0.4, 0.22, 0.25), Color(0.2, 0.2, 0.2))
+	radio.position = Vector3(-1.05, 1.06, -hz + 0.3)
+	house.add_child(radio)
+	var mug := Build.cylinder_mesh(0.045, 0.1, Color(0.9, 0.3, 0.25), 10)
+	mug.position = Vector3(-0.55, 1.0, -hz + 0.35)
+	house.add_child(mug)
+	# chart table at the back
+	var table := Build.box_mesh(Vector3(1.1, 0.06, 0.7), Color(0.5, 0.38, 0.25))
+	table.position = Vector3(-0.9, 0.95, hz - 0.45)
+	house.add_child(table)
+	var chart := Build.box_mesh(Vector3(0.8, 0.01, 0.5), Color(0.92, 0.86, 0.68))
+	chart.position = table.position + Vector3(0, 0.04, 0)
+	house.add_child(chart)
+	for lx in [-0.45, 0.45]:
+		var leg := Build.box_mesh(Vector3(0.06, 0.92, 0.06), Color(0.4, 0.3, 0.2))
+		leg.position = table.position + Vector3(lx, -0.47, 0.25)
+		house.add_child(leg)
+	barge.add_child(Build.static_collider(Vector3(hx * 2.0 - 0.3, 0.9, 0.45), HOUSE_CENTER + console.position))
 	# warm light inside
 	var lamp := OmniLight3D.new()
-	lamp.light_color = Color(1.0, 0.8, 0.5)
-	lamp.light_energy = 1.2
-	lamp.omni_range = 4.0
-	lamp.position = Vector3(0, 1.9, 0)
+	lamp.light_color = Color(1.0, 0.85, 0.6)
+	lamp.light_energy = 0.9
+	lamp.omni_range = 3.5
+	lamp.position = Vector3(0, 2.1, 0)
 	house.add_child(lamp)
+	var bulb := Build.sphere_mesh(0.07, Color(1.0, 0.95, 0.8), 8)
+	bulb.position = Vector3(0, 2.25, 0)
+	house.add_child(bulb)
 	# funnel with smoke
 	var funnel := Build.cylinder_mesh(0.3, 1.3, Color(0.15, 0.15, 0.15), 10)
-	funnel.position = Vector3(-0.9, 3.1, 0.4)
+	funnel.position = Vector3(-1.0, WALL_H + 0.8, 0.6)
 	house.add_child(funnel)
 	var band := Build.cylinder_mesh(0.31, 0.25, Color(0.85, 0.25, 0.15), 10)
-	band.position = Vector3(-0.9, 3.4, 0.4)
+	band.position = Vector3(-1.0, WALL_H + 1.1, 0.6)
 	house.add_child(band)
-	house.add_child(_smoke(Vector3(-0.9, 3.8, 0.4)))
-	# horn, radio mast, flag
+	house.add_child(_smoke(Vector3(-1.0, WALL_H + 1.5, 0.6)))
+	# horn and radio mast
 	var mast := Build.cylinder_mesh(0.04, 2.2, Color(0.3, 0.3, 0.3), 6)
-	mast.position = Vector3(0.9, 3.6, -0.5)
+	mast.position = Vector3(1.0, WALL_H + 1.2, -0.8)
 	house.add_child(mast)
 	var flag := Build.box_mesh(Vector3(0.02, 0.4, 0.65), Color(0.85, 0.2, 0.15))
-	flag.position = Vector3(0.9, 4.45, -0.85)
+	flag.position = Vector3(1.0, WALL_H + 2.05, -1.15)
 	house.add_child(flag)
+	_flags.append(flag)
 	var horn := Build.cylinder_mesh(0.06, 0.4, Color(0.75, 0.6, 0.3), 8, 0.15)
 	horn.rotation.x = PI / 2
-	horn.position = Vector3(0.4, 2.75, 0.9)
+	horn.position = Vector3(0.4, WALL_H + 0.35, hz + 0.2)
 	house.add_child(horn)
-	# lifebuoys on the walls
+	# lifebuoys on the outside
 	var lb := Props.lifebuoy()
-	lb.position = Vector3(0.0, 1.0, 1.15)
+	lb.position = Vector3(0.0, 0.62, hz + 0.08)
 	house.add_child(lb)
 	var lb2 := Props.lifebuoy()
-	lb2.position = Vector3(-1.53, 1.3, 0.0)
+	lb2.position = Vector3(-hx - 0.08, 0.62, 0.0)
 	lb2.rotation.y = PI / 2
 	house.add_child(lb2)
-	barge.add_child(Build.static_collider(Vector3(3.0, 2.4, 2.2), house.position + Vector3(0, 1.2, 0), "WheelhouseCollider"))
 
 
 func _smoke(pos: Vector3) -> CPUParticles3D:
@@ -734,11 +822,36 @@ func _build_deck_clutter(barge: Node3D) -> void:
 	var bucket := Props.bucket()
 	bucket.position = Vector3(3.3, DECK_Y + 0.06, 7.3)
 	barge.add_child(bucket)
+	# spare shovels stood in a rack against the starboard rail
+	var rack := Node3D.new()
+	rack.name = "ShovelRack"
+	rack.position = Vector3(hx - 0.35, DECK_Y, 4.7)
+	rack.rotation.y = -PI / 2
+	barge.add_child(rack)
+	var rack_wood := Color(0.42, 0.3, 0.2)
+	var trough := Build.box_mesh(Vector3(1.0, 0.22, 0.3), rack_wood)
+	trough.position = Vector3(0, 0.11, 0)
+	rack.add_child(trough)
+	var bar := Build.box_mesh(Vector3(1.0, 0.08, 0.08), rack_wood)
+	bar.position = Vector3(0, 0.95, 0.08)
+	rack.add_child(bar)
+	for px in [-0.48, 0.48]:
+		var post := Build.box_mesh(Vector3(0.07, 1.0, 0.07), rack_wood.darkened(0.15))
+		post.position = Vector3(px, 0.5, 0.08)
+		rack.add_child(post)
 	for i in 3:
-		var s := Props.shovel()
-		s.position = Vector3(-1.1 + i * 0.25, DECK_Y + 0.2, -2.35)
-		s.rotation = Vector3(-0.25, 0, (i - 1) * 0.12)
-		barge.add_child(s)
+		var sh := Props.shovel()
+		sh.position = Vector3(-0.3 + i * 0.3, 0.2, 0.0)
+		sh.rotation = Vector3(-0.08, 0, 0)
+		rack.add_child(sh)
+	var sign := Label3D.new()
+	sign.text = "SPARE SHOVELS"
+	sign.font_size = 28
+	sign.outline_size = 8
+	sign.pixel_size = 0.004
+	sign.position = Vector3(0, 1.12, 0.1)
+	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	rack.add_child(sign)
 	# stern lamp posts
 	for sx in [-1, 1]:
 		var pole := Build.cylinder_mesh(0.05, 2.4, Color(0.2, 0.2, 0.2), 6)

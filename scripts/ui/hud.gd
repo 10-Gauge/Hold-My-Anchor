@@ -11,14 +11,18 @@ var _tide_time: Label
 var _tide_bar: ProgressBar
 var _bag_panel: PanelContainer
 var _bag_label: Label
-var _hint: Label
+var _hint: RichTextLabel
+var _keycap: PanelContainer
+var _keycap_label: Label
+var _last_hint := ""
+var _key_re := RegEx.create_from_string("\\[([A-Za-z0-9]{1,6})\\]")
 var _tip: PanelContainer
 var _tip_title: Label
 var _tip_body: Label
 var _tip_price: Label
 var _hint_panel: PanelContainer
 var _crane_panel: PanelContainer
-var _crane_label: Label
+var _crane_label: RichTextLabel
 var _signal: Label
 var _toasts: VBoxContainer
 var _report: PanelContainer
@@ -173,9 +177,17 @@ func _ready() -> void:
 	_hint_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_hint_panel.position.y -= 36
 	add_child(_hint_panel)
-	_hint = _label(18, UIKit.TEXT)
-	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint_panel.add_child(_hint)
+	var hint_row := HBoxContainer.new()
+	hint_row.add_theme_constant_override("separation", 14)
+	hint_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint_panel.add_child(hint_row)
+	_keycap = _make_keycap(30)
+	hint_row.add_child(_keycap)
+	_keycap_label = _keycap.get_child(0) as Label
+	_hint = _rich(20)
+	_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hint_row.add_child(_hint)
 
 	# crane readout, bottom left
 	_crane_panel = _pill()
@@ -183,7 +195,7 @@ func _ready() -> void:
 	_crane_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_crane_panel.position += Vector2(20, -20)
 	add_child(_crane_panel)
-	_crane_label = _label(16, UIKit.TEXT)
+	_crane_label = _rich(16)
 	_crane_panel.add_child(_crane_label)
 
 	# bag, bottom right
@@ -279,6 +291,14 @@ func _process(delta: float) -> void:
 	_money.scale = _money.scale.lerp(Vector2.ONE, 1.0 - exp(-10.0 * delta))
 	_money.modulate = _money.modulate.lerp(Color.WHITE, 1.0 - exp(-4.0 * delta))
 	_flash.color.a = move_toward(_flash.color.a, 0.0, delta * 1.2)
+	if _keycap != null and _keycap.visible and _hint_panel.visible:
+		# the key throbs and glows so your eye goes straight to it
+		var beat := 0.5 + 0.5 * sin(_t * 6.0)
+		_keycap.pivot_offset = _keycap.size * 0.5
+		_keycap.scale = Vector2.ONE * (1.0 + beat * 0.1)
+		var sb := _keycap.get_theme_stylebox("panel") as StyleBoxFlat
+		sb.shadow_size = int(6 + beat * 10)
+		sb.bg_color = Color(1.0, 0.82, 0.25).lerp(Color(1.0, 0.95, 0.6), beat * 0.6)
 	if _ko.visible:
 		_ko_label.rotation = sin(_t * 2.0) * 0.05
 		_ko_label.pivot_offset = _ko_label.size * 0.5
@@ -414,15 +434,91 @@ func set_tooltip(title: String, body: String = "", price: String = "") -> void:
 	_tip_price.text = price
 
 
+## Context prompt along the bottom. A leading "[E]" becomes a big glowing
+## keycap; any other [KEY] in the text turns into a small inline one.
 func set_hint(text: String) -> void:
-	_hint.text = text
+	if text == _last_hint:
+		return
+	var was_empty := _last_hint.is_empty()
+	_last_hint = text
 	_hint_panel.visible = not text.is_empty()
+	if text.is_empty():
+		return
+	var body := text
+	var m := _key_re.search(text)
+	if m != null and m.get_start() == 0:
+		_keycap.visible = true
+		_keycap_label.text = m.get_string(1)
+		body = text.substr(m.get_end()).strip_edges()
+	else:
+		_keycap.visible = false
+	_set_rich(_hint, body, 20)
+	# pop in whenever the prompt changes, bigger if it just appeared
+	_hint_panel.pivot_offset = _hint_panel.size * 0.5
+	_hint_panel.scale = Vector2.ONE * (0.7 if was_empty else 0.9)
+	var tw := _hint_panel.create_tween()
+	tw.tween_property(_hint_panel, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if _keycap.visible:
+		Sfx.play_ui("hover", -12.0)
+
+
+func _make_keycap(font_size: int) -> PanelContainer:
+	var cap := PanelContainer.new()
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1.0, 0.82, 0.25)
+	sb.border_color = Color(0.45, 0.25, 0.04)
+	sb.set_border_width_all(3)
+	sb.border_width_bottom = 7
+	sb.set_corner_radius_all(9)
+	sb.shadow_color = Color(1.0, 0.75, 0.2, 0.55)
+	sb.shadow_size = 10
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 2
+	sb.content_margin_bottom = 4
+	cap.add_theme_stylebox_override("panel", sb)
+	var l := Label.new()
+	l.add_theme_font_override("font", UIKit.heading_font())
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", Color(0.22, 0.12, 0.03))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cap.add_child(l)
+	return cap
+
+
+func _rich(font_size: int) -> RichTextLabel:
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.fit_content = true
+	r.scroll_active = false
+	r.autowrap_mode = TextServer.AUTOWRAP_OFF
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.add_theme_font_size_override("normal_font_size", font_size)
+	r.add_theme_font_size_override("bold_font_size", font_size)
+	r.add_theme_font_override("bold_font", UIKit.heading_font())
+	r.add_theme_color_override("default_color", UIKit.TEXT)
+	r.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	r.add_theme_constant_override("outline_size", 6)
+	return r
+
+
+## Fills a rich label, turning [KEY] into inline keycaps, and sizes it to fit
+## (RichTextLabel won't grow sideways on its own).
+func _set_rich(r: RichTextLabel, text: String, font_size: int) -> void:
+	var styled := _key_re.sub(text, "[outline_size=0][bgcolor=#ffd040][color=#3a1f05][b] $1 [/b][/color][/bgcolor][/outline_size]", true)
+	r.text = styled
+	var font := r.get_theme_font("normal_font")
+	var widest := 0.0
+	for line in _key_re.sub(text, " $1 ", true).split("\n"):
+		widest = maxf(widest, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
+	r.custom_minimum_size.x = widest * 1.12 + 16.0
 
 
 func set_crane(text: String, stalled: bool) -> void:
-	_crane_label.text = text
+	_set_rich(_crane_label, text, 16)
 	_crane_panel.visible = not text.is_empty()
-	_crane_label.add_theme_color_override("font_color", Color(1, 0.55, 0.45) if stalled else UIKit.TEXT)
+	_crane_label.add_theme_color_override("default_color", Color(1, 0.55, 0.45) if stalled else UIKit.TEXT)
 
 
 func show_signal(who: String, text: String) -> void:

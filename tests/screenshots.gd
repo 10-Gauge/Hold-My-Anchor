@@ -304,7 +304,7 @@ func _run() -> void:
 		await _capture("%02d_spot_%s" % [i, Sites.site_name(spot).to_lower().replace(" ", "_")])
 		i += 1
 	world.scenery.build_site(0)
-	cam.global_position = world.WHEEL_POS + Vector3(-1.8, 2.0, -2.6)
+	cam.global_position = world.WHEEL_POS + Vector3(0.5, 1.6, 1.1)
 	cam.look_at(world.wheel_hub(), Vector3.UP)
 	await _wait(0.5)
 	await _capture("%02d_wheel" % i)
