@@ -134,10 +134,10 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 	gut.position = Vector3(0, -0.06, -0.08)
 	_belly.add_child(Build.with_pattern(gut, Build.Pattern.FABRIC if overalls else shirt_pattern))
 	# the jumper: a ribbed roll collar, a patch pocket and a few buttons
-	var collar := Build.torus_mesh(0.15, 0.26, crew_color.darkened(0.18), 18)
-	collar.position = Vector3(0, 0.5, 0.0)
-	collar.scale = Vector3(1.0, 1.4, 0.95)
-	_belly.add_child(Build.with_pattern(collar, Build.Pattern.FABRIC))
+	var neck_roll := Build.torus_mesh(0.15, 0.26, crew_color.darkened(0.18), 18)
+	neck_roll.position = Vector3(0, 0.5, 0.0)
+	neck_roll.scale = Vector3(1.0, 1.4, 0.95)
+	_belly.add_child(Build.with_pattern(neck_roll, Build.Pattern.FABRIC))
 	if not overalls:
 		var pocket := Build.box_mesh(Vector3(0.13, 0.12, 0.025), crew_color.darkened(0.12))
 		pocket.position = Vector3(-0.17, 0.3, -0.325)
