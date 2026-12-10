@@ -55,6 +55,16 @@ jobs:
           ! grep -E "SCRIPT ERROR|Parse Error" host.log client.log
           grep -E "Crew aboard:.*Host.*Deckhand" client.log
 
+      - name: Save and continue
+        run: |
+          timeout 60 ~/godot/godot --headless --path . -- "--new-save=CI Barge" --name=Saver --quit-after=4 > save1.log 2>&1 || true
+          timeout 60 ~/godot/godot --headless --path . -- --continue --name=Saver --quit-after=4 > save2.log 2>&1 || true
+          echo "----- new save -----"; cat save1.log
+          echo "----- continue -----"; cat save2.log
+          ! grep -E "SCRIPT ERROR|Parse Error" save1.log save2.log
+          ls ~/.local/share/godot/app_userdata/*/saves/
+          grep -q "Crew aboard: Saver" save2.log
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4

@@ -141,6 +141,13 @@ func _build_cab(steel: Color, dark: Color) -> void:
 	cab.add_child(_cab_exit)
 
 
+## Puts the turret and hook where the current yaw/boom/rope say (after a load).
+func reset_hook() -> void:
+	_apply_turret()
+	hook.global_position = tip_global() - Vector3(0, rope_length - 0.35, 0)
+	hook.linear_velocity = Vector3.ZERO
+
+
 func tip_global() -> Vector3:
 	return turret.to_global(Vector3(0, MAST_HEIGHT, -boom_length))
 

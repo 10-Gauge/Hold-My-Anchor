@@ -25,23 +25,28 @@ const SMALL_FINDS := [
 ]
 const BARKS_HOOKED := [
 	"Hooked! Haul away, ya barnacles!",
-	"She's clipped on. Don't you dare drop her.",
+	"She's clipped on. Don't you damn well drop her.",
 	"Clipped! Hold my anchor...",
+	"Hooked the bastard! Up she goes!",
 ]
 const BARKS_FREE := [
 	"SHLORRRP! The mud let go!",
 	"She's loose! Bloody finally!",
-	"Out she comes, stinkin' to high heaven!",
+	"Out she comes, stinkin' like hell!",
 ]
 const BARKS_STALL := [
 	"Winch is groaning! Dig the blasted thing out more!",
-	"She won't budge. More shovels, less gawping!",
+	"She won't budge. More shovels, less gawping, ya lazy arses!",
+	"Bollocks, she's still stuck. Keep diggin'!",
 ]
+const AUTOSAVE_SECONDS := 120.0
 
 var crane: CraneScript
 var car: SalvageScript
 var players_root: Node3D
 var money := 0
+var hauls := 0
+var playtime := 0.0
 var hook_holder := 0  # peer holding the hook to guide it, 0 = nobody
 
 var _hud: CanvasLayer
@@ -55,6 +60,8 @@ var _snap_accum := 0.0
 var _last_dig_ms: Dictionary = {}
 var _delivering := false
 var _last_stall_bark_ms := 0
+var _autosave_accum := 0.0
+var _sun: DirectionalLight3D
 
 # client-side smoothing targets
 var _net_hook_xf := Transform3D()
@@ -66,6 +73,7 @@ func _ready() -> void:
 	_build_environment()
 	_build_seabed()
 	_build_barge()
+	_build_hud()
 
 	crane = CraneScript.new()
 	crane.name = "Crane"
@@ -86,8 +94,9 @@ func _ready() -> void:
 		# clients never simulate; they follow the host's snapshots
 		crane.hook.freeze = true
 		car.freeze = true
+	elif not Saves.current_id.is_empty():
+		_load_from_save()
 
-	_build_hud()
 	Net.roster_changed.connect(_sync_players)
 	_sync_players()
 
@@ -113,11 +122,12 @@ func _build_environment() -> void:
 	we.environment = env
 	add_child(we)
 
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50, -35, 0)
-	sun.light_color = Color(1.0, 0.93, 0.8)
-	sun.shadow_enabled = true
-	add_child(sun)
+	_sun = DirectionalLight3D.new()
+	_sun.rotation_degrees = Vector3(-50, -35, 0)
+	_sun.light_color = Color(1.0, 0.93, 0.8)
+	_sun.shadow_enabled = Settings.shadows_enabled()
+	add_child(_sun)
+	Settings.changed.connect(func() -> void: _sun.shadow_enabled = Settings.shadows_enabled())
 
 
 func _build_seabed() -> void:
@@ -249,6 +259,13 @@ func local_player() -> PlayerScript:
 func _physics_process(delta: float) -> void:
 	if not multiplayer.is_server():
 		return
+	playtime += delta
+	_autosave_accum += delta
+	if _autosave_accum >= AUTOSAVE_SECONDS:
+		_autosave_accum = 0.0
+		save_now(false)
+		if not Saves.current_id.is_empty():
+			_toast("Autosaved.")
 	crane.server_step(delta)
 	_server_hook_guiding()
 	_server_check_break_free()
@@ -302,18 +319,21 @@ func _server_check_delivery() -> void:
 		return
 	_delivering = true
 	money += HAUL_VALUE
+	hauls += 1
 	_toast.rpc("Hauled the %s aboard! +$%d" % [car.item_name, HAUL_VALUE])
+	save_now(false)
 	get_tree().create_timer(3.0).timeout.connect(_respawn_car)
 
 
-func _respawn_car() -> void:
+func _respawn_car(announce: bool = true) -> void:
 	if crane.attached == car:
 		crane.detach()
 	var x := randf_range(-5.5, 5.5)
 	var z := randf_range(-15.0, -11.5)
 	car.bury_at(Vector3(x, 0, z), randf_range(-PI, PI))
 	_delivering = false
-	_toast.rpc("The tide coughed up another one. Get digging!")
+	if announce:
+		_toast.rpc("The tide coughed up another one. Get digging!")
 
 
 func _on_car_broke_free() -> void:
@@ -414,6 +434,75 @@ func request_dig() -> void:
 		_toast.rpc("%s dug up %s (+$%d)" % [who, find[0], find[1]])
 
 
+# --- Saving ---------------------------------------------------------------------
+
+func get_save_data() -> Dictionary:
+	var data := {
+		"money": money,
+		"hauls": hauls,
+		"crane": {"yaw": crane.yaw, "boom": crane.boom_length, "rope": crane.rope_length},
+		"car": {},
+	}
+	# A car that's mid-payout gets a fresh one on load instead of paying twice.
+	if not _delivering:
+		var xf := car.global_transform
+		var q := xf.basis.get_rotation_quaternion()
+		data["car"] = {
+			"pos": [xf.origin.x, xf.origin.y, xf.origin.z],
+			"rot": [q.x, q.y, q.z, q.w],
+			"dig": car.dig,
+			"buried": car.buried,
+		}
+	return data
+
+
+## Host only. Writes to the current save, if this session has one.
+func save_now(announce: bool) -> void:
+	if not multiplayer.is_server() or Saves.current_id.is_empty():
+		return
+	var ok := Saves.write_world(Saves.current_id, get_save_data(), playtime)
+	if not ok:
+		_toast("Couldn't save the game! Check your disk space.")
+	elif announce:
+		_toast("Game saved.")
+
+
+func _load_from_save() -> void:
+	var data := Saves.read(Saves.current_id)
+	if data.is_empty():
+		return
+	var meta: Dictionary = data.get("meta", {})
+	playtime = float(meta.get("playtime", 0.0))
+	var w: Dictionary = data.get("world", {})
+	if w.is_empty():
+		_toast("Welcome aboard %s. Mind the mud." % str(meta.get("name", "the barge")))
+		return
+	money = int(w.get("money", 0))
+	hauls = int(w.get("hauls", 0))
+
+	var c: Dictionary = w.get("crane", {})
+	if not c.is_empty():
+		crane.yaw = float(c.get("yaw", 0.0))
+		crane.boom_length = float(c.get("boom", 8.0))
+		crane.rope_length = float(c.get("rope", 5.0))
+		crane.reset_hook()
+
+	var cd: Dictionary = w.get("car", {})
+	if cd.is_empty() or not cd.has("pos"):
+		_respawn_car(false)
+	else:
+		var p: Array = cd["pos"]
+		var r: Array = cd.get("rot", [0, 0, 0, 1])
+		car.global_transform = Transform3D(
+			Basis(Quaternion(float(r[0]), float(r[1]), float(r[2]), float(r[3])).normalized()),
+			Vector3(float(p[0]), float(p[1]), float(p[2])))
+		car.buried = bool(cd.get("buried", true))
+		car.dig = float(cd.get("dig", 0.0))
+		car.freeze = car.buried
+		car.refresh_visuals()
+	_toast("Welcome back to %s." % str(meta.get("name", "the barge")))
+
+
 # --- Snapshot ---------------------------------------------------------------
 
 func _send_snapshot() -> void:
@@ -422,6 +511,7 @@ func _send_snapshot() -> void:
 		crane.hook.global_transform, car.global_transform,
 		car.dig, car.buried, crane.attached != null,
 		crane.operator_id, hook_holder, crane.tension_kg, crane.stalled, money,
+		hauls,
 	]
 	for id in Net.roster.keys():
 		if id == 1:
@@ -446,6 +536,7 @@ func _snapshot(s: Array) -> void:
 	crane.tension_kg = s[10]
 	crane.stalled = s[11]
 	money = s[12]
+	hauls = s[13]
 	car.refresh_visuals()
 	if not _has_snapshot:
 		_has_snapshot = true
@@ -466,7 +557,7 @@ func _process(delta: float) -> void:
 @rpc("authority", "call_local", "reliable")
 func _toast(text: String) -> void:
 	var label := Label.new()
-	label.text = text
+	label.text = Settings.filter_salty(text)
 	label.add_theme_font_size_override("font_size", 18)
 	label.add_theme_color_override("font_outline_color", Color.BLACK)
 	label.add_theme_constant_override("outline_size", 6)
@@ -549,7 +640,7 @@ func _update_hud(delta: float) -> void:
 	var crew := PackedStringArray()
 	for id in Net.roster.keys():
 		crew.append(Net.roster[id]["name"])
-	_info_label.text = "$%d      Crew: %s" % [money, ", ".join(crew)]
+	_info_label.text = "$%d      Hauls: %d      Crew: %s" % [money, hauls, ", ".join(crew)]
 
 	var me := local_player()
 	if me == null:
@@ -571,7 +662,7 @@ func _update_hud(delta: float) -> void:
 	else:
 		_crane_label.text = ""
 
-	_hint_label.text = _context_hint(me, my_id)
+	_hint_label.text = _context_hint(me, my_id) if Settings.show_hints() else ""
 
 
 func _context_hint(me: PlayerScript, my_id: int) -> String:

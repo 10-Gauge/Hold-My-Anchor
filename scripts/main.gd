@@ -1,27 +1,54 @@
 extends Node3D
-## Entry point: input map, the title menu, and swapping the world in and out.
+## Entry point: input map, title screen, pause menu, and swapping the world
+## in and out as sessions start and end.
 ##
-## Command line shortcuts for quick two-window testing (put them after `--`):
-##   --host            host straight away
-##   --join=127.0.0.1  join straight away
-##   --name=Gus        set your sailor's name
-##   --autotest        (with --host) run the scripted crane lift check and quit
+## Command line shortcuts (put them after `--`):
+##   --host               host an unsaved session straight away
+##   --continue           host the most recent save
+##   --new-save="Name"    make a new save and host it
+##   --join=127.0.0.1     join straight away
+##   --name=Gus           sailor name for this run only
+##   --quit-after=SECS    exit after a while (CI)
+##   --autotest           (with --host) run the scripted crane lift check and quit
 
 const WorldScript := preload("res://scripts/world.gd")
+const TitleScreen := preload("res://scripts/ui/title_screen.gd")
+const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
 
 var world: Node3D
-var menu_layer: CanvasLayer
-var name_edit: LineEdit
-var ip_edit: LineEdit
-var status_label: Label
+var ui_layer: CanvasLayer
+var title: Control
+var pause: Control
+var _name_override := ""
 
 
 func _ready() -> void:
+	get_tree().auto_accept_quit = false
 	_setup_input_map()
-	_build_menu()
+
+	ui_layer = CanvasLayer.new()
+	ui_layer.name = "UI"
+	ui_layer.layer = 10
+	add_child(ui_layer)
+
+	title = TitleScreen.new()
+	title.name = "TitleScreen"
+	title.host_requested.connect(_host_save)
+	title.join_requested.connect(_join)
+	ui_layer.add_child(title)
+
+	pause = PauseMenu.new()
+	pause.name = "PauseMenu"
+	pause.visible = false
+	pause.resume_requested.connect(_close_pause)
+	pause.save_requested.connect(_save_from_menu)
+	pause.leave_requested.connect(_leave)
+	pause.quit_requested.connect(_quit)
+	ui_layer.add_child(pause)
+
 	Net.session_started.connect(_on_session_started)
 	Net.session_ended.connect(_on_session_ended)
-	Net.connection_failed.connect(_on_connection_failed)
+	Net.connection_failed.connect(func(reason: String) -> void: title.set_status(reason))
 	_handle_cmdline.call_deferred()
 
 
@@ -29,143 +56,66 @@ func _handle_cmdline() -> void:
 	var args := OS.get_cmdline_user_args()
 	for arg in args:
 		if arg.begins_with("--name="):
-			name_edit.text = arg.trim_prefix("--name=")
+			_name_override = arg.trim_prefix("--name=")
 	for arg in args:
 		if arg == "--host":
-			_on_host_pressed()
+			Saves.current_id = ""
+			_start_host()
+		elif arg == "--continue":
+			var recent := Saves.most_recent()
+			if not recent.is_empty():
+				_host_save(str(recent["id"]))
+		elif arg.begins_with("--new-save="):
+			_host_save(Saves.create(arg.trim_prefix("--new-save=")))
 		elif arg.begins_with("--join="):
-			ip_edit.text = arg.trim_prefix("--join=")
-			_on_join_pressed()
+			_join(arg.trim_prefix("--join="))
 		elif arg.begins_with("--quit-after="):
-			# used by CI to run a session for a while and exit cleanly
-			get_tree().create_timer(float(arg.trim_prefix("--quit-after="))).timeout.connect(get_tree().quit)
+			get_tree().create_timer(float(arg.trim_prefix("--quit-after="))).timeout.connect(_quit)
 	if "--autotest" in args:
 		var test: Node = load("res://tests/crane_lift_test.gd").new()
 		test.name = "Autotest"
 		add_child(test)
 
 
-# --- Menu -------------------------------------------------------------------
-
-func _build_menu() -> void:
-	menu_layer = CanvasLayer.new()
-	menu_layer.name = "Menu"
-	add_child(menu_layer)
-
-	var bg := ColorRect.new()
-	bg.color = Color(0.09, 0.13, 0.17)
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	menu_layer.add_child(bg)
-
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	menu_layer.add_child(center)
-
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(420, 0)
-	center.add_child(panel)
-
-	var margin := MarginContainer.new()
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 24)
-	panel.add_child(margin)
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	margin.add_child(box)
-
-	var title := Label.new()
-	title.text = "HOLD MY ANCHOR"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 40)
-	box.add_child(title)
-
-	var sub := Label.new()
-	sub.text = "Prototype 1: the two-person crane lift"
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.modulate = Color(1, 1, 1, 0.7)
-	box.add_child(sub)
-
-	box.add_child(HSeparator.new())
-
-	name_edit = LineEdit.new()
-	name_edit.placeholder_text = "Your sailor's name"
-	name_edit.text = _default_name()
-	name_edit.max_length = 16
-	box.add_child(name_edit)
-
-	var host_btn := Button.new()
-	host_btn.text = "Host a barge"
-	host_btn.pressed.connect(_on_host_pressed)
-	box.add_child(host_btn)
-
-	var join_row := HBoxContainer.new()
-	box.add_child(join_row)
-	ip_edit = LineEdit.new()
-	ip_edit.text = "127.0.0.1"
-	ip_edit.placeholder_text = "Host IP"
-	ip_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	join_row.add_child(ip_edit)
-	var join_btn := Button.new()
-	join_btn.text = "Join"
-	join_btn.pressed.connect(_on_join_pressed)
-	join_row.add_child(join_btn)
-
-	status_label = Label.new()
-	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_label.modulate = Color(1, 0.85, 0.5)
-	box.add_child(status_label)
-
-	box.add_child(HSeparator.new())
-
-	var help := Label.new()
-	help.text = (
-		"On foot: WASD move, mouse look, Space jump\n"
-		+ "E use (crane cab, grab hook, clip/unclip)\n"
-		+ "Left click dig   1-6 hand signals   Esc free mouse\n"
-		+ "In the cab: A/D swing, W/S boom, R/F winch, X let go"
-	)
-	help.modulate = Color(1, 1, 1, 0.6)
-	help.add_theme_font_size_override("font_size", 13)
-	box.add_child(help)
+func _player_name() -> String:
+	if not _name_override.is_empty():
+		return _name_override
+	var n := str(Settings.get_value("gameplay", "player_name")).strip_edges()
+	return n if not n.is_empty() else "Sailor"
 
 
-func _default_name() -> String:
-	var names := ["Gus", "Barnaby", "Mags", "Old Pete", "Dot", "Skipper Lou", "Wet Kevin"]
-	return names[randi() % names.size()]
+# --- Starting and ending sessions -------------------------------------------------
+
+func _host_save(save_id: String) -> void:
+	if save_id.is_empty():
+		title.set_status("Couldn't open that save.")
+		return
+	Saves.current_id = save_id
+	_start_host()
 
 
-func _on_host_pressed() -> void:
-	Net.local_name = name_edit.text
+func _start_host() -> void:
+	Net.local_name = _player_name()
 	var err := Net.host()
 	if err != OK:
-		status_label.text = "Couldn't host (error %d). Is another copy already hosting?" % err
+		Saves.current_id = ""
+		title.set_status("Couldn't host (error %d). Is another copy of the game already hosting?" % err)
 
 
-func _on_join_pressed() -> void:
-	Net.local_name = name_edit.text
-	var address := ip_edit.text.strip_edges()
-	if address.is_empty():
-		address = "127.0.0.1"
+func _join(address: String) -> void:
+	Saves.current_id = ""
+	Net.local_name = _player_name()
 	var err := Net.join(address)
 	if err != OK:
-		status_label.text = "Couldn't start joining (error %d)." % err
+		title.set_status("Couldn't start joining (error %d)." % err)
 	else:
-		status_label.text = "Rowing out to %s..." % address
+		title.set_status("Rowing out to %s..." % address)
 
-
-func _on_connection_failed(reason: String) -> void:
-	status_label.text = reason
-
-
-# --- Session lifecycle ------------------------------------------------------
 
 func _on_session_started() -> void:
 	if world != null:
 		return
-	status_label.text = ""
-	menu_layer.visible = false
+	title.visible = false
 	world = WorldScript.new()
 	world.name = "World"
 	add_child(world)
@@ -176,12 +126,56 @@ func _on_session_ended(reason: String) -> void:
 	if world != null:
 		world.queue_free()
 		world = null
-	menu_layer.visible = true
-	status_label.text = reason
+	Saves.current_id = ""
+	pause.visible = false
+	title.visible = true
+	title.show_main()
+	title.set_status(reason)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
-# --- Input ------------------------------------------------------------------
+func _save_from_menu() -> void:
+	if world != null and multiplayer.is_server():
+		world.save_now(true)
+
+
+func _leave() -> void:
+	if world != null and multiplayer.is_server():
+		world.save_now(false)
+	Net.leave("Back on dry land.")
+
+
+func _quit() -> void:
+	if world != null and multiplayer.is_server():
+		world.save_now(false)
+	Settings.save_settings()
+	get_tree().quit()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_quit()
+
+
+# --- Pause menu -------------------------------------------------------------------
+
+func _open_pause() -> void:
+	pause.visible = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _close_pause() -> void:
+	pause.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if world != null and not pause.visible and event.is_action_pressed("pause"):
+		get_viewport().set_input_as_handled()
+		_open_pause()
+
+
+# --- Input ------------------------------------------------------------------------
 
 func _setup_input_map() -> void:
 	_bind_key("move_forward", KEY_W)
@@ -193,8 +187,7 @@ func _setup_input_map() -> void:
 	_bind_key("let_go", KEY_X)
 	_bind_key("winch_up", KEY_R)
 	_bind_key("winch_down", KEY_F)
-	_bind_key("free_mouse", KEY_ESCAPE)
-	_bind_key("leave", KEY_F10)
+	_bind_key("pause", KEY_ESCAPE)
 	var keys := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6]
 	for i in keys.size():
 		_bind_key("signal_%d" % (i + 1), keys[i])
@@ -215,8 +208,3 @@ func _bind_mouse(action: String, button: MouseButton) -> void:
 	var ev := InputEventMouseButton.new()
 	ev.button_index = button
 	InputMap.action_add_event(action, ev)
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("leave") and Net.is_in_session():
-		Net.leave()

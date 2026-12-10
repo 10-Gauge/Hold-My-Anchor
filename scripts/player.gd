@@ -5,7 +5,6 @@ extends CharacterBody3D
 const SPEED := 5.0
 const JUMP_VELOCITY := 5.2
 const GRAVITY := 14.0
-const MOUSE_SENSITIVITY := 0.0025
 const EYE_HEIGHT := 1.55
 const SEND_RATE := 20.0
 const DIG_REACH := 3.6
@@ -62,9 +61,10 @@ func _ready() -> void:
 	if is_multiplayer_authority():
 		camera = Camera3D.new()
 		camera.position = Vector3(0, EYE_HEIGHT, 0)
-		camera.fov = 75
+		camera.fov = Settings.fov()
 		add_child(camera)
 		camera.make_current()
+		Settings.changed.connect(func() -> void: camera.fov = Settings.fov())
 		_name_label.visible = false
 	_target_pos = global_position
 
@@ -112,11 +112,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var motion := event as InputEventMouseMotion
 	if motion != null and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		rotate_y(-motion.relative.x * MOUSE_SENSITIVITY)
-		_pitch = clampf(_pitch - motion.relative.y * MOUSE_SENSITIVITY, -1.45, 1.45)
+		var sens := Settings.mouse_sensitivity()
+		var dy := -motion.relative.y if Settings.invert_y() else motion.relative.y
+		rotate_y(-motion.relative.x * sens)
+		_pitch = clampf(_pitch - dy * sens, -1.45, 1.45)
 		camera.rotation.x = _pitch
-	elif event.is_action_pressed("free_mouse"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.is_pressed() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		get_viewport().set_input_as_handled()
@@ -128,26 +128,29 @@ func _physics_process(delta: float) -> void:
 		_tick_signal(delta)
 		return
 
+	# with a menu open (mouse released) the sailor stands still and listens
+	var active := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	var seated := is_seated()
 	if seated:
 		velocity = Vector3.ZERO
 		global_position = world.crane.cab_seat_global()
-		_send_crane_input()
-		if Input.is_action_just_pressed("let_go"):
+		_send_crane_input(active)
+		if active and Input.is_action_just_pressed("let_go"):
 			world.rpc_id(1, "request_let_go")
 	else:
 		if _was_seated:
 			global_position = world.crane.cab_exit_global()
-		_walk(delta)
-		if Input.is_action_just_pressed("dig") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_walk(delta, active)
+		if active and Input.is_action_just_pressed("dig"):
 			_try_dig()
 	_was_seated = seated
 
-	if Input.is_action_just_pressed("interact"):
-		world.rpc_id(1, "request_interact")
-	for i in SIGNALS.size():
-		if Input.is_action_just_pressed("signal_%d" % (i + 1)):
-			show_signal.rpc(i)
+	if active:
+		if Input.is_action_just_pressed("interact"):
+			world.rpc_id(1, "request_interact")
+		for i in SIGNALS.size():
+			if Input.is_action_just_pressed("signal_%d" % (i + 1)):
+				show_signal.rpc(i)
 
 	if global_position.y < -20.0:
 		global_position = world.spawn_point(peer_id)
@@ -160,12 +163,14 @@ func _physics_process(delta: float) -> void:
 	_tick_signal(delta)
 
 
-func _walk(delta: float) -> void:
+func _walk(delta: float, active: bool) -> void:
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
-	elif Input.is_action_just_pressed("jump"):
+	elif active and Input.is_action_just_pressed("jump"):
 		velocity.y = JUMP_VELOCITY
-	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var input_dir := Vector2.ZERO
+	if active:
+		input_dir = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (global_transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
 	if dir != Vector3.ZERO:
 		velocity.x = dir.x * SPEED
@@ -176,11 +181,13 @@ func _walk(delta: float) -> void:
 	move_and_slide()
 
 
-func _send_crane_input() -> void:
-	var swing := Input.get_axis("move_right", "move_left")
-	var boom := Input.get_axis("move_back", "move_forward")
-	var winch := Input.get_axis("winch_down", "winch_up")
-	world.rpc_id(1, "crane_input", Vector3(swing, boom, winch))
+func _send_crane_input(active: bool) -> void:
+	var v := Vector3.ZERO
+	if active:
+		v.x = Input.get_axis("move_right", "move_left")
+		v.y = Input.get_axis("move_back", "move_forward")
+		v.z = Input.get_axis("winch_down", "winch_up")
+	world.rpc_id(1, "crane_input", v)
 
 
 func _try_dig() -> void:

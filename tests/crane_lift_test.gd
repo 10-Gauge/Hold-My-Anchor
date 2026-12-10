@@ -118,6 +118,43 @@ func _physics_process(delta: float) -> void:
 		"deliver":
 			crane.set_operator_input(Vector3(0, 0, 1))
 			if world.money - _money_before >= 600:
-				_finish(true, "car hauled aboard, money = $%d" % world.money)
+				_log("car hauled aboard, money = $%d" % world.money)
+				_check_saving_and_settings()
 			elif _phase_t > 10.0:
 				_finish(false, "no payout; car at %s, buried=%s" % [str(car.global_position), car.buried])
+
+
+func _check_saving_and_settings() -> void:
+	# save round trip
+	var id: String = Saves.create("Autotest Barge")
+	if id.is_empty():
+		_finish(false, "couldn't create a save")
+		return
+	Saves.current_id = id
+	world.save_now(false)
+	var data: Dictionary = Saves.read(id)
+	Saves.delete(id)
+	if data.is_empty():
+		_finish(false, "save file came back empty")
+		return
+	var w: Dictionary = data.get("world", {})
+	var meta: Dictionary = data.get("meta", {})
+	if int(w.get("money", -1)) != world.money or int(meta.get("hauls", -1)) != world.hauls:
+		_finish(false, "save mismatch: %s" % str(data))
+		return
+	if str(meta.get("name", "")) != "Autotest Barge":
+		_finish(false, "save lost its name")
+		return
+	_log("save round trip ok ($%d, %d hauls)" % [world.money, world.hauls])
+
+	# language filter
+	Settings.set_value("gameplay", "language", Settings.Language.CLEAN)
+	var clean: String = Settings.filter_salty("Bloody hell, she's stuck!")
+	Settings.set_value("gameplay", "language", Settings.Language.BLEEPED)
+	var bleeped: String = Settings.filter_salty("Bloody hell, she's stuck!")
+	Settings.set_value("gameplay", "language", Settings.Language.SALTY)
+	if clean != "Flippin' heck, she's stuck!" or "Bloody" in bleeped or "hell" in bleeped:
+		_finish(false, "language filter wrong: '%s' / '%s'" % [clean, bleeped])
+		return
+	_log("language filter ok: '%s' / '%s'" % [clean, bleeped])
+	_finish(true, "lift, payout, save and settings all good")

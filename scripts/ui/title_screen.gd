@@ -1,0 +1,257 @@
+extends Control
+## Title screen: Continue, New Game, Load Game, Join a Friend, Settings, Quit.
+## It only collects choices; main.gd does the actual hosting and joining.
+
+signal host_requested(save_id: String)
+signal join_requested(address: String)
+
+const SettingsMenu := preload("res://scripts/ui/settings_menu.gd")
+
+var _screen: Control
+var _status: Label
+var _waves_t := 0.0
+var _water: ColorRect
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_backdrop()
+	_status = UIKit.label("", 16, Color(1, 0.8, 0.45))
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_status.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_status.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_status.position.y -= 30
+	add_child(_status)
+	show_main()
+
+
+func set_status(text: String) -> void:
+	_status.text = text
+
+
+func _build_backdrop() -> void:
+	add_child(UIKit.backdrop(Color(0.55, 0.68, 0.78)))
+	# a cheap "postcard" horizon: sky, sea, mud
+	_water = ColorRect.new()
+	_water.color = Color(0.2, 0.42, 0.52)
+	_water.anchor_left = 0.0
+	_water.anchor_right = 1.0
+	_water.anchor_top = 0.58
+	_water.anchor_bottom = 0.72
+	add_child(_water)
+	var mud := ColorRect.new()
+	mud.color = Color(0.4, 0.32, 0.22)
+	mud.anchor_left = 0.0
+	mud.anchor_right = 1.0
+	mud.anchor_top = 0.72
+	mud.anchor_bottom = 1.0
+	add_child(mud)
+	var version := UIKit.label("Prototype build", 13, UIKit.MUTED)
+	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	version.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	version.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	version.position += Vector2(-12, -8)
+	add_child(version)
+
+
+func _process(delta: float) -> void:
+	# the tide on the title screen breathes in and out, slowly
+	_waves_t += delta
+	_water.anchor_bottom = 0.72 + sin(_waves_t * 0.4) * 0.03
+
+
+func _swap(screen: Control) -> void:
+	if _screen != null:
+		_screen.queue_free()
+	_screen = screen
+	add_child(screen)
+	_status.text = ""
+
+
+# --- Main menu --------------------------------------------------------------------
+
+func show_main() -> void:
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var box := UIKit.vbox(10)
+	box.custom_minimum_size = Vector2(360, 0)
+	root.add_child(UIKit.centered(box))
+
+	box.add_child(UIKit.title("HOLD MY ANCHOR", 56))
+	var tag := UIKit.label("Plan at high tide. Race the sea at low tide.", 18, UIKit.TEXT)
+	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(tag)
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, 18)
+	box.add_child(spacer)
+
+	var recent := Saves.most_recent()
+	var first: Button
+	if not recent.is_empty():
+		first = UIKit.button("Continue  (%s)" % recent.get("name", "?"), func() -> void: host_requested.emit(str(recent["id"])))
+		box.add_child(first)
+	var new_btn := UIKit.button("New Game", show_new_game)
+	box.add_child(new_btn)
+	if first == null:
+		first = new_btn
+	var load_btn := UIKit.button("Load Game", show_load_game)
+	load_btn.disabled = recent.is_empty()
+	box.add_child(load_btn)
+	box.add_child(UIKit.button("Join a Friend", show_join))
+	box.add_child(UIKit.button("Settings", _open_settings))
+	box.add_child(UIKit.button("Quit", func() -> void: get_tree().quit()))
+	_swap(root)
+	first.grab_focus.call_deferred()
+
+
+func _open_settings() -> void:
+	var s: Control = SettingsMenu.new()
+	s.closed.connect(show_main)
+	_swap(s)
+
+
+# --- New game ---------------------------------------------------------------------
+
+func show_new_game() -> void:
+	var p := UIKit.panel()
+	var box := UIKit.vbox(12)
+	p.add_child(box)
+	box.add_child(UIKit.title("New Game", 32))
+	box.add_child(UIKit.label("You'll host this crew. Friends can join you any time from \"Join a Friend\".", 15, UIKit.MUTED))
+
+	var barge := LineEdit.new()
+	barge.text = "The Optimist"
+	barge.max_length = 32
+	box.add_child(UIKit.row("Barge name", barge))
+	var sailor := _sailor_name_edit()
+	box.add_child(UIKit.row("Your name", sailor))
+
+	var start := func() -> void:
+		Settings.set_value("gameplay", "player_name", sailor.text.strip_edges())
+		Settings.save_settings()
+		var id := Saves.create(barge.text)
+		if id.is_empty():
+			set_status("Couldn't create the save file. Is the disk full?")
+			return
+		host_requested.emit(id)
+	barge.text_submitted.connect(func(_t: String) -> void: start.call())
+	box.add_child(UIKit.button("Cast off", start))
+	box.add_child(UIKit.button("Back", show_main, 16))
+	_swap(UIKit.centered(p))
+	barge.grab_focus.call_deferred()
+	barge.select_all.call_deferred()
+
+
+# --- Load game --------------------------------------------------------------------
+
+func show_load_game() -> void:
+	var p := UIKit.panel(620)
+	var box := UIKit.vbox(12)
+	p.add_child(box)
+	box.add_child(UIKit.title("Load Game", 32))
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 320)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	var list := UIKit.vbox(8)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+
+	var saves := Saves.list_saves()
+	if saves.is_empty():
+		list.add_child(UIKit.label("No saves yet. Start a New Game!", 16, UIKit.MUTED))
+	for meta in saves:
+		list.add_child(_save_row(meta))
+
+	box.add_child(UIKit.button("Back", show_main, 16))
+	_swap(UIKit.centered(p))
+
+
+func _save_row(meta: Dictionary) -> Control:
+	var id := str(meta["id"])
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var info := UIKit.vbox(2)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_child(UIKit.label(str(meta.get("name", "Unnamed barge")), 18))
+	info.add_child(UIKit.label("$%d  ·  %d hauls  ·  played %s  ·  last %s" % [
+		int(meta.get("money", 0)), int(meta.get("hauls", 0)),
+		Saves.format_playtime(float(meta.get("playtime", 0))),
+		Saves.format_date(float(meta.get("last_played", 0)))], 13, UIKit.MUTED))
+	row.add_child(info)
+	var play := UIKit.button("Play", func() -> void: host_requested.emit(id), 16)
+	play.custom_minimum_size = Vector2(80, 40)
+	row.add_child(play)
+	var del := UIKit.button("Delete", func() -> void: _confirm_delete(id, str(meta.get("name", ""))), 16)
+	del.custom_minimum_size = Vector2(80, 40)
+	row.add_child(del)
+	return row
+
+
+func _confirm_delete(id: String, save_name: String) -> void:
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Scuttle this save?"
+	dialog.dialog_text = "Delete \"%s\" for good? This can't be undone." % save_name
+	dialog.ok_button_text = "Delete"
+	dialog.confirmed.connect(func() -> void:
+		Saves.delete(id)
+		if Saves.list_saves().is_empty():
+			show_main()
+		else:
+			show_load_game())
+	dialog.visibility_changed.connect(func() -> void:
+		if not dialog.visible:
+			dialog.queue_free())
+	add_child(dialog)
+	dialog.popup_centered()
+
+
+# --- Join -------------------------------------------------------------------------
+
+func show_join() -> void:
+	var p := UIKit.panel()
+	var box := UIKit.vbox(12)
+	p.add_child(box)
+	box.add_child(UIKit.title("Join a Friend", 32))
+	box.add_child(UIKit.label("Ask the host for their IP address. On the same Wi-Fi it looks like 192.168.x.x. Over the internet they need UDP port %d forwarded (Steam invites replace this later)." % Net.DEFAULT_PORT, 14, UIKit.MUTED))
+
+	var ip := LineEdit.new()
+	ip.text = "127.0.0.1"
+	ip.placeholder_text = "Host IP address"
+	box.add_child(UIKit.row("Host IP", ip))
+	var sailor := _sailor_name_edit()
+	box.add_child(UIKit.row("Your name", sailor))
+
+	var go := func() -> void:
+		Settings.set_value("gameplay", "player_name", sailor.text.strip_edges())
+		Settings.save_settings()
+		var address := ip.text.strip_edges()
+		join_requested.emit(address if not address.is_empty() else "127.0.0.1")
+	ip.text_submitted.connect(func(_t: String) -> void: go.call())
+	box.add_child(UIKit.button("Row out", go))
+	box.add_child(UIKit.button("Back", show_main, 16))
+	_swap(UIKit.centered(p))
+	ip.grab_focus.call_deferred()
+
+
+func _sailor_name_edit() -> LineEdit:
+	var e := LineEdit.new()
+	e.max_length = 16
+	e.placeholder_text = "Your sailor's name"
+	var saved := str(Settings.get_value("gameplay", "player_name"))
+	e.text = saved if not saved.is_empty() else _random_name()
+	return e
+
+
+func _random_name() -> String:
+	var names := ["Gus", "Barnaby", "Mags", "Old Pete", "Dot", "Skipper Lou", "Wet Kevin", "Brine Annie"]
+	return names[randi() % names.size()]
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Esc backs out of the sub-screens (settings handles its own)
+	if event.is_action_pressed("ui_cancel") and _screen is CenterContainer:
+		get_viewport().set_input_as_handled()
+		show_main()

@@ -17,6 +17,8 @@ config/features=PackedStringArray("4.6", "Forward Plus")
 
 [autoload]
 
+Settings="*res://scripts/settings.gd"
+Saves="*res://scripts/saves.gd"
 Net="*res://scripts/net.gd"
 
 [display]
