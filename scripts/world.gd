@@ -1039,6 +1039,7 @@ func _stow_delivered(i: int) -> void:
 	s.freeze = true
 	s.set_active(false)
 	s.global_position = Vector3(0, -30, 0)
+	_delivering.erase(i)
 
 
 func _server_check_stash() -> void:
