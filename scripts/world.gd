@@ -4,6 +4,7 @@ extends Node3D
 ## host-side rules, and pushes a snapshot of it to clients 20 times a second.
 
 const CraneScript := preload("res://scripts/crane.gd")
+const ExcavatorScript := preload("res://scripts/excavator.gd")
 const SalvageScript := preload("res://scripts/salvage.gd")
 const PlayerScript := preload("res://scripts/player.gd")
 const SceneryScript := preload("res://scripts/art/scenery.gd")
@@ -63,7 +64,7 @@ const STAND_SPOTS := [
 	Vector3(20.0, DECK_Y, -6.2), Vector3(20.0, DECK_Y, -3.9), Vector3(20.0, DECK_Y, 3.9), Vector3(20.0, DECK_Y, 6.2),
 	Vector3(23.5, DECK_Y, -6.2), Vector3(23.5, DECK_Y, -3.7), Vector3(23.5, DECK_Y, -1.2), Vector3(23.5, DECK_Y, 1.2),
 	Vector3(23.5, DECK_Y, 3.7), Vector3(23.5, DECK_Y, 6.2), Vector3(27.0, DECK_Y, -6.2), Vector3(27.0, DECK_Y, 6.2),
-	Vector3(27.0, DECK_Y, -4.1),
+	Vector3(27.0, DECK_Y, -4.1), Vector3(27.0, DECK_Y, 4.1),
 ]
 const METAL_KINDS := ["car", "safe", "vending"]
 const BARKS_PECKED := [
@@ -131,6 +132,7 @@ const BARKS_TIDE_OUT := [
 ]
 
 var crane: CraneScript
+var excavator: ExcavatorScript
 var salvage: Array[SalvageScript] = []
 var finds: FindsScript
 var players_root: Node3D
@@ -328,6 +330,10 @@ func _ready() -> void:
 	crane.name = "Crane"
 	crane.position = CRANE_POS
 	add_child(crane)
+	excavator = ExcavatorScript.new()
+	excavator.name = "Excavator"
+	excavator.world = self
+	add_child(excavator)
 	_ambience()
 
 	for i in SALVAGE_SLOTS:
@@ -732,7 +738,10 @@ func _update_store() -> void:
 	var cost := Upgrades.next_cost(look, level)
 	var body := str(t["desc"])
 	body += "\n\nYou have: %s (%s)" % [Upgrades.tier_name(look, level), Upgrades.format_value(look, Upgrades.value(look, level))]
-	if cost >= 0:
+	var locked := Upgrades.locked_reason(look, upgrades)
+	if cost >= 0 and not locked.is_empty():
+		hud.set_tooltip(str(t["name"]), body, "$%d   (%s)" % [cost, locked])
+	elif cost >= 0:
 		body += "\nNext: %s (%s)" % [Upgrades.tier_name(look, level + 1), Upgrades.format_value(look, Upgrades.value(look, level + 1))]
 		var price := "$%d" % cost
 		price += "   [E] to buy" if money >= cost else "   (you've got $%d)" % money
@@ -887,6 +896,8 @@ func _sync_players() -> void:
 				gun_holder = 0
 			if multiplayer.is_server() and crane.operator_id == cid:
 				crane.operator_id = 0
+			if multiplayer.is_server() and excavator.operator_id == cid:
+				excavator.operator_id = 0
 			child.queue_free()
 	for id in Net.roster.keys():
 		var node_name := str(id)
@@ -943,6 +954,7 @@ func _physics_process(delta: float) -> void:
 	for s in salvage:
 		s.server_step(delta)
 	crane.server_step(delta)
+	_server_excavator(delta)
 	_server_hook_guiding()
 	_server_check_break_free()
 	drones.server_step(delta)
@@ -986,6 +998,7 @@ func _server_tide(delta: float) -> void:
 			_begin_low_tide()
 		"low":
 			tide_state = "flooding"
+			_excavator_home("The sea's coming! The excavator trundled itself back aboard.")
 			tide_time_left = FLOOD_SECONDS
 			tide_total = FLOOD_SECONDS
 			_toast.rpc("Here comes the sea! Everyone back aboard!")
@@ -1276,6 +1289,8 @@ func _apply_upgrades() -> void:
 	if not is_equal_approx(extra, _deck_extra):
 		_deck_extra = extra
 		scenery.set_extension(extra)
+	excavator.set_deck(BARGE_SIZE.x * 0.5, -BARGE_SIZE.z * 0.5, BARGE_SIZE.z * 0.5 + _deck_extra)
+	excavator.set_owned(int(upgrades.get("excavator", 0)) >= 1)
 	if _shop != null and is_instance_valid(_shop):
 		_shop.refresh(money, upgrades)
 
@@ -1336,6 +1351,22 @@ func request_interact() -> void:
 		helm_id = 0
 		rudder = 0.0
 		_toast.rpc("%s let go of the wheel." % who)
+		return
+
+	if excavator.operator_id == id:
+		excavator.operator_id = 0
+		excavator.set_operator_input(Vector2.ZERO)
+		_toast.rpc("%s climbed out of the excavator." % who)
+		return
+
+	if excavator.near(p.global_position) and crane.operator_id != id:
+		if excavator.operator_id != 0:
+			_private_toast.rpc_id(id, "%s's driving the excavator." % Net.player_name(excavator.operator_id))
+			return
+		excavator.operator_id = id
+		if hook_holder == id:
+			hook_holder = 0
+		_toast.rpc("%s climbed into the mini excavator. Stand well back!" % who)
 		return
 
 	if at_wheel(p) and crane.operator_id != id and not Net.crew_ready:
@@ -1608,6 +1639,10 @@ func request_buy(track_id: String) -> void:
 		return
 	var level := int(upgrades.get(track_id, 0))
 	var cost := Upgrades.next_cost(track_id, level)
+	var locked := Upgrades.locked_reason(track_id, upgrades)
+	if not locked.is_empty():
+		_private_toast.rpc_id(_sender(), "%s: %s." % [Upgrades.track(track_id).get("name", ""), locked])
+		return
 	if cost < 0 or money < cost:
 		return
 	money -= cost
@@ -1908,6 +1943,12 @@ func _fx(kind: String, pos: Vector3) -> void:
 			Sfx.play("fanfare", null, -2.0, 0.0)
 			Sfx.play("cash", pos, 0.0, 0.0)
 			_shake_near(pos, 0.4)
+		"dig_big":
+			Fx.mud_chunks(self, pos)
+			Fx.mud(self, pos + Vector3(0, 0.3, 0))
+			Sfx.play("dig", pos, -2.0, 0.15, "SFX", 0.7)
+			Sfx.play("thud", pos, -8.0, 0.2)
+			_shake_near(pos, 0.25)
 		"dust":
 			Fx.dust(self, pos)
 		"bell":
@@ -2194,7 +2235,7 @@ func _refresh_shop_board() -> void:
 		var id: String = t["id"]
 		var level := int(upgrades.get(id, 0))
 		var cost := Upgrades.next_cost(id, level)
-		if cost < 0:
+		if cost < 0 or not Upgrades.locked_reason(id, upgrades).is_empty():
 			continue
 		var mark := "*" if money >= cost else " "
 		lines.append("%s %-22s $%d" % [mark, Upgrades.tier_name(id, level + 1), cost])
@@ -2235,6 +2276,73 @@ func open_crew_lobby(wardrobe: bool = false) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
 	hud.add_child(_lobby)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+# --- Mini excavator ----------------------------------------------------------------------
+
+@rpc("any_peer", "call_local", "unreliable_ordered")
+func excavator_input(v: Vector2) -> void:
+	if multiplayer.is_server() and _sender() == excavator.operator_id:
+		excavator.set_operator_input(v)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_excavate() -> void:
+	if not multiplayer.is_server() or _sender() != excavator.operator_id:
+		return
+	if excavator.on_deck(excavator.position):
+		_private_toast.rpc_id(_sender(), "Not on the deck! Drive it down onto the mud first.")
+		return
+	if not dig_allowed():
+		return
+	excavator.start_scoop()
+
+
+func _server_excavator(delta: float) -> void:
+	excavator.server_step(delta, tide_state == "low")
+	if not excavator.scoop_bites():
+		return
+	var who := Net.player_name(excavator.operator_id)
+	var at := excavator.dig_point()
+	var best := -1
+	var best_d := ExcavatorScript.REACH
+	for i in salvage.size():
+		var sv := salvage[i]
+		if not sv.active or not sv.buried:
+			continue
+		var d := Vector2(sv.global_position.x - at.x, sv.global_position.z - at.z).length() - maxf(sv.size.x, sv.size.z) * 0.4
+		if d < best_d:
+			best_d = d
+			best = i
+	_fx.rpc("dig_big", at)
+	if best < 0:
+		# a bucket of plain mud: a few coins and the odd trinket in it
+		var loose := 2 + _rng.randi_range(0, 3)
+		money += loose
+		_dig_reward.rpc(at + Vector3(0, 0.6, 0), loose, 0, 0, "", who)
+		return
+	var s := salvage[best]
+	var was_exposed := s.exposed_count()
+	if not s.add_dig(ExcavatorScript.SCOOP_DIG):
+		return
+	var coins := 4 + _rng.randi_range(0, 4)
+	money += coins
+	_dig_reward.rpc(at + Vector3(0, 0.6, 0), coins, 0, 0, "", who)
+	var now_exposed := s.exposed_count()
+	if now_exposed > was_exposed:
+		_toast.rpc("The excavator's uncovered a hook point on the %s (%d of %d)!" % [s.item_name, now_exposed, s.points.size()])
+
+
+## Host: puts the excavator back on its deck spot (tide's turning, or we're off).
+func _excavator_home(message: String) -> void:
+	if not excavator.owned:
+		return
+	var was_ashore := excavator.ashore()
+	excavator.operator_id = 0
+	excavator.set_operator_input(Vector2.ZERO)
+	excavator.park()
+	if was_ashore and not message.is_empty():
+		_toast.rpc(message)
 
 
 ## The crew's progress, for the sea chest's earned-only wardrobe.
@@ -2423,6 +2531,7 @@ func start_sail(to: int, who: String) -> void:
 ## Host only. Leaves the current spot: whatever's still out on the mud waits
 ## for us to come back.
 func _cast_off(who: String) -> void:
+	_excavator_home("")
 	sail_to = site
 	moor_t = -1.0
 	hook_holder = 0
@@ -3017,7 +3126,7 @@ func _send_snapshot() -> void:
 		health, has_shotgun, gun_holder, gulls.state(),
 		site, sail_to, -1.0, ramp_down, shells, curios,
 		boat_pos, boat_yaw, boat_speed, throttle, helm_id, rudder, course_to, moor_t,
-		fuel,
+		fuel, excavator.state(),
 	]
 	for id in Net.roster.keys():
 		if id == 1:
@@ -3092,6 +3201,7 @@ func _snapshot(s: Array) -> void:
 	course_to = s[36]
 	moor_t = s[37]
 	fuel = s[38]
+	excavator.apply_state(s[39])
 	if not _boat_ready:
 		_boat_ready = true
 		_vis_pos = boat_pos
@@ -3281,6 +3391,13 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	if crane.operator_id == my_id or shop_open():
 		return ""
 	var pos := me.global_position
+	if excavator.operator_id == my_id:
+		var where := "On deck: drive off the bow ramp at low tide." if excavator.on_deck(excavator.position) else "Get the bucket over the salvage and scoop."
+		return "EXCAVATOR   [W] [S] drive   [A] [D] turn   [LMB] scoop   [E] climb out\n" + where
+	if excavator.near(pos) and helm_id != my_id and crane.operator_id != my_id:
+		if excavator.operator_id != 0:
+			return "%s's driving the excavator." % Net.player_name(excavator.operator_id)
+		return "[E] Climb into the mini excavator"
 	if helm_id != my_id and near_chest(pos):
 		return "[E] Open the sea chest: change sailor, try on what the crew's earned"
 	if not Net.crew_ready:

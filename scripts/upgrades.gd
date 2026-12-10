@@ -22,6 +22,9 @@ const TRACKS := [
 	{"id": "barge", "name": "Bigger Barge", "unit": "m of deck",
 		"desc": "Lengthens the barge with a new bow section and its own big drop zone, and a longer crane boom to reach it. Opens up huge salvage: trawler wheelhouses, then whole buses.",
 		"base": 16, "tiers": [[1500, "Bow deck extension", 21], [4500, "Heavy-lift deck", 25]]},
+	{"id": "excavator", "name": "Mini Excavator", "unit": "",
+		"desc": "A little tracked digger that lives on the heavy-lift deck. Drive it off the bow ramp at low tide and it shifts more mud in one scoop than the whole crew can in a minute. Only fits on the biggest barge.",
+		"base": 0, "requires": ["barge", 2, "the Heavy-lift deck"], "tiers": [[12000, "Tracked mini excavator", 1]]},
 	{"id": "tank", "name": "Fuel Tank", "unit": "litres",
 		"desc": "How much diesel the barge carries. The richer spots are a long way from the fuel dock, so a bigger tank means further out and bigger hauls.",
 		"base": 60, "tiers": [[400, "Spare jerrycans", 110], [1200, "Long-range tank", 180], [3000, "Ocean bunker", 300]]},
@@ -74,6 +77,17 @@ static func tier_name(id: String, level: int) -> String:
 	return str(tiers[mini(level, tiers.size()) - 1][1])
 
 
+## Why a track can't be bought yet ("" if it can), e.g. it needs a bigger barge.
+static func locked_reason(id: String, levels: Dictionary) -> String:
+	var t := track(id)
+	if not t.has("requires"):
+		return ""
+	var req: Array = t["requires"]
+	if int(levels.get(str(req[0]), 0)) >= int(req[1]):
+		return ""
+	return "Needs %s first" % str(req[2])
+
+
 ## Cost of the next tier, or -1 if maxed out.
 static func next_cost(id: String, level: int) -> int:
 	var t := track(id)
@@ -87,6 +101,8 @@ static func next_cost(id: String, level: int) -> int:
 
 static func format_value(id: String, v: float) -> String:
 	var t := track(id)
+	if id == "excavator":
+		return "on the deck" if v >= 1.0 else "none yet"
 	var unit: String = t.get("unit", "")
 	if absf(v - roundf(v)) < 0.01:
 		return "%d %s" % [int(roundf(v)), unit]

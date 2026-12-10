@@ -17,7 +17,17 @@ static func model(id: String) -> Node3D:
 		"barge": return _plans()
 		"shells": return _shells()
 		"tank": return _jerrycan()
+		"excavator": return _excavator()
 	return _book("???", Color(0.4, 0.4, 0.4))
+
+
+static func _excavator() -> Node3D:
+	var m := Node3D.new()
+	var digger: Node3D = load("res://scripts/excavator.gd").display_model()
+	digger.scale = Vector3.ONE * 0.24
+	digger.rotation.y = 0.5
+	m.add_child(digger)
+	return m
 
 
 static func _bag() -> Node3D:

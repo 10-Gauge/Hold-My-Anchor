@@ -454,6 +454,11 @@ func _sail_phase() -> void:
 					_finish(false, "couldn't buy at the dock shop")
 					return
 				_log("tied up at the dock, %d stands in the shop, bought %s" % [world._stands.size(), Upgrades.tier_name("luck", int(world.upgrades["luck"]))])
+				world.money = maxi(world.money, 20000)
+				world.request_buy("excavator")
+				if int(world.upgrades.get("excavator", 0)) != 0:
+					_finish(false, "sold an excavator to a barge too small to carry it")
+					return
 				for tier in 2:
 					world.money = maxi(world.money, Upgrades.next_cost("barge", int(world.upgrades.get("barge", 0))))
 					world.request_buy("barge")
@@ -465,6 +470,10 @@ func _sail_phase() -> void:
 					_finish(false, "bow extension isn't walkable or isn't a drop zone")
 					return
 				_log("barge extended to %.0f m, boom reaches %.0f m" % [stern_z + world.BARGE_SIZE.z * 0.5, world.crane.boom_max])
+				var digger_err := _check_excavator()
+				if not digger_err.is_empty():
+					_finish(false, digger_err)
+					return
 				var shells_before: int = world.shells
 				world.money = maxi(world.money, world.SHELL_COST)
 				world.request_buy("shells")
@@ -487,6 +496,39 @@ func _sail_phase() -> void:
 				_check_saving_and_settings()
 			elif _phase_t > 45.0:
 				_finish(false, "trip to the dock never ended")
+
+
+## Buys the mini excavator on the heavy-lift deck, drives it off the bow
+## ramp onto the mud (as if at low tide) and runs one scoop.
+func _check_excavator() -> String:
+	world.money = maxi(world.money, 20000)
+	world.request_buy("excavator")
+	var ex = world.excavator
+	if not ex.owned:
+		return "couldn't buy the excavator once the heavy-lift deck was on"
+	if not ex.on_deck(ex.position):
+		return "excavator isn't parked on the deck (%s)" % str(ex.position)
+	ex.operator_id = 1
+	ex.set_operator_input(Vector2(0, 1))
+	for i in 600:
+		ex.server_step(1.0 / 60.0, true)
+	var off_ramp: bool = ex.position.y < 0.2 and ex.position.z > ex.deck_max_z + ex.RAMP_LEN - 0.5
+	var z_after: float = ex.position.z
+	ex.set_operator_input(Vector2(0, 0))
+	ex.start_scoop()
+	var bit := false
+	for i in 120:
+		ex.server_step(1.0 / 60.0, true)
+		if ex.scoop_bites():
+			bit = true
+	ex.operator_id = 0
+	ex.park()
+	if not off_ramp:
+		return "excavator didn't make it down the bow ramp (ended at z %.1f)" % z_after
+	if not bit:
+		return "excavator scoop never bit"
+	_log("mini excavator bought, drove off the bow ramp to z %.1f and scooped" % z_after)
+	return ""
 
 
 ## The crew lobby rules: everyone picks, picks are unique, and nobody sails

@@ -23,6 +23,7 @@ var _pitch := 0.0
 var _send_accum := 0.0
 var _was_seated := false
 var _was_helm := false
+var _was_digger := false
 var _was_wet := false
 var _ripple_t := 0.0
 var _has_net_state := false
@@ -349,7 +350,7 @@ func _animate(delta: float) -> void:
 	flat.y = 0
 	_last_anim_pos = global_position
 	var speed := flat.length() / maxf(delta, 0.0001)
-	var seated := is_seated()
+	var seated := is_seated() or is_in_excavator()
 	if seated:
 		speed = 0.0
 	_walk_amount = lerpf(_walk_amount, clampf(speed / SPEED, 0.0, 1.0), 1.0 - exp(-10.0 * delta))
@@ -379,6 +380,18 @@ func _animate(delta: float) -> void:
 		"cheer_k": 1.0 - _cheer_t / CHEER_TIME if _cheer_t > 0.0 else -1.0,
 	})
 	_cheer_t = maxf(_cheer_t - delta, 0.0)
+
+
+func is_in_excavator() -> bool:
+	return world != null and world.excavator != null and world.excavator.operator_id == peer_id
+
+
+func _send_excavator_input(active: bool) -> void:
+	var v := Vector2.ZERO
+	if active:
+		v.x = Input.get_axis("move_left", "move_right")
+		v.y = Input.get_axis("move_back", "move_forward")
+	world.rpc_id(1, "excavator_input", v)
 
 
 func is_seated() -> bool:
@@ -426,7 +439,19 @@ func _physics_process(delta: float) -> void:
 	var active := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	var seated := is_seated()
 	var helm := is_at_helm()
-	if helm:
+	var digger := is_in_excavator()
+	if digger:
+		velocity = Vector3.ZERO
+		global_position = world.excavator.seat_global()
+		_send_excavator_input(active)
+		if active and Input.is_action_just_pressed("dig"):
+			world.rpc_id(1, "request_excavate")
+	elif _was_digger:
+		global_position = world.excavator.exit_global()
+		velocity = Vector3.ZERO
+	if digger:
+		pass
+	elif helm:
 		velocity = Vector3.ZERO
 		if not _was_helm:
 			rotation.y = PI  # face the bow
@@ -451,6 +476,7 @@ func _physics_process(delta: float) -> void:
 			_try_dig()
 	_was_seated = seated
 	_was_helm = helm
+	_was_digger = digger
 	if active and not knocked and Input.is_action_just_pressed("chart"):
 		world.open_chart()
 	if active and Input.is_action_just_pressed("crew"):
