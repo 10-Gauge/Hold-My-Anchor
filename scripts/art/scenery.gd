@@ -40,6 +40,11 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	# keep the ink-line quad in front of whichever camera is live so it never
+	# gets frustum culled
+	var cam := get_viewport().get_camera_3d()
+	if cam != null and _outline != null:
+		_outline.global_transform = cam.global_transform.translated_local(Vector3(0, 0, -1.0))
 	for i in _gulls.size():
 		var g := _gulls[i]
 		var p := _gull_params[i]
@@ -136,6 +141,7 @@ func _apply_quality() -> void:
 func _build_outline() -> void:
 	var quad := QuadMesh.new()
 	quad.size = Vector2(2, 2)
+	quad.flip_faces = true
 	_outline = MeshInstance3D.new()
 	_outline.name = "InkLines"
 	_outline.mesh = quad
