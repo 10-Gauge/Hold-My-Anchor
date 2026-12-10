@@ -1,16 +1,28 @@
 extends Node
-## Every sound in the game, synthesised at startup so there are no audio
-## files to manage yet. One-shots play in 3D at a position or flat for UI;
-## loops attach to a node. The shanty is rendered on a worker thread.
+## Every sound effect in the game, synthesised at startup. One-shots play in
+## 3D at a position or flat for UI; loops attach to a node. Music is recorded
+## tracks from music/ (see music/CREDITS.md), crossfaded between moods.
 
 const RATE := 22050
 const TAU_F := TAU
 
 var _streams: Dictionary = {}
-var _music_player: AudioStreamPlayer
-var _music_stream: AudioStreamWAV
-var _music_task := -1
+const MUSIC := {
+	"title": ["res://music/master_of_the_feast.ogg"],
+	"game": ["res://music/fiddles_mcginty.ogg", "res://music/celtic_impulse.ogg",
+		"res://music/pippin_the_hunchback.ogg", "res://music/achaidh_cheide.ogg"],
+	"hurry": ["res://music/scheming_weasel_faster.ogg"],
+}
+const MUSIC_FADE := 2.5
+const SILENT_DB := -60.0
+
+var _music_players: Array[AudioStreamPlayer] = []
+var _music_active := 0
+var _music_mode := "title"
+var _music_next: Dictionary = {}  # mode -> next track index
 var _music_wanted := false
+var _music_db := -6.0
+var _music_tweens: Array = [null, null]
 var _ui_players: Array[AudioStreamPlayer] = []
 var _ui_next := 0
 var _rng := RandomNumberGenerator.new()
@@ -25,25 +37,13 @@ func _ready() -> void:
 		p.bus = "SFX"
 		add_child(p)
 		_ui_players.append(p)
-	_music_player = AudioStreamPlayer.new()
-	_music_player.bus = "Music"
-	_music_player.volume_db = -6.0
-	add_child(_music_player)
-	_music_task = WorkerThreadPool.add_task(_render_music)
-
-
-func _process(_delta: float) -> void:
-	if _music_task >= 0 and WorkerThreadPool.is_task_completed(_music_task):
-		WorkerThreadPool.wait_for_task_completion(_music_task)
-		_music_task = -1
-		_music_player.stream = _music_stream
-		if _music_wanted:
-			_music_player.play()
-
-
-func _exit_tree() -> void:
-	if _music_task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_music_task)
+	for i in 2:
+		var mp := AudioStreamPlayer.new()
+		mp.bus = "Music"
+		mp.volume_db = SILENT_DB
+		add_child(mp)
+		mp.finished.connect(_on_track_finished.bind(i))
+		_music_players.append(mp)
 
 
 # --- Public API ---------------------------------------------------------------------
@@ -107,21 +107,64 @@ func attach_loop(sound: String, parent: Node3D, volume_db := 0.0) -> AudioStream
 
 func music(on: bool) -> void:
 	_music_wanted = on
-	if _music_player.stream == null:
-		return
-	if on and not _music_player.playing:
-		_music_player.play()
+	if on and not _music_players[_music_active].playing:
+		_crossfade_to(_next_track(_music_mode))
 	elif not on:
-		_music_player.stop()
+		for mp in _music_players:
+			mp.stop()
+
+
+## title, game or hurry (the last minute of a low tide).
+func music_mode(mode: String) -> void:
+	if mode == _music_mode or not MUSIC.has(mode):
+		return
+	_music_mode = mode
+	if _music_wanted:
+		_crossfade_to(_next_track(mode))
 
 
 func music_volume(db: float) -> void:
-	_music_player.volume_db = db
+	_music_db = db
+	var mp := _music_players[_music_active]
+	if mp.playing:
+		_fade(_music_active, db, 0.6, false)
 
 
-## Speeds the shanty up a touch when things get exciting.
-func music_tempo(scale: float) -> void:
-	_music_player.pitch_scale = lerpf(_music_player.pitch_scale, scale, 0.05)
+func _next_track(mode: String) -> String:
+	var list: Array = MUSIC[mode]
+	var i := int(_music_next.get(mode, 0))
+	_music_next[mode] = (i + 1) % list.size()
+	return str(list[i % list.size()])
+
+
+func _crossfade_to(path: String) -> void:
+	var stream := load(path) as AudioStream
+	if stream == null:
+		return
+	var old := _music_active
+	_music_active = 1 - _music_active
+	var mp := _music_players[_music_active]
+	mp.stream = stream
+	mp.volume_db = SILENT_DB
+	mp.play()
+	_fade(_music_active, _music_db, MUSIC_FADE, false)
+	if _music_players[old].playing:
+		_fade(old, SILENT_DB, MUSIC_FADE, true)
+
+
+func _fade(i: int, db: float, seconds: float, stop_after: bool) -> void:
+	if _music_tweens[i] != null:
+		(_music_tweens[i] as Tween).kill()
+	var t := create_tween()
+	t.tween_property(_music_players[i], "volume_db", db, seconds).set_trans(Tween.TRANS_SINE)
+	if stop_after:
+		t.tween_callback(_music_players[i].stop)
+	_music_tweens[i] = t
+
+
+func _on_track_finished(i: int) -> void:
+	if i == _music_active and _music_wanted:
+		_crossfade_to(_next_track(_music_mode))
 
 
 # --- Building blocks ----------------------------------------------------------------
@@ -541,48 +584,4 @@ static func _midi(n: int) -> float:
 	return 440.0 * pow(2.0, (n - 69) / 12.0)
 
 
-## An original shanty in D minor: oom-pah bass, accordion chords and tune.
-func _render_music() -> void:
-	var bpm := 116.0
-	var beat := 60.0 / bpm
-	var eighth := beat * 0.5
-	var bars := 8
-	var out := _buf(bars * 4 * beat)
-	# melody as [midi, eighths]
-	var tune := [
-		[69, 1], [69, 1], [69, 1], [69, 1], [74, 2], [77, 2],
-		[76, 2], [72, 2], [67, 1], [67, 1], [72, 2],
-		[69, 1], [69, 1], [69, 1], [69, 1], [74, 2], [77, 2],
-		[76, 1], [74, 1], [73, 2], [69, 4],
-		[77, 1], [77, 1], [77, 1], [76, 1], [74, 2], [69, 2],
-		[67, 1], [67, 1], [72, 2], [76, 2], [79, 2],
-		[77, 1], [76, 1], [74, 1], [72, 1], [73, 2], [76, 2],
-		[74, 2], [69, 2], [74, 4],
-	]
-	var t := 0.0
-	for n in tune:
-		var dur: float = n[1] * eighth
-		var note := _accordion_note(_midi(n[0]), dur * 0.92, 0.55)
-		_mix(out, note, 1.0, int(t * RATE))
-		t += dur
-	# chords: root of each bar (D minor, C, D minor, A, D minor, C, F|A, D minor)
-	var chords := [[50, 53, 57], [48, 52, 55], [50, 53, 57], [45, 49, 52], [50, 53, 57], [48, 52, 55], [53, 57, 60], [50, 53, 57]]
-	var roots := [38, 36, 38, 33, 38, 36, 41, 38]
-	for bar in bars:
-		var bar_t := bar * 4 * beat
-		var chord: Array = chords[bar]
-		for b in 4:
-			var bt := bar_t + b * beat
-			if b == 0 or b == 2:
-				var root: int = roots[bar] + (7 if b == 2 else 0)
-				if bar == 6 and b == 2:
-					root = 33
-				_mix(out, _tuba_note(_midi(root), beat * 0.8, 0.5), 1.0, int(bt * RATE))
-				# soft stomp
-				_mix(out, _sweep(0.12, 90.0, 45.0, 30.0), 0.35, int(bt * RATE))
-			else:
-				var ch: Array = chord if not (bar == 6 and b == 3) else [45, 49, 52]
-				for c in ch:
-					_mix(out, _accordion_note(_midi(c + 12), beat * 0.35, 0.18), 1.0, int(bt * RATE))
-	_normalize(out, 0.7)
-	_music_stream = _to_wav(out, true)
+

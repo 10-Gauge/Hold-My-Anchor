@@ -98,9 +98,9 @@ func _controls_tab() -> Control:
 	box.add_child(UIKit.row("Mouse sensitivity", _slider("controls", "mouse_sensitivity", 0.2, 3.0, 0.1, "%.1fx", 1.0)))
 	box.add_child(UIKit.row("Invert mouse Y", _check("controls", "invert_y")))
 	box.add_child(UIKit.label(
-		"WASD move  ·  Shift sprint  ·  Mouse look  ·  Space jump  ·  E use  ·  Left click dig\n"
+		"WASD move  ·  Shift sprint  ·  Mouse look  ·  Space jump  ·  E use  ·  Hold left mouse to dig\n"
 		+ "1-6 hand signals  ·  Esc pause menu\n"
-		+ "Crane cab: A/D swing  ·  W/S boom  ·  R haul in  ·  F pay out  ·  X let go",
+		+ "Crane cab: A/D swing  ·  W/S boom  ·  R raise hook  ·  F lower hook  ·  X let go",
 		14, UIKit.MUTED))
 	return box.get_parent()
 

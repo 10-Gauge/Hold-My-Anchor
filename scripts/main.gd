@@ -146,8 +146,9 @@ func _on_session_ended(reason: String) -> void:
 
 
 func _show_title_scene(on: bool) -> void:
+	Sfx.music_mode("title" if on else "game")
 	Sfx.music(true)
-	Sfx.music_volume(-6.0 if on else -14.0)
+	Sfx.music_volume(-6.0 if on else -13.0)
 	if on and title_scene == null:
 		title_scene = TitleScene.new()
 		title_scene.name = "TitleScene"

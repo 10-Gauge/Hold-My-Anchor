@@ -678,7 +678,7 @@ func _begin_low_tide() -> void:
 	_spawn_finds.rpc(_finds_seed, _finds_count)
 	_toast.rpc(BARKS_TIDE_OUT.pick_random())
 	_fx.rpc("horn", Vector3.ZERO)
-	gulls.spawn(mini(3 + tide_number, 9))
+	gulls.spawn(mini(2 + tide_number / 2, 6))
 	# now and then something big washes up
 	if tide_number == 2 or (tide_number > 2 and _rng.randf() < 0.3):
 		var spot := Vector3(_rng.randf_range(-22.0, 22.0), 0, _rng.randf_range(-52.0, -44.0))
@@ -1832,8 +1832,8 @@ func _update_audio(delta: float) -> void:
 		var me := local_player()
 		var around := me.global_position if me != null else Vector3.ZERO
 		Sfx.play("gull", around + Vector3(randf_range(-25, 25), 14, randf_range(-25, 25)), -6.0, 0.2)
-	# the shanty speeds up in the last minute of a tide
-	Sfx.music_tempo(1.12 if tide_state == "low" and tide_time_left < 60.0 else 1.0)
+	# something a bit more frantic for the last minute of a tide
+	Sfx.music_mode("hurry" if tide_state == "low" and tide_time_left < 60.0 else "game")
 
 
 ## The local sailor hoovers up finds they walk over (the host has the final say).
@@ -1870,7 +1870,7 @@ func _update_hud() -> void:
 	var my_id := me.peer_id
 	if crane.operator_id == my_id:
 		var lines := PackedStringArray([
-			"CRANE   A/D swing   W/S boom   R haul in   F pay out   X let go   E climb out",
+			"CRANE   A/D swing   W/S boom   R raise hook   F lower hook   X let go   E climb out",
 			"Load %.1f t / %.1f t    Boom %.1f m    Rope %.1f m" % [crane.tension_kg / 1000.0, crane.capacity_kg / 1000.0, crane.boom_length, crane.rope_length],
 		])
 		var hauling := crane.attached as SalvageScript
@@ -1953,7 +1953,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		var slings := mini(crane.max_slings, maxi(s.exposed_count(), 1))
 		var need := s.required_pull_with(slings)
 		var verdict := "the crane can pull it!" if need <= crane.capacity_kg else "too stuck, keep digging"
-		return "[Click] Dig the %s   ·   %.1f t stuck with %d sling%s vs %.1f t crane (%s)   ·   %d%% dug, %d of %d hook points showing" % [
+		return "[Hold click] Dig the %s   ·   %.1f t stuck with %d sling%s vs %.1f t crane (%s)   ·   %d%% dug, %d of %d hook points showing" % [
 			s.item_name, need / 1000.0, slings, "" if slings == 1 else "s", crane.capacity_kg / 1000.0, verdict,
 			int(s.dig * 100.0), s.exposed_count(), s.points.size()]
 	if my_bag_count >= bag_capacity() and tide_state == "low":

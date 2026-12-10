@@ -21,7 +21,8 @@ const CAPACITY_KG := 2000.0  # the starter hand-winch crane
 const ROPE_K_PER_KG := 88.0  # ~1.5 Hz bounce regardless of load
 const ROPE_C_PER_KG := 10.0
 const MAX_STRETCH := 1.5
-const HOOK_MASS := 40.0
+const HOOK_MASS := 60.0
+const HOOK_TOP := 0.95  # rope end above the hook's throat
 const INPUT_TIMEOUT_MS := 300
 
 var yaw := 0.0
@@ -46,6 +47,11 @@ var _boom_mesh: MeshInstance3D
 var _boom_tip: Node3D
 var _ram: MeshInstance3D
 var _rope_mesh: MeshInstance3D
+var _hook_visual: Node3D
+var _sticks: Array[Node3D] = []
+var _needles: Array[Node3D] = []
+var _stall_lamp_mat: StandardMaterial3D
+var _freshener: Node3D
 var _slings: Array[MeshInstance3D] = []
 var _spreader: MeshInstance3D
 var _cab_seat: Marker3D
@@ -162,35 +168,133 @@ func _ready() -> void:
 	hook.name = "Hook"
 	hook.top_level = true
 	hook.mass = HOOK_MASS
-	hook.linear_damp = 0.4
-	hook.angular_damp = 3.0
+	# it swings on the rope like a pendulum; the visual turns to follow the
+	# rope instead of the body tumbling about
+	hook.linear_damp = 0.04
+	hook.lock_rotation = true
 	hook.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
-	var block := Build.box_mesh(Vector3(0.38, 0.5, 0.26), Color(1.0, 0.78, 0.1), 0.5)
-	block.position = Vector3(0, 0.15, 0)
-	hook.add_child(block)
-	for i in 3:
-		var band := Build.box_mesh(Vector3(0.39, 0.07, 0.27), Color(0.1, 0.1, 0.1))
-		band.position = Vector3(0, 0.0 + i * 0.15, 0)
-		band.rotation.z = 0.5
-		hook.add_child(band)
-	var curl := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.1
-	torus.outer_radius = 0.2
-	torus.material = Build.mat(Color(0.25, 0.25, 0.28), 0.3)
-	curl.mesh = torus
-	curl.rotation.z = PI / 2.0
-	curl.position = Vector3(0, -0.2, 0)
-	hook.add_child(curl)
+	_hook_visual = _build_hook_block()
+	hook.add_child(_hook_visual)
 	var shape := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
 	sphere.radius = 0.3
 	shape.shape = sphere
+	shape.position = Vector3(0, 0.45, 0)
 	hook.add_child(shape)
 	add_child(hook)
 
 	_apply_turret()
 	hook.global_position = tip_global() - Vector3(0, rope_length, 0)
+
+
+## Where the rope meets the hook block (it hangs in line with the rope).
+func hook_top() -> Vector3:
+	return hook.global_position + _rope_dir() * HOOK_TOP
+
+
+func _rope_dir() -> Vector3:
+	var d := tip_global() - hook.global_position
+	return d.normalized() if d.length() > 0.01 else Vector3.UP
+
+
+## Lines the hook block up with the rope so it leans as it swings.
+func _orient_hook() -> void:
+	var y := _rope_dir()
+	var fwd := turret.global_transform.basis.z
+	var x := y.cross(fwd)
+	if x.length() < 0.01:
+		x = Vector3.RIGHT
+	x = x.normalized()
+	var z := x.cross(y).normalized()
+	_hook_visual.global_transform = Transform3D(Basis(x, y, z), hook.global_position)
+
+
+## A proper crane hook: a yellow sheave block with the rope going over its
+## pulley, a swivel, and a forged J hook with a safety latch. The origin is
+## the throat of the hook, where a sling sits.
+func _build_hook_block() -> Node3D:
+	var root := Node3D.new()
+	root.name = "HookVisual"
+	var yellow := Color(1.0, 0.76, 0.08)
+	var steel := Color(0.3, 0.3, 0.32)
+	var black := Color(0.08, 0.08, 0.08)
+	for sx in [-0.13, 0.13]:
+		var plate := Build.box_mesh(Vector3(0.05, 0.5, 0.42), yellow, 0.5)
+		plate.position = Vector3(sx, 0.63, 0)
+		root.add_child(plate)
+		for k in 2:
+			var stripe := Build.box_mesh(Vector3(0.052, 0.07, 0.5), black)
+			stripe.position = Vector3(sx, 0.5 + k * 0.16, 0)
+			stripe.rotation.x = 0.6
+			stripe.scale = Vector3(1, 1, 0.82)
+			root.add_child(stripe)
+		var bolt := Build.cylinder_mesh(0.05, 0.03, Color(0.75, 0.6, 0.3), 10)
+		bolt.rotation.z = PI / 2
+		bolt.position = Vector3(sx * 1.2, 0.7, 0)
+		root.add_child(bolt)
+	var sheave := Build.cylinder_mesh(0.17, 0.16, steel, 18)
+	sheave.rotation.z = PI / 2
+	sheave.position = Vector3(0, 0.7, 0)
+	root.add_child(sheave)
+	var groove := Build.torus_mesh(0.14, 0.18, black, 18)
+	groove.rotation.z = PI / 2
+	groove.position = sheave.position
+	root.add_child(groove)
+	var top_bar := Build.box_mesh(Vector3(0.32, 0.07, 0.16), yellow.darkened(0.2))
+	top_bar.position = Vector3(0, 0.9, 0)
+	root.add_child(top_bar)
+	var cross := Build.box_mesh(Vector3(0.34, 0.1, 0.24), yellow.darkened(0.3))
+	cross.position = Vector3(0, 0.36, 0)
+	root.add_child(cross)
+	# swivel and nut
+	var swivel := Build.cylinder_mesh(0.05, 0.14, steel, 10)
+	swivel.position = Vector3(0, 0.25, 0)
+	root.add_child(swivel)
+	var nut := Build.cylinder_mesh(0.075, 0.05, steel.darkened(0.2), 6)
+	nut.position = Vector3(0, 0.3, 0)
+	root.add_child(nut)
+	# the J: straight shank, then round the bottom and up to a blunt point
+	var forged := steel.darkened(0.15)
+	var pts := [Vector3(0, 0.2, 0), Vector3(0, 0.07, 0)]
+	var c := Vector3(0.1, 0.07, 0)
+	for k in range(1, 11):
+		var a := PI + k * (PI * 1.3 / 10.0)
+		pts.append(c + Vector3(cos(a), sin(a), 0) * 0.1)
+	for k in pts.size() - 1:
+		var r := lerpf(0.045, 0.024, float(k) / (pts.size() - 2))
+		_hook_seg(root, pts[k], pts[k + 1], r, forged)
+	var tip := Build.sphere_mesh(0.026, forged, 8)
+	tip.position = pts[pts.size() - 1]
+	root.add_child(tip)
+	# spring latch across the mouth
+	var latch := MeshInstance3D.new()
+	var lm := BoxMesh.new()
+	lm.size = Vector3(0.015, 1.0, 0.03)
+	latch.mesh = lm
+	latch.material_override = Build.mat(Color(0.75, 0.75, 0.78), 0.4, 0.6)
+	var la: Vector3 = Vector3(0.0, 0.17, 0)
+	var lb: Vector3 = pts[pts.size() - 1] + Vector3(-0.01, 0.01, 0)
+	latch.transform = _seg_xf(la, lb, 1.0)
+	root.add_child(latch)
+	return root
+
+
+func _hook_seg(parent: Node3D, a: Vector3, b: Vector3, r: float, color: Color) -> void:
+	var seg := Build.cylinder_mesh(r, 1.0, color, 8)
+	seg.transform = _seg_xf(a, b, 1.0)
+	parent.add_child(seg)
+	var joint := Build.sphere_mesh(r, color, 8)
+	joint.position = b
+	parent.add_child(joint)
+
+
+func _seg_xf(a: Vector3, b: Vector3, thickness: float) -> Transform3D:
+	var d := b - a
+	var y := d.normalized()
+	var ref := Vector3.FORWARD if absf(y.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
+	var x := y.cross(ref).normalized()
+	var z := x.cross(y).normalized()
+	return Transform3D(Basis(x * thickness, y * d.length(), z * thickness), (a + b) * 0.5)
 
 
 func _build_cab(steel: Color, dark: Color) -> void:
@@ -221,9 +325,7 @@ func _build_cab(steel: Color, dark: Color) -> void:
 	pane.material_override = Build.glass(Color(0.6, 0.8, 0.9, 0.18))
 	pane.position = Vector3(0, 1.35, -0.78)
 	cab.add_child(pane)
-	var lever := Build.box_mesh(Vector3(0.06, 0.4, 0.06), Color(0.8, 0.1, 0.1))
-	lever.position = Vector3(0.3, 0.9, -0.5)
-	cab.add_child(lever)
+	_build_cab_interior(cab, steel, dark)
 
 	_cab_seat = Marker3D.new()
 	_cab_seat.position = Vector3(0, 0.1, 0.25)
@@ -233,10 +335,195 @@ func _build_cab(steel: Color, dark: Color) -> void:
 	cab.add_child(_cab_exit)
 
 
+## Seat with joysticks on the armrests, a dashboard of gauges, and the clutter
+## of someone who's spent far too long up here.
+func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
+	# chequer-plate floor with a yellow lip
+	var tread := Build.box_mesh(Vector3(1.36, 0.02, 1.56), Color(0.32, 0.32, 0.34), 0.5)
+	tread.position = Vector3(0, 0.11, 0)
+	cab.add_child(tread)
+	for k in 7:
+		var bump := Build.box_mesh(Vector3(1.3, 0.012, 0.03), Color(0.4, 0.4, 0.42), 0.4)
+		bump.position = Vector3(0, 0.125, -0.65 + k * 0.21)
+		cab.add_child(bump)
+	var lip := Build.box_mesh(Vector3(1.42, 0.06, 0.06), Color(0.98, 0.78, 0.15))
+	lip.position = Vector3(0, 0.12, -0.8)
+	cab.add_child(lip)
+	# half-height side panels with glass above
+	for sx in [-0.7, 0.7]:
+		var panel := Build.box_mesh(Vector3(0.06, 0.8, 1.5), steel.darkened(0.2))
+		panel.position = Vector3(sx, 0.5, 0)
+		cab.add_child(panel)
+		var side := MeshInstance3D.new()
+		var sm := BoxMesh.new()
+		sm.size = Vector3(0.03, 0.95, 1.4)
+		side.mesh = sm
+		side.material_override = Build.glass(Color(0.6, 0.8, 0.9, 0.14))
+		side.position = Vector3(sx, 1.4, 0)
+		cab.add_child(side)
+	# the operator's seat
+	var cushion_col := Color(0.15, 0.15, 0.17)
+	var post := Build.cylinder_mesh(0.05, 0.3, dark, 8)
+	post.position = Vector3(0, 0.27, 0.3)
+	cab.add_child(post)
+	var cushion := Build.box_mesh(Vector3(0.52, 0.12, 0.5), cushion_col, 0.9)
+	cushion.position = Vector3(0, 0.46, 0.3)
+	cab.add_child(cushion)
+	var backrest := Build.box_mesh(Vector3(0.52, 0.62, 0.1), cushion_col, 0.9)
+	backrest.position = Vector3(0, 0.82, 0.58)
+	backrest.rotation.x = -0.12
+	cab.add_child(backrest)
+	var patch := Build.box_mesh(Vector3(0.16, 0.12, 0.01), Color(0.75, 0.6, 0.35))
+	patch.position = Vector3(0.12, 0.9, 0.52)
+	patch.rotation = Vector3(-0.12, 0, 0.3)
+	cab.add_child(patch)  # duct-tape repair
+	_sticks.clear()
+	for sx in [-0.34, 0.34]:
+		var arm := Build.box_mesh(Vector3(0.12, 0.08, 0.46), cushion_col)
+		arm.position = Vector3(sx, 0.66, 0.24)
+		cab.add_child(arm)
+		var base := Build.box_mesh(Vector3(0.14, 0.06, 0.14), dark)
+		base.position = Vector3(sx, 0.72, 0.1)
+		cab.add_child(base)
+		var pivot := Node3D.new()
+		pivot.position = Vector3(sx, 0.75, 0.1)
+		cab.add_child(pivot)
+		var stick := Build.cylinder_mesh(0.02, 0.24, Color(0.2, 0.2, 0.22), 8)
+		stick.position.y = 0.12
+		pivot.add_child(stick)
+		var knob := Build.sphere_mesh(0.045, Color(0.8, 0.12, 0.08) if sx > 0 else Color(0.12, 0.12, 0.12), 10)
+		knob.position.y = 0.25
+		knob.scale = Vector3(1, 1.3, 1)
+		pivot.add_child(knob)
+		_sticks.append(pivot)
+	# dashboard
+	var desk := Build.box_mesh(Vector3(1.26, 0.06, 0.36), dark, 0.6)
+	desk.position = Vector3(0, 0.98, -0.58)
+	desk.rotation.x = 0.45
+	cab.add_child(desk)
+	var desk_front := Build.box_mesh(Vector3(1.26, 0.86, 0.06), steel.darkened(0.3))
+	desk_front.position = Vector3(0, 0.55, -0.72)
+	cab.add_child(desk_front)
+	var dials := [[-0.38, "LOAD"], [0.0, "BOOM"], [0.38, "WINCH"]]
+	for d in dials:
+		var face := Build.cylinder_mesh(0.085, 0.02, Color(0.95, 0.92, 0.82), 20)
+		face.position = Vector3(d[0], 1.0, -0.57)
+		face.rotation.x = 0.45
+		cab.add_child(face)
+		var bezel := Build.torus_mesh(0.08, 0.1, Color(0.75, 0.6, 0.3), 20)
+		bezel.position = face.position
+		bezel.rotation.x = face.rotation.x
+		cab.add_child(bezel)
+		var needle_pivot := Node3D.new()
+		needle_pivot.position = face.position + Vector3(0, 0.012, 0.005)
+		needle_pivot.rotation.x = 0.45
+		cab.add_child(needle_pivot)
+		var needle := Build.box_mesh(Vector3(0.008, 0.004, 0.07), Color(0.8, 0.1, 0.05))
+		needle.position = Vector3(0, 0.0, -0.03)
+		var spin := Node3D.new()
+		needle_pivot.add_child(spin)
+		spin.add_child(needle)
+		_needles.append(spin)
+		var tag := Label3D.new()
+		tag.text = str(d[1])
+		tag.font_size = 22
+		tag.outline_size = 4
+		tag.pixel_size = 0.0022
+		tag.position = face.position + Vector3(0, -0.04, 0.1)
+		tag.rotation.x = -PI / 2 + 0.45
+		cab.add_child(tag)
+	# red STALL lamp, lights up when the winch can't take any more
+	_stall_lamp_mat = StandardMaterial3D.new()
+	_stall_lamp_mat.albedo_color = Color(0.35, 0.05, 0.03)
+	_stall_lamp_mat.emission_enabled = true
+	_stall_lamp_mat.emission = Color(1.0, 0.1, 0.05)
+	_stall_lamp_mat.emission_energy_multiplier = 0.0
+	var lamp := MeshInstance3D.new()
+	var lamp_mesh := SphereMesh.new()
+	lamp_mesh.radius = 0.03
+	lamp_mesh.height = 0.04
+	lamp.mesh = lamp_mesh
+	lamp.material_override = _stall_lamp_mat
+	lamp.position = Vector3(0.56, 1.04, -0.52)
+	cab.add_child(lamp)
+	var go_lamp := Build.sphere_mesh(0.025, Color(0.2, 0.9, 0.3), 8)
+	go_lamp.material_override = Build.emissive(Color(0.2, 0.9, 0.3), 1.2)
+	go_lamp.position = Vector3(-0.56, 1.04, -0.52)
+	cab.add_child(go_lamp)
+	# a mug of something, and a sign nobody obeys
+	var mug := Build.cylinder_mesh(0.04, 0.09, Color(0.85, 0.85, 0.8), 10)
+	mug.position = Vector3(0.52, 1.07, -0.45)
+	cab.add_child(mug)
+	var tea := Build.cylinder_mesh(0.036, 0.01, Color(0.35, 0.2, 0.1), 10)
+	tea.position = mug.position + Vector3(0, 0.04, 0)
+	cab.add_child(tea)
+	var sign := Label3D.new()
+	sign.text = "DAYS WITHOUT\nSWEARING: 0"
+	sign.font_size = 26
+	sign.outline_size = 0
+	sign.modulate = Color(0.1, 0.1, 0.1)
+	sign.pixel_size = 0.0025
+	sign.position = Vector3(-0.66, 1.6, -0.45)
+	sign.rotation.y = PI / 2
+	cab.add_child(sign)
+	var sign_back := Build.box_mesh(Vector3(0.01, 0.16, 0.3), Color(0.98, 0.85, 0.2))
+	sign_back.position = Vector3(-0.665, 1.6, -0.45)
+	cab.add_child(sign_back)
+	# fish-shaped air freshener, dangling from the roof
+	_freshener = Node3D.new()
+	_freshener.position = Vector3(0.0, 1.93, -0.55)
+	cab.add_child(_freshener)
+	var string := Build.cylinder_mesh(0.003, 0.18, Color(0.9, 0.9, 0.9), 4)
+	string.position.y = -0.09
+	_freshener.add_child(string)
+	var fish := Build.sphere_mesh(0.05, Color(0.2, 0.75, 0.4), 8)
+	fish.scale = Vector3(1.6, 1.0, 0.25)
+	fish.position.y = -0.21
+	_freshener.add_child(fish)
+	var tail := Build.box_mesh(Vector3(0.04, 0.06, 0.01), Color(0.2, 0.75, 0.4))
+	tail.position = Vector3(0.09, -0.21, 0)
+	tail.rotation.z = 0.785
+	_freshener.add_child(tail)
+	var cab_light := OmniLight3D.new()
+	cab_light.light_color = Color(1.0, 0.85, 0.6)
+	cab_light.light_energy = 0.6
+	cab_light.omni_range = 2.2
+	cab_light.position = Vector3(0, 1.85, 0)
+	cab.add_child(cab_light)
+
+
+var _last_yaw := 0.0
+var _last_boom := 8.0
+var _last_rope_len := 5.0
+
+
+## Joysticks lean with what the crane's doing, gauges follow the load.
+func _animate_cab(delta: float) -> void:
+	if _sticks.is_empty():
+		return
+	var d := maxf(delta, 0.0001)
+	var swing := clampf(wrapf(yaw - _last_yaw, -PI, PI) / d / SWING_SPEED, -1, 1)
+	var boom := clampf((boom_length - _last_boom) / d / BOOM_SPEED, -1, 1)
+	var reel := clampf((_last_rope_len - rope_length) / d / maxf(winch_speed, 0.1), -1, 1)
+	_last_yaw = yaw
+	_last_boom = boom_length
+	_last_rope_len = rope_length
+	var t := 1.0 - exp(-12.0 * delta)
+	_sticks[0].rotation.z = lerpf(_sticks[0].rotation.z, swing * 0.4, t)
+	_sticks[0].rotation.x = lerpf(_sticks[0].rotation.x, -boom * 0.4, t)
+	_sticks[1].rotation.x = lerpf(_sticks[1].rotation.x, -reel * 0.4, t)
+	var load_k := clampf(tension_kg / maxf(capacity_kg, 1.0), 0.0, 1.2)
+	_needles[0].rotation.y = lerpf(_needles[0].rotation.y, 2.2 - load_k * 3.6, t)
+	_needles[1].rotation.y = 2.2 - (boom_length - BOOM_MIN) / (BOOM_MAX - BOOM_MIN) * 4.4
+	_needles[2].rotation.y = 2.2 - (rope_length - ROPE_MIN) / (ROPE_MAX - ROPE_MIN) * 4.4
+	_stall_lamp_mat.emission_energy_multiplier = 3.0 if stalled and fmod(Time.get_ticks_msec() / 250.0, 2.0) < 1.0 else 0.0
+	_freshener.rotation.z = sin(Time.get_ticks_msec() / 700.0) * 0.15 - swing * 0.3
+
+
 ## Puts the turret and hook where the current yaw/boom/rope say (after a load).
 func reset_hook() -> void:
 	_apply_turret()
-	hook.global_position = tip_global() - Vector3(0, rope_length - 0.35, 0)
+	hook.global_position = tip_global() - Vector3(0, rope_length + HOOK_TOP - 0.1, 0)
 	hook.linear_velocity = Vector3.ZERO
 
 
@@ -294,7 +581,7 @@ func server_step(delta: float) -> void:
 	yaw = wrapf(yaw + inp.x * SWING_SPEED * delta, -PI, PI)
 	boom_length = clampf(boom_length + inp.y * BOOM_SPEED * delta, BOOM_MIN, BOOM_MAX)
 
-	var reel := inp.z  # +1 hauls in, -1 pays out
+	var reel := inp.z  # +1 raises the hook, -1 lowers it
 	stalled = reel > 0.0 and tension_kg > capacity_kg
 	if stalled:
 		reel = 0.0
@@ -318,7 +605,7 @@ func _apply_rope() -> void:
 		hook.global_position = point
 	else:
 		body = hook
-		point = hook.global_position + Vector3(0, 0.35, 0)
+		point = hook_top()
 		pulls = [point]
 
 	tension_kg = 0.0
@@ -417,5 +704,8 @@ func _process(delta: float) -> void:
 		yaw = lerp_angle(yaw, _net_yaw, t)
 		boom_length = lerpf(boom_length, _net_boom, t)
 		_apply_turret()
-	Build.stretch_between(_rope_mesh, tip_global(), hook.global_position + Vector3(0, 0.35, 0))
+	var top := hook_top()
+	Build.stretch_between(_rope_mesh, tip_global(), top)
+	_orient_hook()
+	_animate_cab(delta)
 	_update_slings()

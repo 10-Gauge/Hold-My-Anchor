@@ -50,7 +50,7 @@ Every round is one tide.
 Hauling something big:
 
 1. **Dig.** Walk down the ramp and click to shovel. The prompt shows how stuck it is versus what the crane can pull. Each big piece has a few hook points (2 to 4) that show up one at a time as you dig. More diggers go faster, and you'll turn up bits of junk while you're at it.
-2. **Crane.** One sailor climbs into the cab (E). A/D swings, W/S runs the boom in and out, R hauls in, F pays out.
+2. **Crane.** One sailor climbs into the cab (E). A/D swings, W/S runs the boom in and out, R raises the hook, F lowers it.
 3. **Spot.** Another sailor guides the hook. Walk up to it and press E to grab it, walk it to a hook point, and press E again to clip it on. Hand signals on 1-6 (UP, DOWN, LEFT, RIGHT, STOP, WIGGLE IT) pop up over your head and on the operator's screen.
 4. **Rig.** With a sling set from the shop, walk to another hook point on the load and press E to rig a sling to it (E again takes it off). More slings break the mud's grip sooner, and slings either side of the middle lift it level. Hung off one point it swings and tips. The spreader bar keeps a rigged load from wobbling.
 5. **Haul.** Reel in. If the winch stalls, it's still too stuck, so keep digging. Cars and boats come up full of mud and weigh more until it pours out, so hold them up for a few seconds. Once the mud lets go, swing it over the deck and lower it onto the yellow drop zone.
@@ -70,7 +70,7 @@ Somewhere in the metal salvage (cars, safes, vending machines) there's an **old 
 
 The flats are alive, too: crabs scuttle about and run sideways from sailors, starfish flex, snails creep along and clams snap shut when you walk past.
 
-Sound is all made in code when the game starts: digging, coins, the bell, the winch, gulls, waves and a little sea shanty that speeds up as the tide runs out.
+Sound effects are all made in code when the game starts: digging, coins, the bell, the winch, gulls and waves. The music is folk and fiddle tracks by Kevin MacLeod (incompetech.com, CC BY 4.0, see `music/CREDITS.md`), with something more frantic for the last minute of a low tide.
 
 | Key | On foot | In the cab |
 |---|---|---|
@@ -80,7 +80,7 @@ Sound is all made in code when the game starts: digging, coins, the bell, the wi
 | Space | Jump | |
 | E | Grab hook / clip / unclip / enter cab / ring bell / shop | Climb out |
 | Left click | Dig | |
-| R / F | | Haul in / pay out |
+| R / F | | Raise / lower the hook |
 | X | | Let go of the load |
 | 1-6 | Hand signals | Hand signals |
 | Esc | Menu (save, settings, leave, quit) | Menu |

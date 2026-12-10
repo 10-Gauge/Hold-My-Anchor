@@ -11,7 +11,7 @@ const TRACKS := [
 		"desc": "How much mud each shovelful shifts.",
 		"base": 3.5, "tiers": [[80, "Sharpened spades", 5.0], [260, "Steel spades", 7.0], [800, "Water jet pump", 12.0]]},
 	{"id": "winch", "name": "Faster Winch", "unit": "m/s",
-		"desc": "How fast the crane hauls in and pays out.",
+		"desc": "How fast the crane raises and lowers the hook.",
 		"base": 1.6, "tiers": [[120, "Greased gears", 2.3], [380, "Diesel winch", 3.2], [1000, "Turbo winch", 5.5]]},
 	{"id": "crane", "name": "Crane Capacity", "unit": "t",
 		"desc": "The heaviest pull the crane can manage. Bigger means less digging.",

@@ -19,8 +19,8 @@ enum Mode { CIRCLE, DIVE, RETREAT, FALLING, GONE }
 
 var world: Node
 var _gulls: Array = []  # Dictionaries, see _new_gull()
-var _attack_cd := 10.0
-var _poop_cd := 6.0
+var _attack_cd := 40.0
+var _poop_cd := 25.0
 var _drops: Array = []  # [node, pos, vel, target id]
 const POOP_GRAVITY := 12.0
 var _t := 0.0
@@ -31,7 +31,7 @@ func spawn(count: int) -> void:
 	clear()
 	for i in count:
 		_gulls.append(_new_gull(i))
-	_attack_cd = randf_range(12.0, 20.0)
+	_attack_cd = randf_range(40.0, 70.0)
 
 
 ## Everyone: get rid of the flock (end of tide).
@@ -120,7 +120,7 @@ func server_step(delta: float, targets: Dictionary, everyone: Dictionary = {}) -
 	# droppings: a gull roughly overhead lets go, aimed at where you are now
 	_poop_cd -= delta
 	if _poop_cd <= 0.0 and not everyone.is_empty():
-		_poop_cd = randf_range(5.0, 11.0) / sqrt(float(everyone.size()))
+		_poop_cd = randf_range(25.0, 45.0) / sqrt(float(everyone.size()))
 		_try_poop(everyone)
 	# now and then, one of them picks on somebody out on the mud
 	if targets.is_empty():
@@ -128,7 +128,7 @@ func server_step(delta: float, targets: Dictionary, everyone: Dictionary = {}) -
 	_attack_cd -= delta
 	if _attack_cd > 0.0:
 		return
-	_attack_cd = randf_range(9.0, 18.0) / sqrt(float(targets.size()))
+	_attack_cd = randf_range(45.0, 80.0) / sqrt(float(targets.size()))
 	var ids := targets.keys()
 	var id: int = ids[randi() % ids.size()]
 	var victim: Node3D = targets[id]

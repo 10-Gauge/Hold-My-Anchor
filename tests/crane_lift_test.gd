@@ -345,6 +345,7 @@ func _physics_process(delta: float) -> void:
 					_finish(false, "finds left on the mud after the tide came in")
 					return
 				_log("tide %d done, back to high water" % world.tide_number)
+				_step = 0
 				_goto("sail")
 			elif _phase_t > 15.0:
 				_finish(false, "tide never came back (state %s)" % world.tide_state)

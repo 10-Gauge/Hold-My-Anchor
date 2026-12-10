@@ -398,6 +398,28 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 	Build.cel_tree(self)
 
 
+## Keyframes through one shovelful: [time, right arm, left arm, lean, twist, effort]
+const DIG_KEYS := [
+	[0.0, 0.5, 0.7, -0.1, 0.0, 0.0],
+	[0.28, 0.95, 1.15, -0.6, 0.05, 0.6],
+	[0.42, 0.8, 1.0, -0.52, 0.0, 1.0],
+	[0.6, 1.45, 1.6, -0.2, 0.5, 0.8],
+	[0.72, 1.95, 1.85, -0.05, 0.85, 0.5],
+	[1.0, 0.5, 0.7, -0.1, 0.0, 0.0],
+]
+
+
+func _dig_pose(k: float) -> Array:
+	for i in DIG_KEYS.size() - 1:
+		var a: Array = DIG_KEYS[i]
+		var b: Array = DIG_KEYS[i + 1]
+		if k <= float(b[0]):
+			var t := smoothstep(float(a[0]), float(b[0]), k)
+			return [lerpf(a[1], b[1], t), lerpf(a[2], b[2], t), lerpf(a[3], b[3], t), lerpf(a[4], b[4], t), lerpf(a[5], b[5], t)]
+	var last: Array = DIG_KEYS[DIG_KEYS.size() - 1]
+	return [last[1], last[2], last[3], last[4], last[5]]
+
+
 func _shadow_only(node: Node) -> void:
 	for child in node.get_children():
 		if child is GeometryInstance3D:
@@ -440,14 +462,17 @@ func animate(delta: float, walk: float, phase: float, dig_k: float, yaw: float) 
 	var idle_look := sin(_t * 0.45 + _seed) * 0.35 * (1.0 - walk)
 
 	if dig_k >= 0.0:
-		var chop := sin(dig_k * PI)
-		arm_r.rotation.x = 2.2 - 2.0 * dig_k
-		arm_l.rotation.x = 1.9 - 1.7 * dig_k
-		torso.rotation.x = -chop * 0.35
-		_head_pitch = _spring(_head_pitch, chop * 0.25, 140.0, 8.0, delta)
-		_mouth.scale = Vector3(1.0, 1.0 + chop * 1.6, 1.0)
+		# stab the blade in, lean on it, lift, twist and sling it over to the side
+		var pose := _dig_pose(dig_k)
+		arm_r.rotation.x = pose[0]
+		arm_l.rotation.x = pose[1]
+		torso.rotation.x = pose[2]
+		torso.rotation.y = pose[3]
+		var effort: float = pose[4]
+		_head_pitch = _spring(_head_pitch, -pose[2] * 0.4, 140.0, 8.0, delta)
+		_mouth.scale = Vector3(1.0, 1.0 + effort * 1.6, 1.0)
 		for b in _brows:
-			b.position.y = 0.4 - chop * 0.03
+			b.position.y = 0.4 - effort * 0.03
 	else:
 		arm_l.rotation.x = -swing * 0.9
 		arm_r.rotation.x = swing * 0.9 - 0.15

@@ -39,7 +39,7 @@ jobs:
       - name: Crane lift autotest (host only)
         run: |
           set -o pipefail
-          timeout 150 ~/godot/godot --headless --path . -- --host --autotest --name=Tester 2>&1 | tee autotest.log
+          timeout 240 ~/godot/godot --headless --path . -- --host --autotest --name=Tester 2>&1 | tee autotest.log
           grep -q "PASS:" autotest.log
           ! grep -E "SCRIPT ERROR|Parse Error" autotest.log
 

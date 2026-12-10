@@ -35,7 +35,7 @@ var _dig_t := 0.0
 var _t := 0.0
 var _shake := 0.0
 var _last_step := 0
-const DIG_ANIM_TIME := 0.45
+const DIG_ANIM_TIME := 0.8  # one full shovelful: stab, lever, lift, toss
 const SHOT_COOLDOWN := 0.75
 
 var knocked := false  # flat out, seeing stars, until the host revives us
@@ -379,11 +379,11 @@ func _physics_process(delta: float) -> void:
 		if _was_seated:
 			global_position = world.crane.cab_exit_global()
 		_walk(delta, active)
-		if active and Input.is_action_just_pressed("dig"):
-			if has_gun():
-				_try_shoot()
-			else:
-				_try_dig()
+		if active and has_gun() and Input.is_action_just_pressed("dig"):
+			_try_shoot()
+		elif active and not has_gun() and Input.is_action_pressed("dig") and _dig_t <= 0.0:
+			# hold the button to keep shovelling
+			_try_dig()
 	_was_seated = seated
 
 	if active and not knocked:
@@ -493,12 +493,17 @@ func show_signal(index: int) -> void:
 func play_dig() -> void:
 	_dig_t = DIG_ANIM_TIME
 	var spot := global_position - global_transform.basis.z * 0.9 + Vector3(0, 0.15, 0)
-	get_tree().create_timer(DIG_ANIM_TIME * 0.55).timeout.connect(func() -> void:
+	# blade bites into the mud...
+	get_tree().create_timer(DIG_ANIM_TIME * 0.3).timeout.connect(func() -> void:
 		if is_inside_tree():
-			Fx.mud(get_parent(), spot)
 			Fx.mud_chunks(get_parent(), spot)
 			Sfx.play("dig", spot, 0.0, 0.12)
-			if randf() < 0.35:
-				Sfx.play("grunt", global_position + Vector3(0, 1.5, 0), -4.0, 0.2, "Voice")
 			if is_multiplayer_authority():
-				add_shake(0.12))
+				add_shake(0.1))
+	# ...then the shovelful gets slung off to the left
+	get_tree().create_timer(DIG_ANIM_TIME * 0.7).timeout.connect(func() -> void:
+		if is_inside_tree():
+			var toss := global_position - global_transform.basis.z * 0.5 - global_transform.basis.x * 1.1 + Vector3(0, 0.9, 0)
+			Fx.mud(get_parent(), toss)
+			if randf() < 0.3:
+				Sfx.play("grunt", global_position + Vector3(0, 1.5, 0), -4.0, 0.2, "Voice"))
