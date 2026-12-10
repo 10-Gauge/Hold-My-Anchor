@@ -213,7 +213,7 @@ func _run() -> void:
 	i += 1
 
 	# first person with the shotgun, out on the flats
-	var me: Node3D = world.local_player()
+	var me = world.local_player()
 	if me != null and me.camera != null:
 		world.gun_holder = 1
 		me.global_position = world.whale.to_global(Vector3(7.0, 0.2, 6.5))

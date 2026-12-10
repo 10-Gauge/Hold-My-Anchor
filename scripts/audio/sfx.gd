@@ -320,9 +320,9 @@ func _build_all() -> void:
 
 	# patched up: a quick rising chime
 	var heal := _buf(0.7)
-	var notes := [659.25, 830.6, 987.8, 1318.5]
-	for k in notes.size():
-		_mix(heal, _partials(0.45, [[notes[k], 1.0, 7.0], [notes[k] * 2.0, 0.3, 10.0]]), 0.6, int(k * 0.07 * RATE))
+	var chime := [659.25, 830.6, 987.8, 1318.5]
+	for k in chime.size():
+		_mix(heal, _partials(0.45, [[chime[k], 1.0, 7.0], [chime[k] * 2.0, 0.3, 10.0]]), 0.6, int(k * 0.07 * RATE))
 	_normalize(heal, 0.6)
 	_streams["heal"] = _to_wav(heal)
 

@@ -57,7 +57,7 @@ func _make_crab() -> Array:
 	root.position = _spot()
 	root.rotation.y = _rng.randf() * TAU
 	add_child(root)
-	var shell := [Color(0.85, 0.3, 0.16), Color(0.78, 0.42, 0.18), Color(0.6, 0.22, 0.2)][_rng.randi() % 3]
+	var shell: Color = [Color(0.85, 0.3, 0.16), Color(0.78, 0.42, 0.18), Color(0.6, 0.22, 0.2)][_rng.randi() % 3]
 	var s := _rng.randf_range(0.8, 1.35)
 	root.scale = Vector3.ONE * s
 	var body := Build.sphere_mesh(0.13, shell, 10)
@@ -95,7 +95,7 @@ func _make_star() -> Array:
 	root.rotation.y = _rng.randf() * TAU
 	root.scale = Vector3.ONE * _rng.randf_range(0.8, 1.4)
 	add_child(root)
-	var col := [Color(0.95, 0.5, 0.2), Color(0.6, 0.3, 0.6), Color(0.85, 0.3, 0.3), Color(0.95, 0.75, 0.3)][_rng.randi() % 4]
+	var col: Color = [Color(0.95, 0.5, 0.2), Color(0.6, 0.3, 0.6), Color(0.85, 0.3, 0.3), Color(0.95, 0.75, 0.3)][_rng.randi() % 4]
 	var centre := Build.sphere_mesh(0.06, col, 8)
 	centre.scale.y = 0.4
 	root.add_child(centre)
@@ -128,7 +128,7 @@ func _make_snail() -> Array:
 	foot.scale.y = 0.5
 	foot.position = Vector3(0, 0.02, -0.02)
 	root.add_child(foot)
-	var shell_col := [Color(0.55, 0.42, 0.3), Color(0.85, 0.78, 0.65), Color(0.4, 0.35, 0.3)][_rng.randi() % 3]
+	var shell_col: Color = [Color(0.55, 0.42, 0.3), Color(0.85, 0.78, 0.65), Color(0.4, 0.35, 0.3)][_rng.randi() % 3]
 	for k in 3:
 		var whorl := Build.sphere_mesh(0.07 - k * 0.02, shell_col.darkened(k * 0.12), 10)
 		whorl.position = Vector3(0, 0.08 + k * 0.035, 0.02 + k * 0.01)
@@ -148,7 +148,7 @@ func _make_clam() -> Array:
 	root.rotation.y = _rng.randf() * TAU
 	root.scale = Vector3.ONE * _rng.randf_range(0.8, 1.5)
 	add_child(root)
-	var col := [Color(0.88, 0.84, 0.76), Color(0.75, 0.62, 0.5), Color(0.5, 0.45, 0.5)][_rng.randi() % 3]
+	var col: Color = [Color(0.88, 0.84, 0.76), Color(0.75, 0.62, 0.5), Color(0.5, 0.45, 0.5)][_rng.randi() % 3]
 	var bottom := Build.sphere_mesh(0.09, col, 10)
 	bottom.scale = Vector3(1.0, 0.3, 0.8)
 	bottom.position.y = 0.02
@@ -171,7 +171,7 @@ func _make_clam() -> Array:
 
 func _process(delta: float) -> void:
 	_t += delta
-	var out := world == null or world.water_level() < 0.1
+	var out: bool = world == null or world.water_level() < 0.1
 	visible = out
 	if not out:
 		return
