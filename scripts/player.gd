@@ -33,6 +33,8 @@ var _walk_amount := 0.0
 var _last_anim_pos := Vector3.ZERO
 var _dig_t := 0.0
 var _pick_t := 0.0
+var _cheer_t := 0.0
+const CHEER_TIME := 1.8
 var _anim_vy := 0.0
 const PICK_ANIM_TIME := 0.7
 var _t := 0.0
@@ -350,7 +352,9 @@ func _animate(delta: float) -> void:
 		"seated": seated,
 		"knocked": knocked,
 		"pick_k": pick_k,
+		"cheer_k": 1.0 - _cheer_t / CHEER_TIME if _cheer_t > 0.0 else -1.0,
 	})
+	_cheer_t = maxf(_cheer_t - delta, 0.0)
 
 
 func is_seated() -> bool:
@@ -472,7 +476,9 @@ func _try_shoot() -> void:
 func _try_dig() -> void:
 	if not world.dig_allowed():
 		return
-	if world.nearest_buried(global_position, DIG_REACH) >= 0:
+	# dig into salvage if there's some in reach, otherwise just turn over
+	# the mud for whatever's lying in it
+	if world.nearest_buried(global_position, DIG_REACH) >= 0 or not world.on_deck(global_position):
 		world.rpc_id(1, "request_dig")
 		play_dig.rpc()
 
@@ -512,6 +518,17 @@ func show_signal(index: int) -> void:
 	_signal_timer = 2.5
 	if world != null:
 		world.on_hand_signal(display_name, text)
+
+
+## Arms up, a hop and a whoop. Called locally on every machine.
+func cheer() -> void:
+	if knocked or is_seated():
+		return
+	_cheer_t = CHEER_TIME * randf_range(0.85, 1.0)
+	if randf() < 0.5:
+		get_tree().create_timer(randf_range(0.0, 0.4)).timeout.connect(func() -> void:
+			if is_inside_tree():
+				Sfx.play("grunt", global_position + Vector3(0, 1.5, 0), -6.0, 0.25, "Voice"))
 
 
 @rpc("authority", "call_local", "unreliable")

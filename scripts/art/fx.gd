@@ -143,6 +143,59 @@ static func cash_text(parent: Node, pos: Vector3, amount: int) -> void:
 	tw.chain().tween_callback(label.queue_free)
 
 
+static func _coin_mesh() -> Mesh:
+	var m := CylinderMesh.new()
+	m.top_radius = 0.07
+	m.bottom_radius = 0.07
+	m.height = 0.018
+	m.radial_segments = 10
+	m.rings = 1
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.metallic = 0.85
+	mat.roughness = 0.25
+	mat.emission_enabled = true
+	mat.emission = Color(0.6, 0.42, 0.05)
+	mat.emission_energy_multiplier = 0.6
+	m.material = mat
+	return m
+
+
+## Gold coins spinning up out of the mud and tumbling back down.
+static func coins(parent: Node, pos: Vector3, count: int = 6) -> void:
+	var gold := _grad([Color(1.0, 0.85, 0.3), Color(1.0, 0.72, 0.15)])
+	var p := _burst(parent, pos, count, 1.1, _coin_mesh(), gold, Vector2(3.5, 5.5), 28.0, Vector3(0, -14, 0), Vector2(0.9, 1.3))
+	p.angular_velocity_min = -900
+	p.angular_velocity_max = 900
+
+
+## A small "+$1" that hops up and fades, for the little stuff.
+static func small_cash(parent: Node, pos: Vector3, text: String, color: Color = Color(1.0, 0.85, 0.25)) -> void:
+	var label := Label3D.new()
+	label.text = text
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.font_size = 48
+	label.pixel_size = 0.005
+	label.outline_size = 16
+	label.modulate = color
+	label.outline_modulate = Color(0.25, 0.12, 0.02)
+	var font = UIKit.heading_font()
+	if font != null:
+		label.font = font
+	parent.add_child(label)
+	label.global_position = pos
+	label.scale = Vector3.ONE * 0.3
+	var tw := label.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(label, "scale", Vector3.ONE, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(label, "global_position", pos + Vector3(randf_range(-0.3, 0.3), 1.0, 0), 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_property(label, "modulate:a", 0.0, 0.3)
+	tw.tween_property(label, "outline_modulate:a", 0.0, 0.3)
+	tw.chain().tween_callback(label.queue_free)
+
+
 ## A bucket of seawater thrown over something.
 static func splash_water(parent: Node, pos: Vector3) -> void:
 	_burst(parent, pos, 40, 1.0, _blob_mesh(0.08),

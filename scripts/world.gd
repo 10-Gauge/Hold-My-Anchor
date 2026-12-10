@@ -67,6 +67,8 @@ const BARKS_KO := [
 ]
 const SNAPSHOT_RATE := 20.0
 const DIG_COOLDOWN_MS := 300
+## a dig within this long of the last one keeps the streak going
+const STREAK_GAP_MS := 2600
 const DIG_REACH := 4.0
 const HOOK_REACH := 2.5
 const CLIP_REACH := 2.0
@@ -139,6 +141,8 @@ var _last_shot_ms: Dictionary = {}
 var _rack_gun: Node3D
 
 var scenery: Node3D
+var _dig_streak := {}  # peer id -> digs in a row
+var _streak_ms := {}
 var _deck_extra := 0.0
 ## crane boom reach for each barge level
 const BOOM_BY_BARGE := [12.0, 16.0, 20.0]
@@ -1326,14 +1330,40 @@ func request_dig() -> void:
 	if p == null:
 		return
 	var idx := nearest_buried(p.global_position, DIG_REACH)
+	var who := Net.player_name(id)
+	var spot := p.global_position - p.global_transform.basis.z * 0.9 + Vector3(0, 0.2, 0)
+	# keep shovelling and the streak builds
+	var streak := int(_dig_streak.get(id, 0)) + 1 if now - int(_streak_ms.get(id, 0)) < STREAK_GAP_MS else 1
+	_dig_streak[id] = streak
+	_streak_ms[id] = now
+	var streak_bonus := 0
+	if streak % 10 == 0:
+		streak_bonus = mini(streak / 2, 25)
 	if idx < 0:
+		if on_deck(p.global_position):
+			return
+		# loose mud: often a coin, sometimes a trinket
+		var loose := 0
+		var trinket := ""
+		var roll := _rng.randf()
+		if roll < 0.08 + Upgrades.value("luck", int(upgrades.get("luck", 0))) / 200.0:
+			var find: Array = DIG_FINDS[_rng.randi() % DIG_FINDS.size()]
+			loose = int(find[1])
+			trinket = str(find[0])
+		elif roll < 0.5:
+			loose = 1
+		money += loose + streak_bonus
+		_dig_reward.rpc(spot, loose, streak, streak_bonus, trinket, who)
 		return
 	var s := salvage[idx]
 	var was_exposed := s.exposed_count()
 	var amount := Upgrades.value("shovel", int(upgrades.get("shovel", 0))) / 100.0
 	if not s.add_dig(amount):
 		return
-	var who := Net.player_name(id)
+	# every shovelful into a wreck shakes a coin or two loose
+	var coins := 1 + (1 if _rng.randf() < 0.35 else 0)
+	money += coins + streak_bonus
+	_dig_reward.rpc(spot, coins, streak, streak_bonus, "", who)
 	var now_exposed := s.exposed_count()
 	if was_exposed == 0 and now_exposed > 0:
 		_toast.rpc("%s found a hook point on the %s! Get the crane over!" % [who, s.item_name])
@@ -1602,9 +1632,14 @@ func _fx(kind: String, pos: Vector3) -> void:
 			Sfx.play("coin", pos, -4.0)
 		"confetti":
 			Fx.confetti(self, pos)
+			Fx.coins(self, pos, 24)
 			Sfx.play("clunk", pos)
 			Sfx.play("cash", pos, 0.0, 0.0)
 			_shake_near(pos, 0.35)
+			# the whole crew has a little celebration
+			for p in players_root.get_children():
+				if p.has_method("cheer"):
+					p.cheer()
 		"dust":
 			Fx.dust(self, pos)
 		"bell":
@@ -1633,6 +1668,27 @@ func _fx(kind: String, pos: Vector3) -> void:
 			Sfx.play("clunk", pos, -2.0)
 			Sfx.play("chain", Vector3(BARGE_SIZE.x * 0.5 + 2.0, DECK_Y, 0), 0.0)
 			Sfx.play("groan", Vector3(BARGE_SIZE.x * 0.5 + 2.0, DECK_Y, 0), -6.0)
+
+
+@rpc("authority", "call_local", "reliable")
+func _dig_reward(pos: Vector3, amount: int, streak: int, bonus: int, trinket: String, who: String) -> void:
+	# the coin ping climbs in pitch as the streak builds
+	var pitch := 1.0 + minf(streak, 20) * 0.035
+	if amount > 0:
+		Fx.coins(self, pos, mini(2 + amount * 2, 12))
+		Fx.small_cash(self, pos + Vector3(0, 0.6, 0), "+$%d" % amount)
+		Sfx.play("coin", pos, -6.0, 0.02, "SFX", pitch)
+	if trinket != "":
+		Fx.sparkle(self, pos)
+		Fx.small_cash(self, pos + Vector3(0, 1.1, 0), trinket.capitalize() + "!", Color(0.6, 0.95, 1.0))
+		Sfx.play("cash", pos, -4.0, 0.0)
+		hud.toast("%s dug up %s (+$%d)" % [who, trinket, amount])
+	if bonus > 0:
+		Fx.confetti(self, pos + Vector3(0, 0.5, 0))
+		Fx.small_cash(self, pos + Vector3(0, 1.6, 0), "DIG STREAK x%d! +$%d" % [streak, bonus], Color(1.0, 0.55, 0.3))
+		Sfx.play("cash", pos, -2.0, 0.0, "SFX", 1.2)
+	elif streak >= 5 and streak % 5 == 0:
+		Fx.small_cash(self, pos + Vector3(0, 1.4, 0), "x%d" % streak, Color(1.0, 0.7, 0.4))
 
 
 @rpc("authority", "call_local", "reliable")

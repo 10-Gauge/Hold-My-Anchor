@@ -28,6 +28,7 @@ var _report_t := 0.0
 var _t := 0.0
 var _shown_money := 0.0
 var _target_money := 0
+var _tick_t := 0.0
 var _banner: VBoxContainer
 var _banner_title: Label
 var _banner_sub: Label
@@ -270,7 +271,13 @@ func _process(delta: float) -> void:
 		if int(_shown_money) != before and _target_money > before:
 			_money.pivot_offset = Vector2(0, _money.size.y * 0.5)
 			_money.scale = Vector2(1.12, 1.12)
+			_money.modulate = Color(1.6, 1.4, 0.8)
+			_tick_t -= delta
+			if _tick_t <= 0.0:
+				_tick_t = 0.06
+				Sfx.play("coin", null, -18.0, 0.0, "SFX", 1.6 + randf() * 0.2)
 	_money.scale = _money.scale.lerp(Vector2.ONE, 1.0 - exp(-10.0 * delta))
+	_money.modulate = _money.modulate.lerp(Color.WHITE, 1.0 - exp(-4.0 * delta))
 	_flash.color.a = move_toward(_flash.color.a, 0.0, delta * 1.2)
 	if _ko.visible:
 		_ko_label.rotation = sin(_t * 2.0) * 0.05
@@ -282,6 +289,30 @@ func _process(delta: float) -> void:
 		_report_t -= delta
 		_report.visible = _report_t > 0.0
 		_report.modulate.a = clampf(_report_t, 0.0, 1.0)
+
+
+## Little gold coins that fly from the middle of the screen into the money
+## counter on a big payday.
+func _fly_coins(count: int) -> void:
+	var target := _money.global_position + Vector2(18, _money.size.y * 0.5)
+	var centre := get_viewport_rect().size * Vector2(0.5, 0.55)
+	for i in count:
+		var c := Label.new()
+		c.text = "●"
+		c.add_theme_font_size_override("font_size", 26)
+		c.add_theme_color_override("font_color", Color(1.0, 0.8, 0.2))
+		c.add_theme_color_override("font_outline_color", Color(0.45, 0.25, 0.02))
+		c.add_theme_constant_override("outline_size", 6)
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(c)
+		var start := centre + Vector2(randf_range(-80, 80), randf_range(-50, 50))
+		c.position = start
+		var mid := start.lerp(target, 0.5) + Vector2(randf_range(-120, 120), -140)
+		var tw := c.create_tween()
+		tw.tween_interval(i * 0.05)
+		tw.tween_method(func(t: float) -> void:
+			c.position = start.lerp(mid, t).lerp(mid.lerp(target, t), t), 0.0, 1.0, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		tw.tween_callback(c.queue_free)
 
 
 func _label(size: int, color: Color, heading: bool = false) -> Label:
@@ -329,6 +360,8 @@ func set_info(money: int, hauls: int, tide_number: int, crew: PackedStringArray)
 	if money < _shown_money:
 		_shown_money = money  # spending is instant
 		_money.text = "$%d" % money
+	elif money - _target_money >= 50 and _target_money > 0:
+		_fly_coins(clampi((money - _target_money) / 60, 4, 16))
 	_hauls.text = "Hauls: %d   ·   Tide %d" % [hauls, tide_number]
 	_crew.text = "Crew: " + ", ".join(crew)
 

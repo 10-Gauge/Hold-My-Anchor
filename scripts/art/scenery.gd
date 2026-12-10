@@ -16,6 +16,7 @@ const GRASS := Color(0.36, 0.48, 0.24)
 var sun: DirectionalLight3D
 var environment: Environment
 var _gulls: Array[Node3D] = []
+var _flags: Array[Node3D] = []
 var _gull_params: Array[Vector4] = []  # center x, center z, radius, speed
 var _t := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -53,6 +54,8 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	for i in _flags.size():
+		_flags[i].rotation.x = sin(_t * 4.0 + i * 0.7) * 0.25 + 0.15
 	for i in _gulls.size():
 		var g := _gulls[i]
 		var p := _gull_params[i]
@@ -80,22 +83,22 @@ func _build_sky_and_light() -> void:
 	environment.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.24, 0.52, 0.9)
-	sky_mat.sky_horizon_color = Color(1.0, 0.82, 0.6)
+	sky_mat.sky_top_color = Color(0.16, 0.47, 0.96)
+	sky_mat.sky_horizon_color = Color(0.78, 0.9, 1.0)
 	sky_mat.sky_curve = 0.12
 	sky_mat.ground_bottom_color = Color(0.35, 0.3, 0.26)
-	sky_mat.ground_horizon_color = Color(0.95, 0.8, 0.65)
+	sky_mat.ground_horizon_color = Color(0.85, 0.88, 0.9)
 	sky_mat.sun_angle_max = 25.0
 	sky_mat.sun_curve = 0.08
 	sky.sky_material = sky_mat
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	environment.ambient_light_sky_contribution = 0.85
-	environment.ambient_light_energy = 0.9
+	environment.ambient_light_energy = 1.05
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
-	environment.tonemap_exposure = 1.05
+	environment.tonemap_exposure = 1.12
 	environment.tonemap_white = 6.0
 
 	environment.glow_enabled = true
@@ -105,28 +108,28 @@ func _build_sky_and_light() -> void:
 	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
 	environment.fog_enabled = true
-	environment.fog_light_color = Color(0.92, 0.8, 0.68)
+	environment.fog_light_color = Color(0.8, 0.88, 0.98)
 	environment.fog_light_energy = 1.0
 	environment.fog_sun_scatter = 0.35
-	environment.fog_density = 0.0022
+	environment.fog_density = 0.0014
 	environment.fog_aerial_perspective = 0.4
 	environment.fog_sky_affect = 0.25
 
 	environment.adjustment_enabled = true
-	environment.adjustment_saturation = 1.15
-	environment.adjustment_contrast = 1.04
-	environment.adjustment_brightness = 1.0
+	environment.adjustment_saturation = 1.3
+	environment.adjustment_contrast = 1.06
+	environment.adjustment_brightness = 1.04
 
 	var we := WorldEnvironment.new()
 	we.environment = environment
 	add_child(we)
 
-	# late afternoon sun, low and warm, coming in over the harbour
+	# a bright summer's day: high sun, crisp shadows
 	sun = DirectionalLight3D.new()
 	sun.name = "Sun"
-	sun.rotation_degrees = Vector3(-30, 40, 0)
-	sun.light_color = Color(1.0, 0.86, 0.68)
-	sun.light_energy = 1.35
+	sun.rotation_degrees = Vector3(-50, 35, 0)
+	sun.light_color = Color(1.0, 0.95, 0.85)
+	sun.light_energy = 1.6
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.5
 	sun.directional_shadow_max_distance = 90.0
@@ -143,8 +146,8 @@ func _apply_quality() -> void:
 	environment.ssil_enabled = high
 	environment.ssil_intensity = 0.6
 	environment.volumetric_fog_enabled = high
-	environment.volumetric_fog_density = 0.006
-	environment.volumetric_fog_albedo = Color(0.95, 0.88, 0.8)
+	environment.volumetric_fog_density = 0.0025
+	environment.volumetric_fog_albedo = Color(0.9, 0.95, 1.0)
 	environment.volumetric_fog_anisotropy = 0.6
 	environment.volumetric_fog_length = 80.0
 	environment.volumetric_fog_sky_affect = 0.0
@@ -195,6 +198,9 @@ func _build_ground() -> void:
 
 func _build_sea() -> void:
 	_sea_mat = Build.shader_mat("res://shaders/water.gdshader")
+	_sea_mat.set_shader_parameter("shallow_color", Color(0.22, 0.78, 0.74))
+	_sea_mat.set_shader_parameter("deep_color", Color(0.04, 0.4, 0.6))
+	_sea_mat.set_shader_parameter("sparkle", 1.8)
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(800, 420)
 	plane.subdivide_width = 160
@@ -210,7 +216,7 @@ func _build_sea() -> void:
 
 func _build_tide_pools() -> void:
 	var pool_mat := StandardMaterial3D.new()
-	pool_mat.albedo_color = Color(0.32, 0.45, 0.5, 0.82)
+	pool_mat.albedo_color = Color(0.28, 0.6, 0.68, 0.8)
 	pool_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	pool_mat.roughness = 0.04
 	pool_mat.metallic_specular = 0.8
@@ -352,6 +358,7 @@ func _build_barge() -> void:
 
 	_build_drop_zone(barge)
 	_build_wheelhouse(barge)
+	_build_bunting(barge)
 	_build_deck_clutter(barge)
 
 	var name_label := Label3D.new()
@@ -538,6 +545,54 @@ func _build_drop_zone(barge: Node3D) -> void:
 	label.position = Vector3(0, 0.02, 2.0)
 	label.modulate = Color(0.98, 0.78, 0.15, 0.85)
 	stripes.add_child(label)
+
+
+## Strings of flags from the wheelhouse roof out to the rails, plus a pennant
+## on a pole. They flap about in _process.
+func _build_bunting(barge: Node3D) -> void:
+	var top := Vector3(-2.8, DECK_Y + 3.6, -1.2)
+	var pole := Build.cylinder_mesh(0.04, 1.2, Color(0.9, 0.88, 0.82), 6)
+	pole.position = top - Vector3(0, 0.6, 0)
+	barge.add_child(pole)
+	var pennant := Build.box_mesh(Vector3(0.02, 0.32, 0.6), Color(0.95, 0.25, 0.2))
+	pennant.position = top + Vector3(0, -0.2, 0.3)
+	barge.add_child(pennant)
+	_flags.append(pennant)
+	var ends := [
+		Vector3(-4.9, DECK_Y + 0.85, -7.9), Vector3(4.9, DECK_Y + 0.85, -7.9),
+		Vector3(-4.9, DECK_Y + 0.85, 7.9), Vector3(4.9, DECK_Y + 0.85, 7.9),
+	]
+	var colors := [Color(0.95, 0.25, 0.2), Color(1.0, 0.8, 0.15), Color(0.2, 0.55, 0.95), Color(0.3, 0.8, 0.35), Color(0.98, 0.98, 0.95)]
+	var k := 0
+	for e in ends:
+		var a: Vector3 = top
+		var b: Vector3 = e
+		var length := a.distance_to(b)
+		var n := int(length / 0.55)
+		for i in range(1, n):
+			var t := float(i) / n
+			var p := a.lerp(b, t)
+			p.y -= sin(t * PI) * length * 0.07  # sag
+			var flag := Node3D.new()
+			flag.position = p
+			var dir := (b - a)
+			flag.rotation.y = atan2(dir.x, dir.z)
+			barge.add_child(flag)
+			var tri := MeshInstance3D.new()
+			var pm := PrismMesh.new()
+			pm.size = Vector3(0.26, 0.3, 0.015)
+			tri.mesh = pm
+			tri.rotation.z = PI  # point down
+			tri.position.y = -0.15
+			tri.material_override = Build.mat(colors[k % colors.size()], 0.7)
+			tri.rotation.y = PI / 2
+			flag.add_child(tri)
+			_flags.append(flag)
+			k += 1
+		var line := Build.cylinder_mesh(0.008, length, Color(0.9, 0.9, 0.85), 4)
+		line.position = (a + b) * 0.5 - Vector3(0, length * 0.045, 0)
+		line.basis = Basis(Quaternion(Vector3.UP, (b - a).normalized()))
+		barge.add_child(line)
 
 
 func _build_wheelhouse(barge: Node3D) -> void:
@@ -1073,8 +1128,10 @@ func build_site(id: int) -> void:
 	_rng.seed = 20261210 + id * 7919
 	var info := Sites.get_site(id)
 	if _mud_mat != null:
-		_mud_mat.set_shader_parameter("mud_dark", info["mud_dark"])
-		_mud_mat.set_shader_parameter("mud_light", info["mud_light"])
+		# warm the mud up so the flats read as sunny, not grim
+		var warm := Color(0.78, 0.6, 0.4)
+		_mud_mat.set_shader_parameter("mud_dark", (info["mud_dark"] as Color).lerp(warm, 0.2))
+		_mud_mat.set_shader_parameter("mud_light", (info["mud_light"] as Color).lerp(warm.lightened(0.15), 0.3))
 	if Sites.is_dock(id):
 		_build_dock()
 		_build_harbour()

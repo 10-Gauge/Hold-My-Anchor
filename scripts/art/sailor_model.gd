@@ -606,6 +606,23 @@ func animate(delta: float, walk: float, phase: float, dig_k: float, yaw: float, 
 		ar_x = lerpf(ar_x, 0.25, reach)
 		effort = reach * 0.4
 
+	# celebrating: hop on the spot, arms pumping over his head
+	var cheer_k: float = state.get("cheer_k", -1.0)
+	if cheer_k >= 0.0:
+		var env := sin(minf(cheer_k * 4.0, 1.0) * PI * 0.5) * (1.0 - smoothstep(0.8, 1.0, cheer_k))
+		var hop := absf(sin(cheer_k * PI * 5.0))
+		crouch -= hop * 0.08 * env
+		crouch += (1.0 - hop) * 0.05 * env
+		var pump := sin(cheer_k * PI * 10.0) * 0.35
+		al_x = lerpf(al_x, 2.9 + pump, env)
+		ar_x = lerpf(ar_x, 2.9 - pump, env)
+		al_z = lerpf(al_z, -0.35, env)
+		ar_z = lerpf(ar_z, 0.35, env)
+		el_l = lerpf(el_l, 0.3, env)
+		el_r = lerpf(el_r, 0.3, env)
+		effort = maxf(effort, env * 0.8)
+		lean = lerpf(lean, 0.1, env)
+
 	# up in the air: knees tucked, arms out for balance (or flailing on the way down)
 	if _air_k > 0.01:
 		var falling := clampf(-vy / 6.0, 0.0, 1.0)
@@ -653,11 +670,12 @@ func animate(delta: float, walk: float, phase: float, dig_k: float, yaw: float, 
 		breathe *= 1.0 - _ko_k
 
 	# knees soak up a crouch so the boots stay planted
-	var c := clampf(crouch, -0.05, 0.16)
-	hip_l += c * 4.0
-	hip_r += c * 4.0
-	kn_l -= c * 8.0
-	kn_r -= c * (3.0 if _peg_leg else 8.0)
+	var c := clampf(crouch, -0.12, 0.16)
+	var bend := maxf(c, 0.0)  # a negative crouch is a hop: feet leave the ground
+	hip_l += bend * 4.0
+	hip_r += bend * 4.0
+	kn_l -= bend * 8.0
+	kn_r -= bend * (3.0 if _peg_leg else 8.0)
 	leg_l.position.y = 0.5 - c
 	leg_r.position.y = 0.5 - c
 	leg_l.rotation = Vector3(hip_l, 0.0, -0.09 * _ko_k)

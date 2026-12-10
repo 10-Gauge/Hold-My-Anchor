@@ -57,11 +57,11 @@ func has_sound(sound: String) -> bool:
 
 
 ## A one-shot. With a position it plays in 3D; without, it plays flat.
-func play(sound: String, pos: Variant = null, volume_db := 0.0, pitch_var := 0.08, bus := "SFX") -> void:
+func play(sound: String, pos: Variant = null, volume_db := 0.0, pitch_var := 0.08, bus := "SFX", base_pitch := 1.0) -> void:
 	var stream: AudioStream = _streams.get(sound)
 	if stream == null:
 		return
-	var pitch := 1.0 + _rng.randf_range(-pitch_var, pitch_var)
+	var pitch := base_pitch + _rng.randf_range(-pitch_var, pitch_var)
 	if pos is Vector3:
 		var root := get_tree().current_scene
 		if root == null:
