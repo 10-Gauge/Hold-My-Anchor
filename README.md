@@ -2,7 +2,7 @@
 
 A laid-back, foul-mouthed co-op salvage game for 1-4 players. Plan at high tide, race the sea at low tide, and haul home as much junk as your crew can lift.
 
-This repo is currently **Prototype 1: the two-person crane lift**. One crew, one barge, one stubbornly buried car. If lifting that car together is fun over the network, the game works.
+This repo is currently an early prototype: one crew, one barge, the tide loop, a handful of salvage types, small finds and a shop. It's here to prove that hauling junk out of the mud together is fun over the network.
 
 ## Requirements
 
@@ -41,20 +41,30 @@ Press F5 and two windows open, already connected.
 
 ## How to play the prototype
 
-The car is half-buried in the mud in front of the barge. Getting it onto the yellow drop zone on deck pays $600, then the mud coughs up another one.
+Every round is one tide.
 
-1. **Dig.** Walk down the ramp to the car and click to shovel. The prompt shows how stuck it is versus what the crane can pull. Dig enough and the tow ring shows up. Two diggers go twice as fast, and you'll turn up some small junk while you're at it.
+- **High tide.** The barge floats and nothing's reachable. Spend your money at the shop board on the wheelhouse (E), plan, then ring the tide bell (E) when the crew's ready.
+- **Low tide.** The sea drains away for 12 minutes (longer with upgrades, or double with the host's Slack Tide setting). Three pieces of salvage are buried within crane reach: a rusty car, an upright piano, a ship's safe, a vending machine or a sunken rowboat. Small finds glint all over the mud. The sea starts creeping back with a minute's warning.
+- **Flood.** Anyone still on the mud gets plonked back on deck, the crew gets a tide report, and anything half-dug stays put for next time. Nothing is ever lost.
+
+Hauling something big:
+
+1. **Dig.** Walk down the ramp and click to shovel. The prompt shows how stuck it is versus what the crane can pull. Dig enough and the tow ring shows up. More diggers go faster, and you'll turn up bits of junk while you're at it.
 2. **Crane.** One sailor climbs into the cab (E). A/D swings, W/S runs the boom in and out, R hauls in, F pays out.
-3. **Spot.** The other sailor guides the hook. Walk up to it and press E to grab it, walk it to the tow ring, and press E again to clip it on. Hand signals on 1-6 (UP, DOWN, LEFT, RIGHT, STOP, WIGGLE IT) pop up over your head and on the operator's screen.
-4. **Haul.** Reel in. If the winch stalls, the car's still too stuck, so keep digging. Once the mud lets go, swing it over the deck and lower it onto the drop zone.
-5. **Unclip.** Operator presses X to let go, or the spotter unclips with E. The car has to be sitting still in the zone, unclipped, to count.
+3. **Spot.** Another sailor guides the hook. Walk up to it and press E to grab it, walk it to the tow ring, and press E again to clip it on. Hand signals on 1-6 (UP, DOWN, LEFT, RIGHT, STOP, WIGGLE IT) pop up over your head and on the operator's screen.
+4. **Haul.** Reel in. If the winch stalls, it's still too stuck, so keep digging. Once the mud lets go, swing it over the deck and lower it onto the yellow drop zone.
+5. **Unclip.** Operator presses X to let go, or the spotter unclips with E. It has to be sitting still in the zone, unclipped, to pay out. Safes sometimes have cash inside.
+
+Small finds get picked up just by walking over them. Your bag holds 6 to start; walk back aboard to stash them for cash.
+
+The shop sells eight upgrade tracks for the whole crew: bigger bags, better shovels, a faster winch, crane capacity, a longer low tide, a magnet rake, lucky charms and a sonar buoy (more finds per tide).
 
 | Key | On foot | In the cab |
 |---|---|---|
 | WASD | Move | A/D swing, W/S boom |
 | Mouse | Look | Look |
 | Space | Jump | |
-| E | Grab hook / clip / unclip / enter cab | Climb out |
+| E | Grab hook / clip / unclip / enter cab / ring bell / shop | Climb out |
 | Left click | Dig | |
 | R / F | | Haul in / pay out |
 | X | | Let go of the load |
@@ -63,12 +73,12 @@ The car is half-buried in the mud in front of the barge. Getting it onto the yel
 
 ## Saves and settings
 
-- **Saves** belong to the host. They autosave every 2 minutes, after every haul, and when the host leaves or quits, and you can save by hand from the Esc menu. Each save is a JSON file in Godot's user folder (`%APPDATA%\Godot\app_userdata\Hold My Anchor\saves` on Windows), written to a temp file first with the previous version kept as `.bak`.
+- **Saves** belong to the host. They hold the crew's money, upgrades, tide count and whatever's still half-dug. They autosave every 2 minutes, after every haul and purchase, at the end of every tide, and when the host leaves or quits, and you can save by hand from the Esc menu. Each save is a JSON file in Godot's user folder (`%APPDATA%\Godot\app_userdata\Hold My Anchor\saves` on Windows), written to a temp file first with the previous version kept as `.bak`.
 - **Settings** are per PC, in `settings.cfg` in the same folder:
   - Graphics: window mode, V-Sync, frame rate cap, render scale, anti-aliasing, shadows, field of view
   - Audio: master, music, sound effects, sailor voices (there's no audio in the game yet, but the sliders and buses are ready for it)
   - Controls: mouse sensitivity, invert Y
-  - Gameplay: sailor name, sailor language (salty, bleeped or clean), control hints on/off
+  - Gameplay: sailor name, sailor language (salty, bleeped or clean), control hints on/off, Slack Tide (host only, doubles the low tide)
 
 ## Project layout
 
@@ -78,12 +88,18 @@ scripts/settings.gd           autoload: settings file, applying them, language f
 scripts/saves.gd              autoload: save slots
 scripts/net.gd                autoload: hosting, joining, crew roster
 scripts/ui/                   title screen, pause menu, settings screen, shared UI look
-scripts/world.gd              test zone, host-side rules, snapshots, HUD
+scripts/world.gd              tide cycle, host-side rules, snapshots, save data
+scripts/finds.gd              small finds scattered on the mud each tide
+scripts/upgrades.gd           shop upgrade tracks and prices
+scripts/ui/hud.gd             money, tide timer, bag, prompts, tide report
+scripts/ui/shop_menu.gd       the shop board
+scripts/art/                  props, scenery, particles, title backdrop
 scripts/crane.gd              turret, boom, winch, rope and hook physics
-scripts/salvage.gd            buried salvage: suction, digging, tow ring
+scripts/salvage.gd            buried salvage kinds: suction, digging, tow ring, models
 scripts/player.gd             sailors: movement, actions, hand signals
 scripts/build.gd              gray-box mesh helpers
-tests/crane_lift_test.gd      headless end-to-end lift test
+tests/crane_lift_test.gd      headless end-to-end test of a full tide
+tests/screenshots.gd          renders a set of screenshots for CI
 docs/prototype-plan.md        what this prototype is for and what's next
 ```
 
@@ -91,7 +107,7 @@ Everything is built in code for now so it's easy to diff and review. Scenes and 
 
 ## Networking model
 
-The host's game is the source of truth. Each sailor moves themselves and broadcasts their position. Everything physical (crane, hook, car) is simulated only on the host; the crane operator sends their stick input and everyone gets a 20 Hz snapshot that's smoothed on their end. Digging, clipping, and climbing into the cab are requests the host checks and approves.
+The host's game is the source of truth. Each sailor moves themselves and broadcasts their position. Everything physical (crane, hook, salvage, tide) is simulated only on the host; the crane operator sends their stick input and everyone gets a 20 Hz snapshot that's smoothed on their end. Digging, clipping, and climbing into the cab are requests the host checks and approves.
 
 The transport is ENet today. `scripts/net.gd` is the only place that knows that, so switching to Steam P2P is a contained change.
 
@@ -100,7 +116,7 @@ The transport is ENet today. `scripts/net.gd` is the only place that knows that,
 Every push runs the **Headless checks** workflow on GitHub Actions:
 
 - imports the project (any script that fails to compile shows up here or in the next steps),
-- runs `tests/crane_lift_test.gd`, which digs the car out, clips on, hauls it free, swings it over the deck, lowers it, unclips, checks the payout, then checks a save round trip and the language filter,
+- runs `tests/crane_lift_test.gd`, which rings in a low tide, digs a car out, clips on, hauls it free, swings it over the deck, lowers it, unclips, checks the payout, picks up and stashes a small find, buys an upgrade, lets the tide come back in, then checks a save round trip and the language filter,
 - starts a host and a client on the same runner and checks they connect without script errors,
 - makes a new save, quits, and continues it.
 
