@@ -71,6 +71,11 @@ func _run() -> void:
 	_stage(world)
 	await _wait(2.0)
 	await _capture("01_first_person")
+	# the local sailor is drawn for first person only (no head), so keep it
+	# out of the third-person shots
+	var me_hide = world.local_player()
+	if me_hide != null:
+		me_hide.visible = false
 
 	var cam := Camera3D.new()
 	cam.fov = 60

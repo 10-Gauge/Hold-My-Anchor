@@ -223,8 +223,12 @@ func _build_body() -> void:
 		_head.add_child(bowl)
 
 	if is_multiplayer_authority():
-		# your own head would block the camera, but keep its shadow
+		# your own head and belly would fill the view, but keep their shadows;
+		# arms (and the shovel) stay visible
 		_set_shadow_only(_head)
+		for child in _torso.get_children():
+			if child is GeometryInstance3D:
+				(child as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
 
 func _set_shadow_only(node: Node) -> void:
