@@ -60,7 +60,11 @@ var _peg_leg := false
 
 
 ## peg: 1 forces a peg leg, 0 forbids one, -1 leaves it to chance.
-func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1) -> void:
+## look: what they've put on from the sea chest (see Cosmetics).
+func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1, look: Dictionary = {}) -> void:
+	var want_hat := int(look.get("hat", -1))
+	var want_pet := int(look.get("pet", 0))
+	var want_face := int(look.get("face", 0))
 	_seed = seed_value
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value * 7919 + 13
@@ -259,17 +263,21 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 	var patch_side := 0
 	if rng.randf() < 0.2:
 		patch_side = -1 if rng.randf() < 0.5 else 1
+	if want_face == 1 and patch_side == 0:
+		patch_side = 1
+	elif want_face == 2:
+		patch_side = 0  # a monocle and a patch would be showing off
 	for sx in [-1, 1]:
 		var pivot := Node3D.new()
 		pivot.position = Vector3(sx * 0.12, 0.3, -0.28)
 		head.add_child(pivot)
+		var size := rng.randf_range(0.075, 0.105)
 		if sx == patch_side:
 			var patch := Build.cylinder_mesh(0.085, 0.03, INK, 12)
 			patch.rotation.x = PI / 2 - 0.3
 			patch.position.z = -0.02
 			pivot.add_child(patch)
 			continue
-		var size := rng.randf_range(0.075, 0.105)
 		var white := Build.sphere_mesh(size, Color(0.98, 0.97, 0.93), 12)
 		pivot.add_child(white)
 		var pupil_root := Node3D.new()
@@ -351,8 +359,10 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 			curl.rotation.x = PI / 2
 			head.add_child(curl)
 
-	# hats
-	match rng.randi() % 5:
+	var hat_style := rng.randi() % 5
+	if want_hat >= 0:
+		hat_style = want_hat
+	match hat_style:
 		0:  # beanie with bobble
 			var beanie := Build.sphere_mesh(0.35, crew_color.darkened(0.35), 16)
 			beanie.position.y = 0.34
@@ -369,7 +379,7 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 		1:  # battered captain's cap
 			var cap := Build.cylinder_mesh(0.33, 0.18, Color(0.14, 0.16, 0.26), 16, 0.37)
 			cap.position.y = 0.46
-			cap.rotation.z = rng.randf_range(-0.12, 0.12)
+			cap.rotation.z = float(seed_value % 7 - 3) * 0.04
 			head.add_child(Build.with_pattern(cap, Build.Pattern.FABRIC))
 			var band := Build.cylinder_mesh(0.335, 0.05, INK, 16)
 			band.position.y = 0.39
@@ -403,6 +413,83 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 				tail.position = Vector3(sx * 0.05, 0.18, 0.38)
 				tail.rotation.z = sx * 0.4
 				head.add_child(tail)
+		5:  # traffic cone, liberated from the mud
+			var cone := Build.cylinder_mesh(0.3, 0.62, Color(0.98, 0.42, 0.1), 16, 0.04)
+			cone.position.y = 0.66
+			head.add_child(cone)
+			for k in 2:
+				var stripe := Build.cylinder_mesh(0.235 - k * 0.1, 0.07, Color(0.97, 0.96, 0.92), 16, 0.21 - k * 0.1)
+				stripe.position.y = 0.55 + k * 0.2
+				head.add_child(stripe)
+			var foot := Build.box_mesh(Vector3(0.66, 0.05, 0.66), Color(0.2, 0.2, 0.2))
+			foot.position.y = 0.36
+			head.add_child(foot)
+		6:  # rusty bucket, handle and all
+			var pail := Build.cylinder_mesh(0.3, 0.34, Color(0.55, 0.36, 0.22), 16, 0.36)
+			pail.material_override = Build.mat(Color(0.55, 0.36, 0.22), 0.8, 0.5, Build.Pattern.RUST)
+			pail.position.y = 0.5
+			pail.rotation.z = 0.15
+			head.add_child(pail)
+			var handle := Build.torus_mesh(0.3, 0.32, Color(0.35, 0.33, 0.3), 16)
+			handle.position = Vector3(0.0, 0.42, 0)
+			handle.rotation = Vector3(PI / 2, 0, 0.15)
+			handle.scale = Vector3(1, 1, 0.9)
+			head.add_child(handle)
+		7:  # tricorn
+			var tri := Node3D.new()
+			tri.position.y = 0.44
+			head.add_child(tri)
+			var crown := Build.sphere_mesh(0.3, Color(0.12, 0.1, 0.1), 14)
+			crown.scale = Vector3(1, 0.6, 1)
+			crown.position.y = 0.04
+			tri.add_child(Build.with_pattern(crown, Build.Pattern.FABRIC))
+			for k in 3:
+				var a := TAU * k / 3.0
+				var side := Build.box_mesh(Vector3(0.5, 0.17, 0.05), Color(0.12, 0.1, 0.1))
+				side.position = Vector3(sin(a) * 0.28, 0.06, -cos(a) * 0.28)
+				side.rotation = Vector3(-0.35, -a, 0)
+				tri.add_child(Build.with_pattern(side, Build.Pattern.FABRIC))
+				var trim := Build.box_mesh(Vector3(0.5, 0.025, 0.06), GOLD)
+				trim.position = side.position + Vector3(0, 0.085, 0)
+				trim.rotation = side.rotation
+				tri.add_child(trim)
+		8:  # admiral's bicorne, worn sideways like a proper admiral
+			var bi := Node3D.new()
+			bi.position.y = 0.5
+			head.add_child(bi)
+			var shell := Build.cylinder_mesh(0.36, 0.06, Color(0.08, 0.08, 0.12), 20)
+			shell.rotation.z = PI / 2
+			shell.scale = Vector3(1, 1, 0.42)
+			shell.position.y = 0.12
+			bi.add_child(Build.with_pattern(shell, Build.Pattern.FABRIC))
+			var edge := Build.torus_mesh(0.34, 0.37, GOLD, 20)
+			edge.rotation.z = PI / 2
+			edge.scale = Vector3(1, 1, 0.42)
+			edge.position.y = 0.12
+			bi.add_child(edge)
+			var cockade := Build.sphere_mesh(0.07, Color(0.85, 0.15, 0.12), 10)
+			cockade.position = Vector3(0, 0.24, -0.06)
+			bi.add_child(cockade)
+		9:  # old brass diving helmet, face plate open
+			var dome := Build.sphere_mesh(0.47, Color(0.78, 0.55, 0.25), 20)
+			dome.material_override = Build.mat(Color(0.78, 0.55, 0.25), 0.3, 0.9)
+			dome.position.y = 0.26
+			dome.scale = Vector3(1, 1.02, 1)
+			head.add_child(dome)
+			var port := Build.torus_mesh(0.2, 0.26, Color(0.78, 0.55, 0.25), 18)
+			port.material_override = Build.mat(Color(0.78, 0.55, 0.25), 0.3, 0.9)
+			port.rotation.x = PI / 2
+			port.position = Vector3(0, 0.25, -0.43)
+			head.add_child(port)
+			var collar := Build.cylinder_mesh(0.42, 0.12, Color(0.78, 0.55, 0.25), 18, 0.36)
+			collar.material_override = Build.mat(Color(0.78, 0.55, 0.25), 0.3, 0.9)
+			collar.position.y = -0.18
+			head.add_child(collar)
+			for k in 4:
+				var bolt := Build.sphere_mesh(0.035, Color(0.6, 0.6, 0.6), 6)
+				var a := TAU * (k + 0.5) / 4.0
+				bolt.position = Vector3(sin(a) * 0.41, -0.15, cos(a) * 0.41)
+				head.add_child(bolt)
 		_:  # a bowler hat two sizes too small
 			var crown := Build.sphere_mesh(0.17, INK, 12)
 			crown.position = Vector3(0.05, 0.6, 0)
@@ -422,6 +509,9 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 		bowl.position = Vector3(0.1, 0.04, -0.56)
 		head.add_child(bowl)
 
+	_add_face_extra(want_face, skin)
+	_add_pet(want_pet, hat_style)
+
 	if first_person:
 		# your own head and belly would fill the view; keep their shadows
 		_shadow_only(head)
@@ -432,6 +522,127 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 
 	_blink_t = rng.randf_range(1.0, 4.0)
 	Build.cel_tree(self)
+
+
+func _add_face_extra(face: int, _skin: Color) -> void:
+	match face:
+		2:  # monocle on a chain
+			var ring := Build.torus_mesh(0.085, 0.105, GOLD, 16)
+			ring.material_override = Build.mat(GOLD, 0.25, 0.9)
+			ring.rotation.x = PI / 2 - 0.3
+			ring.position = Vector3(-0.12, 0.3, -0.38)
+			head.add_child(ring)
+			var lens := Build.cylinder_mesh(0.085, 0.01, Color(0.8, 0.9, 1.0), 14)
+			lens.material_override = Build.glass(Color(0.8, 0.92, 1.0, 0.25))
+			lens.rotation.x = PI / 2 - 0.3
+			lens.position = Vector3(-0.12, 0.3, -0.385)
+			head.add_child(lens)
+			var chain := Build.cylinder_mesh(0.008, 0.36, GOLD, 4)
+			chain.position = Vector3(-0.2, 0.12, -0.32)
+			chain.rotation.z = -0.5
+			head.add_child(chain)
+		3:  # big gold hoops in both ears and a fresh gold tooth
+			for sx in [-1, 1]:
+				var hoop := Build.torus_mesh(0.05, 0.085, GOLD, 14)
+				hoop.material_override = Build.mat(GOLD, 0.2, 0.95)
+				hoop.position = Vector3(sx * 0.38, 0.05, 0.0)
+				hoop.rotation.z = PI / 2
+				head.add_child(hoop)
+			var tooth := Build.box_mesh(Vector3(0.04, 0.04, 0.02), GOLD, 0.2)
+			tooth.position = Vector3(-0.035, 0.012, -0.045)
+			_mouth.add_child(tooth)
+
+
+## A shoulder companion (or a crab sat on your hat).
+func _add_pet(pet: int, hat_style: int) -> void:
+	match pet:
+		1:  # parrot on the right shoulder
+			var bird := Node3D.new()
+			bird.position = Vector3(0.36, 0.86, 0.02)
+			torso.add_child(bird)
+			var body := Build.sphere_mesh(0.11, Color(0.15, 0.7, 0.25), 12)
+			body.scale = Vector3(0.85, 1.25, 0.9)
+			body.position.y = 0.12
+			bird.add_child(body)
+			var bhead := Build.sphere_mesh(0.075, Color(0.95, 0.25, 0.15), 10)
+			bhead.position = Vector3(0, 0.27, -0.03)
+			bird.add_child(bhead)
+			var beak := Build.cylinder_mesh(0.03, 0.08, Color(0.95, 0.8, 0.3), 6, 0.0)
+			beak.rotation.x = -PI / 2 - 0.4
+			beak.position = Vector3(0, 0.25, -0.11)
+			bird.add_child(beak)
+			var tail := Build.box_mesh(Vector3(0.07, 0.24, 0.025), Color(0.15, 0.35, 0.85))
+			tail.position = Vector3(0, -0.03, 0.09)
+			tail.rotation.x = 0.5
+			bird.add_child(tail)
+			for sx in [-1, 1]:
+				var eye := Build.sphere_mesh(0.022, Color(1, 1, 1), 6)
+				eye.position = Vector3(sx * 0.05, 0.29, -0.06)
+				bird.add_child(eye)
+				var dot := Build.sphere_mesh(0.011, INK, 4)
+				dot.position = Vector3(sx * 0.06, 0.29, -0.075)
+				bird.add_child(dot)
+				var wing := Build.sphere_mesh(0.07, Color(0.1, 0.55, 0.2), 8)
+				wing.scale = Vector3(0.35, 1.0, 0.9)
+				wing.position = Vector3(sx * 0.085, 0.11, 0.02)
+				bird.add_child(wing)
+		2:  # a gull that's decided you're its mum
+			var gull := Node3D.new()
+			gull.position = Vector3(-0.36, 0.86, 0.04)
+			torso.add_child(gull)
+			var body := Build.sphere_mesh(0.12, Color(0.96, 0.96, 0.95), 12)
+			body.scale = Vector3(0.9, 0.85, 1.35)
+			body.position.y = 0.11
+			gull.add_child(body)
+			var back := Build.sphere_mesh(0.1, Color(0.62, 0.66, 0.7), 10)
+			back.scale = Vector3(1.0, 0.5, 1.4)
+			back.position = Vector3(0, 0.17, 0.03)
+			gull.add_child(back)
+			var ghead := Build.sphere_mesh(0.075, Color(0.97, 0.97, 0.96), 10)
+			ghead.position = Vector3(0, 0.25, -0.1)
+			gull.add_child(ghead)
+			var beak := Build.cylinder_mesh(0.022, 0.11, Color(0.98, 0.78, 0.2), 6, 0.008)
+			beak.rotation.x = -PI / 2
+			beak.position = Vector3(0, 0.24, -0.21)
+			gull.add_child(beak)
+			var spot := Build.sphere_mesh(0.012, Color(0.85, 0.15, 0.1), 4)
+			spot.position = Vector3(0, 0.225, -0.24)
+			gull.add_child(spot)
+			for sx in [-1, 1]:
+				var eye := Build.sphere_mesh(0.014, INK, 4)
+				eye.position = Vector3(sx * 0.055, 0.27, -0.13)
+				gull.add_child(eye)
+		3:  # a crab sat on top of whatever hat you've got
+			var crab := Node3D.new()
+			var top := 0.72
+			match hat_style:
+				1: top = 0.58
+				4: top = 0.72
+				5: top = 0.98
+				6: top = 0.68
+				9: top = 0.74
+				_: top = 0.62
+			crab.position = Vector3(0, top, 0)
+			head.add_child(crab)
+			var shell := Build.sphere_mesh(0.12, Color(0.88, 0.3, 0.18), 12)
+			shell.scale = Vector3(1.25, 0.55, 1.0)
+			crab.add_child(shell)
+			for sx in [-1, 1]:
+				var claw := Build.sphere_mesh(0.05, Color(0.9, 0.35, 0.2), 8)
+				claw.scale = Vector3(1.3, 0.8, 1.0)
+				claw.position = Vector3(sx * 0.17, 0.02, -0.08)
+				crab.add_child(claw)
+				for k in 3:
+					var leg := Build.cylinder_mesh(0.012, 0.12, Color(0.85, 0.3, 0.18), 4)
+					leg.rotation.z = sx * 1.0
+					leg.position = Vector3(sx * 0.14, -0.03, -0.02 + k * 0.05)
+					crab.add_child(leg)
+				var stalk := Build.cylinder_mesh(0.01, 0.06, Color(0.85, 0.3, 0.18), 4)
+				stalk.position = Vector3(sx * 0.04, 0.08, -0.08)
+				crab.add_child(stalk)
+				var eye := Build.sphere_mesh(0.02, INK, 6)
+				eye.position = Vector3(sx * 0.04, 0.115, -0.08)
+				crab.add_child(eye)
 
 
 ## Keyframes through one shovelful: [time, right arm, left arm, lean, twist, effort]

@@ -514,6 +514,12 @@ func _check_crew_law() -> String:
 	if why.is_empty() and Net.holder_of(2) != 99:
 		why = "holder_of lost track of who's who"
 	Net.roster = saved
+	var bare := Cosmetics.clean({"hat": 8, "pet": 1, "face": 1}, {"hauls": 0})
+	if why.is_empty() and (bare["hat"] != -1 or bare["pet"] != 0 or bare["face"] != 0):
+		why = "unearned cosmetics got past the sea chest: %s" % str(bare)
+	var dressed := Cosmetics.clean({"hat": 8, "pet": 1, "face": 1}, {"hauls": 25, "curios": 6, "tides": 2})
+	if why.is_empty() and (dressed["hat"] != 8 or dressed["pet"] != 1 or dressed["face"] != 1):
+		why = "earned cosmetics were taken off: %s" % str(dressed)
 	if why.is_empty():
 		_log("crew law holds: %s is the peg leg, no peg leg means no voyage" % Crew.display(Net.my_character()))
 	return why

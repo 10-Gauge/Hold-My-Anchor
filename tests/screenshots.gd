@@ -101,6 +101,8 @@ func _run() -> void:
 		p.peer_id = 910 + k * 3
 		p.display_name = Crew.display(k)
 		p.character = k
+		# every other sailor dressed from the sea chest
+		p.look = [{}, {"hat": 7, "pet": 1}, {}, {"hat": 5, "face": 3}, {}, {"hat": 9, "pet": 3}, {}, {"hat": 8, "pet": 2, "face": 2}][k]
 		p.world = world
 		p.set_multiplayer_authority(910 + k * 3)
 		p.position = Vector3(-3.85 + k * 1.1, 2.0, 4.6)
@@ -448,6 +450,23 @@ func _crew_lobby(world: Node) -> void:
 	await _capture("00a_crew_lobby_ready")
 	world._lobby.close()
 	Net.crew_ready = true
+	await _wait(0.3)
+	# the wardrobe, with a well-travelled crew's worth of unlocks
+	var keep := [world.hauls, world.tide_number, world.curios, world.whales_saved]
+	world.hauls = 12
+	world.tide_number = 6
+	world.curios = ["a", "b", "c", "d", "e", "f", "g"]
+	world.whales_saved = 0
+	Net.roster[1]["look"] = {"hat": 7, "pet": 1, "face": 1}
+	world.open_crew_lobby(true)
+	await _wait(2.0)
+	await _capture("00a_sea_chest_wardrobe")
+	world._lobby.close()
+	Net.roster[1]["look"] = {}
+	world.hauls = keep[0]
+	world.tide_number = keep[1]
+	world.curios = keep[2]
+	world.whales_saved = keep[3]
 	await _wait(0.3)
 
 

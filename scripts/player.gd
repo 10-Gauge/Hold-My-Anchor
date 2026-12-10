@@ -16,6 +16,7 @@ var display_name := "Sailor"
 var crew_color := Color.WHITE
 var world: Node  # set by world.gd before add_child
 var character := -1  # index into Crew.CHARACTERS, -1 until they've picked
+var look: Dictionary = {}  # what they're wearing from the sea chest
 
 var camera: Camera3D
 var _pitch := 0.0
@@ -312,7 +313,7 @@ func _build_body() -> void:
 	add_child(_model)
 	if Crew.valid(character):
 		var c := Crew.info(character)
-		_model.build(int(c["seed"]), c["color"], is_multiplayer_authority(), 1 if c["peg"] else 0)
+		_model.build(int(c["seed"]), c["color"], is_multiplayer_authority(), 1 if c["peg"] else 0, look)
 	else:
 		# a plain deckhand in the crew colour until they pick someone
 		_model.build(peer_id + 1000, crew_color, is_multiplayer_authority(), 0)
@@ -320,10 +321,11 @@ func _build_body() -> void:
 
 ## Swaps the sailor's body for another character (from the crew lobby or the
 ## sea chest). Keeps the whale necklace if they'd earned one.
-func apply_character(idx: int) -> void:
-	if idx == character and _model != null:
+func apply_character(idx: int, new_look: Dictionary = {}) -> void:
+	if idx == character and new_look == look and _model != null:
 		return
 	character = idx
+	look = new_look.duplicate()
 	if Crew.valid(idx):
 		crew_color = Crew.info(idx)["color"]
 	var necklace := has_necklace()

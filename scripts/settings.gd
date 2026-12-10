@@ -37,6 +37,7 @@ const DEFAULTS := {
 		"language": Language.SALTY,
 		"show_hints": true,
 		"slack_tide": false,   # host only: doubles the low tide window
+		"look": {},            # what you last wore from the sea chest
 	},
 }
 

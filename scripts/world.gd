@@ -244,6 +244,7 @@ var _known_peers: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
 var _shop: Control
 var _lobby: Control
+var _earned_seen: Array = []  # cosmetics already announced
 var _pick_cooldown := 0.0
 var _waves_player: AudioStreamPlayer
 var _winch_player: AudioStreamPlayer3D
@@ -362,6 +363,9 @@ func _ready() -> void:
 
 	Net.roster_changed.connect(_sync_players)
 	Net.voyage_started.connect(_on_voyage_started)
+	if multiplayer.is_server():
+		Net.unlock_stats = cosmetic_stats
+		_earned_seen = _earned_cosmetics()
 	Net.pick_refused.connect(func(reason: String) -> void: hud.toast(reason))
 	_sync_players()
 	if Net.my_character() < 0 and not Net.auto_pick:
@@ -888,8 +892,8 @@ func _sync_players() -> void:
 		var node_name := str(id)
 		if players_root.has_node(node_name):
 			var existing := players_root.get_node(node_name) as PlayerScript
-			if existing.character != Net.character_of(id):
-				existing.apply_character(Net.character_of(id))
+			if existing.character != Net.character_of(id) or existing.look != Net.look_of(id):
+				existing.apply_character(Net.character_of(id), Net.look_of(id))
 			continue
 		var p: PlayerScript = PlayerScript.new()
 		p.name = node_name
@@ -897,6 +901,7 @@ func _sync_players() -> void:
 		p.display_name = Net.roster[id]["name"]
 		p.crew_color = Net.roster[id]["color"]
 		p.character = Net.character_of(id)
+		p.look = Net.look_of(id).duplicate()
 		p.world = self
 		p.set_multiplayer_authority(id)
 		p.position = spawn_point(id)
@@ -949,6 +954,7 @@ func _physics_process(delta: float) -> void:
 		_check_accum = 0.0
 		_server_check_delivery()
 		_server_check_stash()
+		_server_check_cosmetics()
 
 	_snap_accum += delta
 	if _snap_accum >= 1.0 / SNAPSHOT_RATE:
@@ -1296,7 +1302,7 @@ func local_interact() -> void:
 	if me == null:
 		return
 	if helm_id != me.peer_id and crane.operator_id != me.peer_id and near_chest(me.global_position):
-		open_crew_lobby()
+		open_crew_lobby(true)
 		return
 	if helm_id == me.peer_id:
 		rpc_id(1, "request_interact")
@@ -2214,7 +2220,7 @@ func lobby_open() -> bool:
 
 ## The character picker. Opens by itself when you come aboard, and again from
 ## the sea chest or with [C] whenever you fancy being someone else.
-func open_crew_lobby() -> void:
+func open_crew_lobby(wardrobe: bool = false) -> void:
 	if lobby_open() or not is_inside_tree():
 		return
 	if _shop != null and is_instance_valid(_shop):
@@ -2222,11 +2228,41 @@ func open_crew_lobby() -> void:
 	if chart_open():
 		_chart.close()
 	_lobby = CrewLobby.new()
+	_lobby.world = self
+	_lobby.start_tab = "wardrobe" if wardrobe and Crew.valid(Net.my_character()) else "sailors"
 	_lobby.closed.connect(func() -> void:
 		_lobby = null
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
 	hud.add_child(_lobby)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## The crew's progress, for the sea chest's earned-only wardrobe.
+func cosmetic_stats() -> Dictionary:
+	return {"hauls": hauls, "tides": tide_number, "curios": curios.size(), "whales": whales_saved}
+
+
+func _earned_cosmetics() -> Array:
+	var out: Array = []
+	var stats := cosmetic_stats()
+	for slot in ["hat", "pet", "face"]:
+		var items := Cosmetics.slot_items(slot)
+		for i in items.size():
+			if not str(items[i]["stat"]).is_empty() and Cosmetics.unlocked(slot, i, stats):
+				out.append(str(items[i]["name"]))
+	return out
+
+
+## Host: shouts about anything new the crew's earned for the sea chest.
+func _server_check_cosmetics() -> void:
+	var now := _earned_cosmetics()
+	if now.size() == _earned_seen.size():
+		return
+	for item_name in now:
+		if not _earned_seen.has(item_name):
+			_banner.rpc("NEW IN THE SEA CHEST", "%s! Try it on at the chest on deck" % item_name)
+			_fx.rpc("rare", CHEST_POS + Vector3(0, 1.0, 0))
+	_earned_seen = now
 
 
 func _on_voyage_started() -> void:
@@ -3246,7 +3282,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return ""
 	var pos := me.global_position
 	if helm_id != my_id and near_chest(pos):
-		return "[E] Open the sea chest: change sailor"
+		return "[E] Open the sea chest: change sailor, try on what the crew's earned"
 	if not Net.crew_ready:
 		if multiplayer.is_server():
 			return "The crew's still picking sailors. [C] crew lobby, then Start the voyage."

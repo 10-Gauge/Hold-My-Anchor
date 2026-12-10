@@ -22,7 +22,8 @@ const CREW_COLORS: Array[Color] = [
 	Color(0.35, 0.7, 0.35),   # seasick green
 ]
 
-## peer_id -> {"name": String, "color": Color, "char": int (-1 until picked)}
+## peer_id -> {"name": String, "color": Color, "char": int (-1 until picked),
+##             "look": Dictionary (what they're wearing, see Cosmetics)}
 var roster: Dictionary = {}
 ## Set by the host once everyone's picked a sailor and there's a peg leg
 ## aboard. Until then the tide bell and the engine stay put.
@@ -30,6 +31,9 @@ var crew_ready := false
 ## Tests and command-line hosting skip the crew lobby: everyone gets the next
 ## free sailor (a peg leg first) and the voyage starts straight away.
 var auto_pick := false
+## Host only: returns the crew's progress for checking cosmetics are earned
+## ({"hauls", "tides", "curios", "whales"}). Set by the world.
+var unlock_stats: Callable
 var local_name := "Sailor"
 ## true while the session runs over Steam rather than ENet
 var over_steam := false
@@ -131,7 +135,7 @@ func _make_entry(player_name_in: String, index: int) -> Dictionary:
 	var clean := player_name_in.strip_edges().left(16)
 	if clean.is_empty():
 		clean = "Sailor"
-	return {"name": clean, "color": CREW_COLORS[index % CREW_COLORS.size()], "char": -1}
+	return {"name": clean, "color": CREW_COLORS[index % CREW_COLORS.size()], "char": -1, "look": {}}
 
 
 func _on_connected_to_server() -> void:
@@ -228,12 +232,48 @@ func start_problem() -> String:
 	return ""
 
 
-## Ask the host for sailor `idx`.
+## Ask the host for sailor `idx`. Whatever you last wore comes along too.
 func pick_character(idx: int) -> void:
 	if multiplayer.is_server():
 		_handle_pick(1, idx)
 	else:
 		_request_character.rpc_id(1, idx)
+	var worn: Variant = Settings.get_value("gameplay", "look")
+	if worn is Dictionary and not (worn as Dictionary).is_empty() and (worn as Dictionary) != look_of(multiplayer.get_unique_id()):
+		set_look(worn)
+
+
+func look_of(peer_id: int) -> Dictionary:
+	if roster.has(peer_id):
+		var l: Variant = roster[peer_id].get("look", {})
+		if l is Dictionary:
+			return l
+	return {}
+
+
+## Put something on from the sea chest. The host drops anything not earned.
+func set_look(look: Dictionary) -> void:
+	Settings.set_value("gameplay", "look", look)
+	Settings.save_settings()
+	if multiplayer.is_server():
+		_handle_look(1, look)
+	else:
+		_request_look.rpc_id(1, look)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_look(look: Dictionary) -> void:
+	if multiplayer.is_server():
+		_handle_look(multiplayer.get_remote_sender_id(), look)
+
+
+func _handle_look(id: int, look: Dictionary) -> void:
+	if not roster.has(id):
+		return
+	var stats: Dictionary = unlock_stats.call() if unlock_stats.is_valid() else {}
+	roster[id]["look"] = Cosmetics.clean(look, stats)
+	_sync_roster.rpc(roster, crew_ready)
+	roster_changed.emit()
 
 
 ## Host only: opens the voyage once the crew's sorted.
