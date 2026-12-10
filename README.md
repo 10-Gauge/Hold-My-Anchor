@@ -15,6 +15,13 @@ This repo is currently **Prototype 1: the two-person crane lift**. One crew, one
 2. Let it finish importing the first time (it builds its script cache).
 3. Press **F5** to play.
 
+From the title screen:
+
+- **New Game** names your barge, makes a save, and hosts it. Friends can join any time.
+- **Continue** / **Load Game** picks up a save where you left off.
+- **Join a Friend** connects to someone else's game.
+- **Settings** covers graphics, audio, controls and gameplay.
+
 ### Two players on one PC
 
 In the editor, open **Debug > Customize Run Instances...**, tick **Enable Multiple Instances**, set it to 2, and give them these launch arguments:
@@ -28,8 +35,8 @@ Press F5 and two windows open, already connected.
 
 ### Two players on two PCs
 
-- Host clicks **Host a barge**.
-- Friend types the host's IP and clicks **Join**.
+- Host starts a **New Game** or **Continue**.
+- Friend picks **Join a Friend**, types the host's IP, and clicks **Row out**.
 - On the same Wi-Fi, use the host's local IP (e.g. `192.168.1.20`). Over the internet the host needs to forward UDP port **24680** for now. Steam's relay replaces all of this later.
 
 ## How to play the prototype
@@ -52,14 +59,25 @@ The car is half-buried in the mud in front of the barge. Getting it onto the yel
 | R / F | | Haul in / pay out |
 | X | | Let go of the load |
 | 1-6 | Hand signals | Hand signals |
-| Esc | Free the mouse | Free the mouse |
-| F10 | Leave the session | Leave the session |
+| Esc | Menu (save, settings, leave, quit) | Menu |
+
+## Saves and settings
+
+- **Saves** belong to the host. They autosave every 2 minutes, after every haul, and when the host leaves or quits, and you can save by hand from the Esc menu. Each save is a JSON file in Godot's user folder (`%APPDATA%\Godot\app_userdata\Hold My Anchor\saves` on Windows), written to a temp file first with the previous version kept as `.bak`.
+- **Settings** are per PC, in `settings.cfg` in the same folder:
+  - Graphics: window mode, V-Sync, frame rate cap, render scale, anti-aliasing, shadows, field of view
+  - Audio: master, music, sound effects, sailor voices (there's no audio in the game yet, but the sliders and buses are ready for it)
+  - Controls: mouse sensitivity, invert Y
+  - Gameplay: sailor name, sailor language (salty, bleeped or clean), control hints on/off
 
 ## Project layout
 
 ```
-main.tscn / scripts/main.gd   title menu, input map, session start/stop
+main.tscn / scripts/main.gd   input map, title/pause menus, session start/stop
+scripts/settings.gd           autoload: settings file, applying them, language filter
+scripts/saves.gd              autoload: save slots
 scripts/net.gd                autoload: hosting, joining, crew roster
+scripts/ui/                   title screen, pause menu, settings screen, shared UI look
 scripts/world.gd              test zone, host-side rules, snapshots, HUD
 scripts/crane.gd              turret, boom, winch, rope and hook physics
 scripts/salvage.gd            buried salvage: suction, digging, tow ring
@@ -82,8 +100,9 @@ The transport is ENet today. `scripts/net.gd` is the only place that knows that,
 Every push runs the **Headless checks** workflow on GitHub Actions:
 
 - imports the project (any script that fails to compile shows up here or in the next steps),
-- runs `tests/crane_lift_test.gd`, which digs the car out, clips on, hauls it free, swings it over the deck, lowers it, unclips, and checks the payout,
-- starts a host and a client on the same runner and checks they connect without script errors.
+- runs `tests/crane_lift_test.gd`, which digs the car out, clips on, hauls it free, swings it over the deck, lowers it, unclips, checks the payout, then checks a save round trip and the language filter,
+- starts a host and a client on the same runner and checks they connect without script errors,
+- makes a new save, quits, and continues it.
 
 Run the lift test yourself with:
 
