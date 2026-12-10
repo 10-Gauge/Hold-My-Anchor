@@ -464,15 +464,15 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 	sign.outline_size = 0
 	sign.modulate = Color(0.1, 0.1, 0.1)
 	sign.pixel_size = 0.0025
-	sign.position = Vector3(-0.66, 1.6, -0.45)
+	sign.position = Vector3(-0.66, 1.62, -0.05)
 	sign.rotation.y = PI / 2
 	cab.add_child(sign)
 	var sign_back := Build.box_mesh(Vector3(0.01, 0.16, 0.3), Color(0.98, 0.85, 0.2))
-	sign_back.position = Vector3(-0.665, 1.6, -0.45)
+	sign_back.position = Vector3(-0.665, 1.62, -0.05)
 	cab.add_child(sign_back)
 	# fish-shaped air freshener, dangling from the roof
 	_freshener = Node3D.new()
-	_freshener.position = Vector3(0.0, 1.93, -0.55)
+	_freshener.position = Vector3(0.58, 1.95, -0.62)  # up in the corner, out of the sightline
 	cab.add_child(_freshener)
 	var string := Build.cylinder_mesh(0.003, 0.18, Color(0.9, 0.9, 0.9), 4)
 	string.position.y = -0.09
