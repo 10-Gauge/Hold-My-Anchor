@@ -241,3 +241,33 @@ static func rig(parent: Node, pos: Vector3) -> void:
 	_burst(parent, pos, 8, 0.5, _flake_mesh(0.05),
 		_grad([Color(1.0, 0.85, 0.3), Color(1.0, 0.6, 0.2)]),
 		Vector2(1.5, 3.0), 60.0, Vector3(0, -6, 0), Vector2(0.6, 1.2))
+
+
+static var _ripple_mat: StandardMaterial3D
+
+
+## A ring of foam spreading out on the water and fading: someone swimming,
+## wading or plopping into the sea.
+static func ripple(parent: Node, pos: Vector3, size: float = 1.0, life: float = 1.6) -> void:
+	if _ripple_mat == null:
+		_ripple_mat = StandardMaterial3D.new()
+		_ripple_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_ripple_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_ripple_mat.albedo_color = Color(0.95, 0.98, 1.0, 0.7)
+		_ripple_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.42
+	tm.outer_radius = 0.5
+	tm.rings = 24
+	tm.ring_segments = 4
+	var ring := MeshInstance3D.new()
+	ring.mesh = tm
+	ring.material_override = _ripple_mat.duplicate()
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(ring)
+	ring.global_position = pos
+	ring.scale = Vector3(size * 0.4, 0.15, size * 0.4)
+	var tw := ring.create_tween().set_parallel(true)
+	tw.tween_property(ring, "scale", Vector3(size * 2.4, 0.15, size * 2.4), life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.tween_property(ring.material_override, "albedo_color:a", 0.0, life)
+	tw.chain().tween_callback(ring.queue_free)

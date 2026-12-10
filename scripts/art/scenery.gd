@@ -36,6 +36,14 @@ var world_root: Node3D
 ## water materials whose waves should drift past as the barge moves
 var water_mats: Array[ShaderMaterial] = []
 var _sun_basis := Basis()
+## how the sea is tilted and lifted this frame, so the barge seems to roll and
+## pitch on the swell while she's under way (the barge itself never moves)
+var rock := Transform3D()
+var _rock_amp := 0.0
+var _trail: Array = []  # [MeshInstance3D, sea position, age, drift] foam left astern
+var _trail_t := 0.0
+var _foam_mesh: PlaneMesh
+const TRAIL_LIFE := 9.0
 var _marks: Array[Node3D] = []
 var ramp: Node3D
 ## the bow rail comes off when the barge is lengthened
@@ -1281,9 +1289,15 @@ func build_site(id: int) -> void:
 ## Where the barge is on the open sea (see Sites.sea_pos) and which way she
 ## points. The spot's scenery, the seabed, the sun and the waves are all placed
 ## relative to her; at anchor everything sits exactly where it was built.
-func set_boat(pos: Vector2, yaw: float, speed: float) -> void:
+func set_boat(pos: Vector2, yaw: float, speed: float, sailing: bool = false, water_y: float = 1.35, delta: float = 0.016) -> void:
 	var boat := Transform3D(Basis(Vector3.UP, yaw), Vector3(pos.x, 0.0, pos.y))
-	var inv := boat.affine_inverse()
+	_rock_amp = move_toward(_rock_amp, 1.0 if sailing else 0.0, delta * 0.5)
+	var a := _rock_amp
+	var roll := (sin(_t * 0.63) * 0.016 + sin(_t * 1.37 + 1.0) * 0.006) * a
+	var pitch := (sin(_t * 0.81 + 2.0) * 0.009 + sin(_t * 1.9) * 0.004) * a * (1.0 + speed * 0.07)
+	var heave := (sin(_t * 0.9) * 0.09 + sin(_t * 1.7 + 0.5) * 0.04) * a
+	rock = Transform3D(Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch), Vector3(0.0, heave, 0.0))
+	var inv := rock * boat.affine_inverse()
 	if site >= 0:
 		var here := Sites.sea_pos(site)
 		world_root.transform = inv * Transform3D(Basis(), Vector3(here.x, 0.0, here.y))
@@ -1294,6 +1308,7 @@ func set_boat(pos: Vector2, yaw: float, speed: float) -> void:
 		m.set_shader_parameter("sea_yaw", yaw)
 	for w in _wake:
 		w.emitting = speed > 0.6
+	_update_trail(delta, pos, yaw, speed, inv, water_y)
 	# a sea mist rolls in between spots, which hides the scenery being swapped
 	if environment != null and site >= 0:
 		var away := pos.distance_to(Sites.sea_pos(site))
@@ -1306,6 +1321,75 @@ func set_boat(pos: Vector2, yaw: float, speed: float) -> void:
 		label.visible = not (moored and i == site)
 		var d := pos.distance_to(at)
 		label.text = "%s\n%d m" % [Sites.site_name(i), int(d)] if d > 60.0 else Sites.site_name(i)
+
+
+## Patches of foam dropped off the stern corners and the prop wash, left
+## behind on the sea where they were made, spreading and fading: the wake.
+func _update_trail(delta: float, pos: Vector2, yaw: float, speed: float, inv: Transform3D, water_y: float) -> void:
+	if _foam_mesh == null:
+		_foam_mesh = PlaneMesh.new()
+		_foam_mesh.size = Vector2(1.0, 1.0)
+		var tex := GradientTexture2D.new()
+		tex.fill = GradientTexture2D.FILL_RADIAL
+		tex.fill_from = Vector2(0.5, 0.5)
+		tex.fill_to = Vector2(1.0, 0.5)
+		tex.gradient = Fx._grad([Color(1, 1, 1, 0.85), Color(1, 1, 1, 0.55), Color(1, 1, 1, 0.0)])
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_texture = tex
+		m.albedo_color = Color(0.95, 0.98, 1.0)
+		m.render_priority = 1
+		_foam_mesh.material = m
+	var c := cos(yaw)
+	var sn := sin(yaw)
+	_trail_t -= delta
+	if absf(speed) > 1.0 and _trail_t <= 0.0:
+		_trail_t = clampf(1.6 / absf(speed), 0.07, 0.35)
+		for spot in [Vector3(-4.6, -8.4, -1.0), Vector3(4.6, -8.4, 1.0), Vector3(0.0, -9.4, 0.0)]:
+			var local := Vector2(spot.x, spot.y)
+			var at := pos + Vector2(local.x * c + local.y * sn, -local.x * sn + local.y * c)
+			var out := Vector2(spot.z * 1.1, -0.4)
+			var drift := Vector2(out.x * c + out.y * sn, -out.x * sn + out.y * c) * absf(speed) * 0.18
+			_spawn_foam(at, drift, 1.0 if spot.z == 0.0 else 0.75)
+	for f in _trail:
+		var mi := f[0] as MeshInstance3D
+		if not mi.visible:
+			continue
+		f[2] += delta
+		var age: float = f[2]
+		if age >= TRAIL_LIFE:
+			mi.visible = false
+			continue
+		var drift: Vector2 = f[3]
+		f[1] += drift * delta
+		f[3] = drift * exp(-0.35 * delta)
+		var sp: Vector2 = f[1]
+		var grow: float = (1.4 + age * 0.75) * float(f[4])
+		mi.transform = inv * Transform3D(Basis().scaled(Vector3(grow, 1.0, grow * 1.6)), Vector3(sp.x, water_y + 0.05, sp.y))
+		mi.transparency = clampf(age / TRAIL_LIFE, 0.0, 1.0) * 0.9 + 0.1
+
+
+func _spawn_foam(at: Vector2, drift: Vector2, size: float) -> void:
+	var slot: Array = []
+	for f in _trail:
+		if not (f[0] as MeshInstance3D).visible:
+			slot = f
+			break
+	if slot.is_empty():
+		if _trail.size() >= 160:
+			return
+		var mi := MeshInstance3D.new()
+		mi.mesh = _foam_mesh
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		slot = [mi, Vector2.ZERO, 0.0, Vector2.ZERO, 1.0]
+		_trail.append(slot)
+	slot[1] = at
+	slot[2] = 0.0
+	slot[3] = drift
+	slot[4] = size
+	(slot[0] as MeshInstance3D).visible = true
 
 
 ## a channel marker sits off each anchorage (to port and a little astern)

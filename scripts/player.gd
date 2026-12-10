@@ -22,6 +22,8 @@ var _pitch := 0.0
 var _send_accum := 0.0
 var _was_seated := false
 var _was_helm := false
+var _was_wet := false
+var _ripple_t := 0.0
 var _has_net_state := false
 var _target_pos := Vector3.ZERO
 var _target_yaw := 0.0
@@ -393,6 +395,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_water_fx(delta)
 	if not is_multiplayer_authority():
 		_smooth_remote(delta)
 		_tick_signal(delta)
@@ -469,6 +472,30 @@ func _walk(delta: float, active: bool) -> void:
 		velocity.x = move_toward(velocity.x, 0, SPEED * 8.0 * delta)
 		velocity.z = move_toward(velocity.z, 0, SPEED * 8.0 * delta)
 	move_and_slide()
+
+
+## Splashes and rings of foam round anyone in the water. Runs on every machine
+## for every sailor, so the whole crew sees them.
+func _water_fx(delta: float) -> void:
+	if world == null:
+		return
+	var level: float = world.water_level()
+	var feet := global_position.y
+	var wet := feet < level - 0.05 and feet > level - 3.0
+	var at := Vector3(global_position.x, level + 0.03, global_position.z)
+	if wet and not _was_wet and _anim_vy < -2.0:
+		Fx.splash_water(world, at)
+		Fx.ripple(world, at, 1.3, 2.2)
+		Sfx.play("splash", at, -4.0)
+	if wet:
+		_ripple_t -= delta
+		if _ripple_t <= 0.0:
+			var moving := _walk_amount > 0.2
+			_ripple_t = 0.28 if moving else 1.3
+			Fx.ripple(world, at, 0.75 if moving else 0.45)
+			if moving and randf() < 0.3:
+				Sfx.play("splash", at, -16.0, 0.2)
+	_was_wet = wet
 
 
 func _send_helm_input(active: bool) -> void:

@@ -681,7 +681,7 @@ func _update_store() -> void:
 	if _store == null:
 		hud.set_tooltip("")
 		return
-	_store.position = scenery.get_node("Site").position
+	_store.transform = scenery.world_root.transform
 	var me := local_player()
 	var look := targeted_stand(me) if me != null and docked() else ""
 	if look == "":
@@ -934,7 +934,6 @@ func _update_water() -> void:
 		"draining": target = lerpf(LOW_WATER, HIGH_WATER, clampf(tide_time_left / DRAIN_SECONDS, 0.0, 1.0))
 		"flooding": target = lerpf(HIGH_WATER, LOW_WATER, clampf(tide_time_left / FLOOD_SECONDS, 0.0, 1.0))
 	_water_level = target
-	_tide_water.position.y = _water_level
 	_tide_water.visible = _water_level > LOW_WATER + 0.05
 
 
@@ -2476,7 +2475,8 @@ func _update_boat_visual(delta: float) -> void:
 			scenery.build_site(near)
 	elif built != site:
 		scenery.build_site(site)
-	scenery.set_boat(_vis_pos, _vis_yaw, absf(boat_speed))
+	scenery.set_boat(_vis_pos, _vis_yaw, absf(boat_speed), sailing() and moor_t < 0.0, _water_level, delta)
+	_tide_water.transform = scenery.rock * Transform3D(Basis(), Vector3(0.0, _water_level, -20.0))
 	_wheel.get_node("Wheel").rotation.z = lerpf(_wheel.get_node("Wheel").rotation.z, rudder * 2.6, 1.0 - exp(-4.0 * delta))
 
 
