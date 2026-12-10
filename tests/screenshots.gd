@@ -17,7 +17,7 @@ const SPOTS := [
 	["crane_cab", Vector3(1.3, 4.3, -4.6), Vector3(1.5, 1.0, -14)],
 	["harbor", Vector3(6, 5, 14), Vector3(-30, 6, 60)],
 	["low_angle", Vector3(-9, 0.6, -18), Vector3(0, 3.5, -4)],
-	["sea_chest", Vector3(1.7, 3.5, 3.6), Vector3(3.95, 2.45, 4.7)],
+	["sea_chest", Vector3(1.5, 3.4, 2.0), Vector3(3.95, 2.45, 3.5)],
 ]
 
 var out_dir := "shots"
@@ -105,17 +105,17 @@ func _run() -> void:
 		p.look = [{}, {"hat": 7, "pet": 1}, {}, {"hat": 5, "face": 3}, {}, {"hat": 9, "pet": 3}, {}, {"hat": 8, "pet": 2, "face": 2}][k]
 		p.world = world
 		p.set_multiplayer_authority(910 + k * 3)
-		p.position = Vector3(-3.85 + k * 1.1, 2.0, 4.6)
-		p.rotation.y = PI + (k - 3.5) * 0.08
+		p.position = Vector3(-3.3 + k * 0.95, 2.0, 3.0)
+		p.rotation.y = (k - 3.5) * -0.08
 		world.players_root.add_child(p)
 	cam.fov = 50
-	cam.global_position = Vector3(0.0, 3.5, 9.6)
-	cam.look_at(Vector3(0.0, 3.0, 4.6), Vector3.UP)
+	cam.global_position = Vector3(0.0, 3.45, -2.4)
+	cam.look_at(Vector3(0.0, 2.95, 3.0), Vector3.UP)
 	await _wait(1.0)
 	await _capture("%02d_crew" % i)
 	i += 1
-	cam.global_position = Vector3(3.2, 3.2, 7.0)
-	cam.look_at(Vector3(-0.6, 3.0, 4.6), Vector3.UP)
+	cam.global_position = Vector3(3.4, 3.2, -0.6)
+	cam.look_at(Vector3(-0.6, 2.9, 3.0), Vector3.UP)
 	await _wait(0.6)
 	await _capture("%02d_crew_side" % i)
 	i += 1

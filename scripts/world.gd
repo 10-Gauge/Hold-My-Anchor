@@ -158,7 +158,7 @@ var _cabinet: Node3D
 var _cabinet_shown := -1
 const CABINET_POS := Vector3(-4.55, DECK_Y, 4.4)  # against the port rail, facing in
 const CABINET_REACH := 2.2
-const CHEST_POS := Vector3(3.95, DECK_Y, 4.7)  # sea chest against the starboard rail
+const CHEST_POS := Vector3(3.95, DECK_Y, 3.5)  # sea chest against the starboard rail, between the lever and the shovel rack
 const CHEST_REACH := 1.9
 const SHELLS_START := 12
 const SHELL_PACK := 10
@@ -2284,7 +2284,7 @@ func _build_sea_chest() -> void:
 	var root := Node3D.new()
 	root.name = "SeaChest"
 	root.position = CHEST_POS
-	root.rotation.y = -PI / 2  # front faces -x, into the deck
+	root.rotation.y = PI / 2  # front faces -x, into the deck
 	add_child(root)
 	var wood := Build.mat(Color(0.42, 0.24, 0.13), 0.75, 0.0, Build.Pattern.WOOD)
 	var brass := Build.mat(Color(0.8, 0.6, 0.25), 0.35, 0.85)
