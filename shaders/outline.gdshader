@@ -7,7 +7,7 @@ render_mode unshaded, cull_disabled, depth_draw_never, depth_test_disabled, fog_
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D normal_tex : hint_normal_roughness_texture, filter_nearest;
 uniform vec3 line_color : source_color = vec3(0.13, 0.09, 0.08);
-uniform float strength = 0.85;
+uniform float strength = 1.0;
 uniform float depth_threshold = 0.08;
 uniform float normal_threshold = 0.45;
 uniform float fade_start = 35.0;
@@ -29,7 +29,7 @@ vec3 view_normal(vec2 uv) {
 }
 
 void fragment() {
-	vec2 px = (1.0 / VIEWPORT_SIZE) * max(1.0, VIEWPORT_SIZE.y / 900.0);
+	vec2 px = (1.0 / VIEWPORT_SIZE) * max(1.5, VIEWPORT_SIZE.y / 520.0);
 	vec2 uv = SCREEN_UV;
 	float c = linear_depth(uv, INV_PROJECTION_MATRIX);
 	float l = linear_depth(uv - vec2(px.x, 0.0), INV_PROJECTION_MATRIX);
@@ -50,7 +50,7 @@ void fragment() {
 	crease = max(crease, 1.0 - dot(n, view_normal(uv + vec2(0.0, px.y))));
 	float normal_edge = smoothstep(normal_threshold, normal_threshold + 0.2, crease);
 
-	float edge = max(depth_edge, normal_edge * 0.8);
+	float edge = max(depth_edge, normal_edge);
 	edge *= 1.0 - smoothstep(fade_start, fade_end, c);
 	if (c > 2000.0) {
 		edge = 0.0;

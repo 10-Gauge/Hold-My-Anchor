@@ -54,7 +54,7 @@ func build(seed_value: int, crew_color: Color, first_person: bool) -> void:
 	var trousers: Color = OILSKIN if overalls else TROUSERS[rng.randi() % TROUSERS.size()]
 	var shirt_pattern := Build.Pattern.STRIPES if rng.randf() < 0.5 else Build.Pattern.FABRIC
 	_peg_leg = rng.randf() < 0.15
-	var belly_peek := rng.randf() < 0.4
+	var belly_peek := rng.randf() < 0.4 and not overalls
 
 	# --- legs and boots ---
 	for sx in [-1, 1]:
@@ -95,9 +95,10 @@ func build(seed_value: int, crew_color: Color, first_person: bool) -> void:
 	body.scale = Vector3(1.0, 1.08, 0.92)
 	body.position.y = 0.08
 	_belly.add_child(Build.with_pattern(body, shirt_pattern))
-	var gut := Build.sphere_mesh(0.4, crew_color, 18)
+	# overalls: the oilskin comes right up over the gut
+	var gut := Build.sphere_mesh(0.4, trousers if overalls else crew_color, 18)
 	gut.position = Vector3(0, -0.06, -0.1)
-	_belly.add_child(Build.with_pattern(gut, shirt_pattern))
+	_belly.add_child(Build.with_pattern(gut, Build.Pattern.FABRIC if overalls else shirt_pattern))
 	if belly_peek:
 		# the jumper's a size too small
 		var tum := Build.sphere_mesh(0.36, skin, 16)
@@ -119,15 +120,14 @@ func build(seed_value: int, crew_color: Color, first_person: bool) -> void:
 	buckle.position = Vector3(0, 0.12, -0.4)
 	torso.add_child(buckle)
 	if overalls:
-		var bib := Build.box_mesh(Vector3(0.42, 0.34, 0.08), trousers)
-		bib.position = Vector3(0, 0.36, -0.42)
-		bib.rotation.x = -0.18
-		torso.add_child(Build.with_pattern(bib, Build.Pattern.FABRIC))
 		for sx in [-1, 1]:
-			var strap := Build.box_mesh(Vector3(0.07, 0.62, 0.05), trousers)
-			strap.position = Vector3(sx * 0.17, 0.62, -0.18)
-			strap.rotation.x = 0.9
+			var strap := Build.capsule_mesh(0.035, 0.5, trousers)
+			strap.position = Vector3(sx * 0.18, 0.55, -0.44)
+			strap.rotation.x = 0.45
 			torso.add_child(strap)
+			var stud := Build.sphere_mesh(0.035, GOLD, 6)
+			stud.position = Vector3(sx * 0.18, 0.34, -0.54)
+			torso.add_child(stud)
 
 	# --- arms with mitten hands ---
 	var tattoo := rng.randf() < 0.5
