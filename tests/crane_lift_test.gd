@@ -379,6 +379,7 @@ func _sail_phase() -> void:
 			world.hauls = maxi(world.hauls, int(Sites.get_site(1)["unlock"]))
 			# the autopilot steers the real course; run the sea at 8x so the test stays quick
 			world.sail_speed_mult = 8.0
+			world.fuel = 500.0  # plenty for three trips; refuelling is checked at the dock
 			world.start_sail(1, "Autotest")
 			if not world.sailing():
 				_finish(false, "couldn't set sail for spot 1")
@@ -433,6 +434,14 @@ func _sail_phase() -> void:
 				if world.ramp_down:
 					_finish(false, "ramp should be up after sailing")
 					return
+				world.fuel = 4.0
+				world.money = maxi(world.money, 500)
+				var cash_before: int = world.money
+				world._refuel("Autotest")
+				if absf(world.fuel - world.fuel_max()) > 0.01 or world.money >= cash_before:
+					_finish(false, "refuelling didn't fill the tank (%.1f of %.1f L)" % [world.fuel, world.fuel_max()])
+					return
+				_log("refuelled at the dock: %.0f L for $%d" % [world.fuel_max() - 4.0, cash_before - world.money])
 				var cost: int = Upgrades.next_cost("luck", int(world.upgrades.get("luck", 0)))
 				world.money = maxi(world.money, cost)
 				var before: int = world.money

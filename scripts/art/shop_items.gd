@@ -16,6 +16,7 @@ static func model(id: String) -> Node3D:
 		"rig": return _slings()
 		"barge": return _plans()
 		"shells": return _shells()
+		"tank": return _jerrycan()
 	return _book("???", Color(0.4, 0.4, 0.4))
 
 
@@ -275,3 +276,31 @@ static func _shells() -> Node3D:
 		n.add_child(loose)
 	return n
 
+
+
+static func _jerrycan() -> Node3D:
+	var m := Node3D.new()
+	var red := Color(0.75, 0.12, 0.08)
+	var body := Build.box_mesh(Vector3(0.36, 0.48, 0.18), red, 0.45)
+	body.material_override = Build.mat(red, 0.45, 0.3, Build.Pattern.PAINTED_METAL)
+	body.position.y = 0.24
+	m.add_child(body)
+	# the X pressed into the sides
+	for sz in [-1, 1]:
+		for a in [0.62, -0.62]:
+			var rib := Build.box_mesh(Vector3(0.04, 0.5, 0.012), red.darkened(0.2))
+			rib.rotation.z = a
+			rib.position = Vector3(0, 0.24, sz * 0.093)
+			m.add_child(rib)
+	for hx in [-0.1, 0.0, 0.1]:
+		var bar := Build.box_mesh(Vector3(0.04, 0.05, 0.1), red.darkened(0.1))
+		bar.position = Vector3(hx, 0.5, 0)
+		m.add_child(bar)
+	var grip := Build.box_mesh(Vector3(0.26, 0.03, 0.06), red.darkened(0.1))
+	grip.position = Vector3(0, 0.54, 0)
+	m.add_child(grip)
+	var spout := Build.cylinder_mesh(0.035, 0.08, Color(0.25, 0.25, 0.27), 10)
+	spout.rotation.z = 0.6
+	spout.position = Vector3(0.17, 0.52, 0)
+	m.add_child(spout)
+	return m

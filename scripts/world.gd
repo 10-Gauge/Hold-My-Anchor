@@ -45,6 +45,13 @@ const BOAT_ACCEL := 1.2  # m/s per second
 const TURN_RATE := 0.24  # rad/s at full rudder with way on
 const ANCHOR_MAX_SPEED := 3.6
 const MOOR_SECONDS := 5.0
+## diesel burnt per second at each telegraph setting (astern, stop, slow, half, full)
+const FUEL_BURN := [0.09, 0.015, 0.06, 0.14, 0.38]
+const FUEL_PRICE := 1.0  # $ per litre at the dock
+const SAIL_SPEED := 1.0  # m/s under the jury-rigged tarp sail (about 2 knots)
+const TOW_BASE := 900  # the harbour tug's call-out fee...
+const TOW_PER_M := 1.3  # ...plus this per metre from the dock
+const FREE_FUEL := 25.0  # the dock never leaves a broke crew stranded
 const HELM_STAND := Vector3(-2.9, DECK_Y + 0.1, -1.62)  # where the helmsman stands, behind the wheel
 const LEVER_POS := Vector3(4.35, DECK_Y, 2.25)  # ramp lever, by the starboard gangway
 const LEVER_REACH := 1.6
@@ -55,6 +62,7 @@ const STAND_SPOTS := [
 	Vector3(20.0, DECK_Y, -6.2), Vector3(20.0, DECK_Y, -3.9), Vector3(20.0, DECK_Y, 3.9), Vector3(20.0, DECK_Y, 6.2),
 	Vector3(23.5, DECK_Y, -6.2), Vector3(23.5, DECK_Y, -3.7), Vector3(23.5, DECK_Y, -1.2), Vector3(23.5, DECK_Y, 1.2),
 	Vector3(23.5, DECK_Y, 3.7), Vector3(23.5, DECK_Y, 6.2), Vector3(27.0, DECK_Y, -6.2), Vector3(27.0, DECK_Y, 6.2),
+	Vector3(27.0, DECK_Y, -4.1),
 ]
 const METAL_KINDS := ["car", "safe", "vending"]
 const BARKS_PECKED := [
@@ -181,6 +189,9 @@ var helm_id := 0  # who's at the wheel
 var course_to := -1  # spot marked on the chart
 var moor_t := -1.0  # 0..1 while letting go the anchor
 var sail_speed_mult := 1.0  # for tests
+var fuel := 60.0  # litres in the tank
+var _fuel_warned := 0  # 1 = told them it's a quarter full, 2 = nearly empty, 3 = dry
+var _fuel_gauges: Array[Node3D] = []
 var _moor_site := 0
 var _moor_from_pos := Vector2.ZERO
 var _moor_from_yaw := 0.0
@@ -260,6 +271,12 @@ func _ready() -> void:
 	_wheel.name = "ShipsWheel"
 	_wheel.position = WHEEL_POS
 	_wheel.rotation.y = PI
+	# fuel gauges: a big one on the outside of the wheelhouse for the whole
+	# crew, and one on the console in front of the helmsman
+	var house_c: Vector3 = SceneryScript.HOUSE_CENTER
+	var house_h: Vector2 = SceneryScript.HOUSE_HALF
+	_fuel_gauges.append(_build_fuel_gauge(Vector3(house_c.x + house_h.x + 0.08, DECK_Y + 1.62, -2.35), PI / 2, 0.36))
+	_fuel_gauges.append(_build_fuel_gauge(Vector3(-2.25, DECK_Y + 1.17, -0.62), PI, 0.15))
 	add_child(_wheel)
 	add_child(Build.static_collider(Vector3(0.34, 1.0, 0.34), WHEEL_POS + Vector3(0, 0.5, 0), "WheelCollider"))
 	var wheel_label := Label3D.new()
@@ -1568,6 +1585,8 @@ func request_buy(track_id: String) -> void:
 	money -= cost
 	upgrades[track_id] = level + 1
 	_upgrades_state.rpc(upgrades)
+	if track_id == "tank" and docked():
+		_refuel("The dockhand")
 	var t := Upgrades.track(track_id)
 	_toast.rpc("%s bought %s! (%s)" % [Net.player_name(_sender()), Upgrades.tier_name(track_id, level + 1), t.get("name", "")])
 	_fx.rpc("buy", SHOP_POS + Vector3(0.2, 0.4, 0))
@@ -1885,6 +1904,9 @@ func _fx(kind: String, pos: Vector3) -> void:
 		"rig":
 			Fx.rig(self, pos)
 			Sfx.play("chain", pos, -2.0)
+		"sputter":
+			Sfx.play("groan", pos, -6.0, 0.05, "SFX", 1.8)
+			Sfx.play("thud", pos, -10.0, 0.1, "SFX", 1.5)
 		"telegraph":
 			Sfx.play("bell", pos, -8.0, 0.02, "SFX", 1.6)
 			Sfx.play("clunk", pos, -6.0)
@@ -2335,6 +2357,11 @@ func _boat_step(delta: float) -> void:
 	if _autopilot >= 0:
 		_steer_autopilot()
 	var target: float = THROTTLE_SPEEDS[throttle + 1]
+	if fuel > 0.0:
+		fuel = maxf(fuel - float(FUEL_BURN[throttle + 1]) * delta, 0.0)
+		_check_fuel_warnings()
+	else:
+		target = SAIL_SPEED if throttle > 0 else 0.0  # the tarp sail only goes forwards
 	boat_speed = move_toward(boat_speed, target, BOAT_ACCEL * delta)
 	# she answers the helm better with way on, but can still pivot slowly
 	var bite := clampf(absf(boat_speed) / 4.0, 0.35, 1.0) * (-1.0 if boat_speed < -0.2 else 1.0)
@@ -2416,6 +2443,74 @@ func _round_land(id: int, from: Vector2, to: Vector2) -> Vector2:
 	return best
 
 
+func fuel_max() -> float:
+	return float(Upgrades.value("tank", int(upgrades.get("tank", 0))))
+
+
+## Host only. Warns the whole crew as the tank runs down.
+func _check_fuel_warnings() -> void:
+	var frac := fuel / maxf(fuel_max(), 1.0)
+	if fuel <= 0.0 and _fuel_warned < 3:
+		_fuel_warned = 3
+		_banner.rpc("OUT OF FUEL", "Tarp sail's up. Crawl home, or radio the tug [R] for $%d" % tow_fee())
+		_toast.rpc("The engine coughs and dies. Somebody rigged a tarp on the boom: we're sailing at a walking pace now.")
+		_fx.rpc("sputter", WHEEL_POS)
+	elif frac < 0.1 and _fuel_warned < 2:
+		_fuel_warned = 2
+		_toast.rpc("Fuel's nearly gone (%d L)! Head for the dock or we'll be rowing." % int(fuel))
+		_fx.rpc("sputter", WHEEL_POS)
+	elif frac < 0.25 and _fuel_warned < 1:
+		_fuel_warned = 1
+		_toast.rpc("Quarter tank left (%d L). Keep an eye on the gauge." % int(fuel))
+
+
+func tow_fee() -> int:
+	var d := boat_pos.distance_to(Sites.sea_pos(Sites.DOCK))
+	return int(round(TOW_BASE + d * TOW_PER_M))
+
+
+## Host only. Fills the tank at the dock as far as the crew can pay, and
+## tops a broke crew up to enough to get going for nothing.
+func _refuel(who: String) -> void:
+	var want := fuel_max() - fuel
+	if want < 0.5:
+		return
+	var afford := minf(want, floorf(money / FUEL_PRICE))
+	var cost := int(ceil(afford * FUEL_PRICE))
+	money -= cost
+	fuel += afford
+	_fuel_warned = 0
+	if fuel < FREE_FUEL:
+		var gift := FREE_FUEL - fuel
+		fuel = FREE_FUEL
+		_toast.rpc("The dockhand took pity and slung in %d L for free. \"Don't make a habit of it.\"" % int(gift))
+	if afford > 0.5:
+		_toast.rpc("%s filled her up: %d L of diesel for $%d." % [who, int(afford), cost])
+		_fx.rpc("buy", WHEEL_POS)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_tow() -> void:
+	if not multiplayer.is_server():
+		return
+	var id := _sender()
+	if id != helm_id:
+		return
+	if not sailing() or moor_t >= 0.0:
+		return
+	if fuel > 0.5:
+		_private_toast.rpc_id(id, "The tug skipper laughs down the radio. \"You've got fuel, mate. Use it.\"")
+		return
+	var fee := tow_fee()
+	var paid := mini(fee, money)
+	money -= paid
+	var note := "" if paid == fee else " That's all we had, and he still grumbled."
+	_banner.rpc("TOWED HOME", "The harbour tug charged $%d.%s" % [paid, note])
+	_toast.rpc("%s radioed the tug. $%d, gone, just like that." % [Net.player_name(id), paid])
+	_fx.rpc("horn", Vector3.ZERO)
+	_arrive_at(Sites.DOCK)
+
+
 func _arrive_at(id: int) -> void:
 	site = id
 	sail_to = -1
@@ -2446,6 +2541,7 @@ func _arrive_at(id: int) -> void:
 		sub = "Your half-dug salvage is right where you left it."
 	_banner.rpc("DROPPED ANCHOR", "%s. %s" % [info["name"], sub])
 	if Sites.is_dock(site):
+		_refuel("The dockhand")
 		_toast.rpc("Tied up at the dock. Lower the ramp with the lever by the gangway and go shopping!")
 	else:
 		_toast.rpc("Anchor's down at %s. Lower the ramp and ring the bell when you're ready." % info["name"])
@@ -2480,6 +2576,86 @@ func _update_boat_visual(delta: float) -> void:
 	_wheel.get_node("Wheel").rotation.z = lerpf(_wheel.get_node("Wheel").rotation.z, rudder * 2.6, 1.0 - exp(-4.0 * delta))
 
 
+## A round dial gauge: E to F, a red band low down, a needle and a readout.
+## Faces local +z; `yaw` turns it to face its spot.
+func _build_fuel_gauge(pos: Vector3, yaw: float, r: float) -> Node3D:
+	var g := Node3D.new()
+	g.name = "FuelGauge"
+	g.position = pos
+	g.rotation.y = yaw
+	add_child(g)
+	var brass := Build.mat(Color(0.82, 0.62, 0.28), 0.3, 0.9)
+	var bezel := Build.cylinder_mesh(r * 1.15, r * 0.25, Color.WHITE, 28)
+	bezel.material_override = brass
+	bezel.rotation.x = PI / 2
+	g.add_child(bezel)
+	var face := Build.cylinder_mesh(r, r * 0.26, Color(0.96, 0.94, 0.86), 28)
+	face.rotation.x = PI / 2
+	face.position.z = 0.006
+	g.add_child(face)
+	# ticks round 270 degrees, the low quarter in red
+	for k in 11:
+		var a := lerpf(-2.35, 2.35, k / 10.0)
+		var tick := Build.box_mesh(Vector3(r * 0.04, r * (0.2 if k % 5 == 0 else 0.12), 0.01), Color(0.75, 0.1, 0.08) if k < 3 else Color(0.1, 0.08, 0.06))
+		tick.rotation.z = -a
+		tick.position = Vector3(sin(a), cos(a), 0) * r * 0.78 + Vector3(0, 0, r * 0.14)
+		g.add_child(tick)
+	for e in [["E", -2.35], ["F", 2.35]]:
+		var l := Label3D.new()
+		l.text = e[0]
+		l.font = UIKit.heading_font()
+		l.font_size = 64
+		l.outline_size = 0
+		l.modulate = Color(0.1, 0.08, 0.06)
+		l.pixel_size = r * 0.0028
+		var ea: float = e[1]
+		l.position = Vector3(sin(ea), cos(ea), 0) * r * 0.55 + Vector3(0, 0, r * 0.15)
+		g.add_child(l)
+	var title := Label3D.new()
+	title.name = "Readout"
+	title.font = UIKit.heading_font()
+	title.font_size = 64
+	title.outline_size = 0
+	title.modulate = Color(0.1, 0.08, 0.06)
+	title.pixel_size = r * 0.0022
+	title.position = Vector3(0, -r * 0.5, r * 0.15)
+	title.text = "FUEL"
+	g.add_child(title)
+	var pivot := Node3D.new()
+	pivot.name = "Needle"
+	pivot.position.z = r * 0.16
+	g.add_child(pivot)
+	var needle := Build.box_mesh(Vector3(r * 0.06, r * 0.72, 0.01), Color(0.8, 0.1, 0.08))
+	needle.position.y = r * 0.3
+	pivot.add_child(needle)
+	var hub := Build.cylinder_mesh(r * 0.09, 0.02, Color.WHITE, 12)
+	hub.material_override = brass
+	hub.rotation.x = PI / 2
+	hub.position.z = r * 0.16
+	g.add_child(hub)
+	var glass := Build.cylinder_mesh(r * 1.02, 0.01, Color.WHITE, 28)
+	glass.material_override = Build.glass(Color(0.85, 0.92, 1.0, 0.15))
+	glass.rotation.x = PI / 2
+	glass.position.z = r * 0.2
+	g.add_child(glass)
+	return g
+
+
+func _update_fuel_gauges(delta: float) -> void:
+	var frac := clampf(fuel / maxf(fuel_max(), 1.0), 0.0, 1.0)
+	var low := frac < 0.25
+	for g in _fuel_gauges:
+		var pivot := g.get_node("Needle") as Node3D
+		var want := -lerpf(-2.35, 2.35, frac)
+		# a little shiver from the engine while she's running
+		if sailing() and fuel > 0.0:
+			want += sin(Time.get_ticks_msec() * 0.03) * 0.015
+		pivot.rotation.z = lerp_angle(pivot.rotation.z, want, 1.0 - exp(-4.0 * delta))
+		var readout := g.get_node("Readout") as Label3D
+		readout.text = "FUEL %d L" % int(fuel)
+		readout.modulate = Color(0.8, 0.1, 0.05) if low and int(Time.get_ticks_msec() / 400) % 2 == 0 else Color(0.1, 0.08, 0.06)
+
+
 ## Compass bearing (degrees, 0 = north) of a direction on the sea.
 static func bearing_deg(dir: Vector2) -> int:
 	return int(round(fposmod(rad_to_deg(atan2(dir.x, -dir.y)), 360.0)))
@@ -2491,7 +2667,12 @@ func helm_readout() -> String:
 	])
 	var heading := bearing_deg(Vector2(sin(_vis_yaw), cos(_vis_yaw)))
 	var knots := absf(boat_speed) * 1.944
-	lines.append("%s    %.0f knots    heading %03d°" % [THROTTLE_NAMES[throttle + 1], knots, heading])
+	var telegraph: String = THROTTLE_NAMES[throttle + 1]
+	if fuel <= 0.0 and sailing():
+		telegraph = "TARP SAIL" if throttle > 0 else "BECALMED"
+	lines.append("%s    %.0f knots    heading %03d°    fuel %d / %d L" % [telegraph, knots, heading, int(fuel), int(fuel_max())])
+	if fuel <= 0.0 and sailing():
+		lines.append("OUT OF FUEL: [W] to keep sailing slowly, or [R] radio the tug ($%d)" % tow_fee())
 	if not sailing():
 		var why := sail_block_reason()
 		lines.append(why if not why.is_empty() else "Moored at %s. Ring her up with [W] to cast off." % Sites.site_name(site))
@@ -2561,6 +2742,7 @@ func get_save_data() -> Dictionary:
 		"whales_saved": whales_saved,
 		"has_shotgun": has_shotgun,
 		"shells": shells,
+		"fuel": fuel,
 		"curios": curios,
 		"metal_hauls": _metal_hauls,
 		"tide_number": tide_number,
@@ -2621,6 +2803,7 @@ func _load_from_save() -> bool:
 	boat_yaw = 0.0
 	_vis_pos = boat_pos
 	_boat_ready = true
+	fuel = clampf(float(w.get("fuel", fuel_max())), 0.0, fuel_max())
 	_site_salvage = w.get("site_salvage", {})
 	var items: Array = w.get("salvage", [])
 	for i in mini(items.size(), salvage.size()):
@@ -2650,6 +2833,7 @@ func _send_snapshot() -> void:
 		health, has_shotgun, gun_holder, gulls.state(),
 		site, sail_to, -1.0, ramp_down, shells, curios,
 		boat_pos, boat_yaw, boat_speed, throttle, helm_id, rudder, course_to, moor_t,
+		fuel,
 	]
 	for id in Net.roster.keys():
 		if id == 1:
@@ -2723,6 +2907,7 @@ func _snapshot(s: Array) -> void:
 	rudder = s[35]
 	course_to = s[36]
 	moor_t = s[37]
+	fuel = s[38]
 	if not _boat_ready:
 		_boat_ready = true
 		_vis_pos = boat_pos
@@ -2756,6 +2941,7 @@ func _process(delta: float) -> void:
 		_vis_pos = boat_pos
 		_boat_ready = multiplayer.is_server()
 	_update_boat_visual(delta)
+	_update_fuel_gauges(delta)
 	_animate_ramp(delta)
 	_update_store()
 	var rects := PackedVector4Array()

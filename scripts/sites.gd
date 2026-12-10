@@ -1,7 +1,8 @@
 class_name Sites
 ## Salvage spots the barge can sail to at high tide. Each has its own mix of
-## big salvage, pays a bit more the further out you go, and opens up once the
-## crew has hauled enough big stuff aboard.
+## big salvage, pays more the further it is from the fuel dock (so the good
+## stuff needs a bigger tank), and opens up once the crew has hauled enough
+## big stuff aboard.
 
 const SITES := [
 	{"id": 0, "name": "Mudlark Bay", "unlock": 0,
@@ -12,17 +13,17 @@ const SITES := [
 	{"id": 1, "name": "Bonehulk Shoal", "unlock": 3,
 		"blurb": "A graveyard of old fishing boats. Rowboats galore, and pianos (nobody knows why).",
 		"pool": ["rowboat", "rowboat", "rowboat", "rowboat", "piano", "piano", "car"],
-		"pay": 1.15, "finds": 1.2, "chart": Vector2(0.2, 0.42),
+		"pay": 1.15, "finds": 1.2, "chart": Vector2(0.75, 0.42),
 		"mud_dark": Color(0.38, 0.32, 0.23), "mud_light": Color(0.68, 0.59, 0.44)},
 	{"id": 2, "name": "Rustbucket Reach", "unlock": 8,
 		"blurb": "Where the scrapyard barge went down. Cars, safes and vending machines. Heavy metal.",
 		"pool": ["car", "car", "car", "safe", "safe", "vending", "vending", "vending"],
-		"pay": 1.3, "finds": 1.1, "chart": Vector2(0.8, 0.4),
+		"pay": 1.3, "finds": 1.1, "chart": Vector2(0.2, 0.35),
 		"mud_dark": Color(0.25, 0.22, 0.19), "mud_light": Color(0.46, 0.41, 0.34)},
 	{"id": 3, "name": "Saltmere Edge", "unlock": 15,
 		"blurb": "The drowned edge of old Saltmere town. Posh junk, posher money.",
 		"pool": ["piano", "piano", "safe", "safe", "safe", "vending", "car"],
-		"pay": 1.6, "finds": 1.3, "chart": Vector2(0.5, 0.13),
+		"pay": 1.6, "finds": 1.3, "chart": Vector2(0.55, 0.08),
 		"mud_dark": Color(0.27, 0.28, 0.2), "mud_light": Color(0.5, 0.5, 0.38)},
 	{"id": 4, "name": "Harbour Dock", "unlock": 0, "dock": true,
 		"blurb": "Tie up at the quay and shop at Harbour Supply Co. Nothing to dig here.",

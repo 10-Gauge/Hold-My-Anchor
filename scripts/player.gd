@@ -508,6 +508,8 @@ func _send_helm_input(active: bool) -> void:
 		telegraph = 1
 	elif Input.is_action_just_pressed("move_back"):
 		telegraph = -1
+	if Input.is_action_just_pressed("winch_up"):
+		world.rpc_id(1, "request_tow")
 	var anchor := Input.is_action_just_pressed("let_go")
 	if telegraph != 0 or anchor:
 		world.rpc_id(1, "helm_order", telegraph, anchor)
