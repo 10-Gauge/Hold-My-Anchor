@@ -64,7 +64,7 @@ func _ready() -> void:
 	dome.height = 1.0
 	_pile_mesh = MeshInstance3D.new()
 	_pile_mesh.mesh = dome
-	_pile_mesh.material_override = Build.mat(Color(0.66, 0.52, 0.3), 0.8, 0.0, Build.Pattern.STONE)
+	_pile_mesh.material_override = Build.mat(Color(0.78, 0.62, 0.36), 0.7, 0.0, Build.Pattern.STONE)
 	_pile_mesh.scale = Vector3(0.98, 0.55, 0.78)
 	_pile.add_child(_pile_mesh)
 	# glints of treasure poking out
@@ -74,12 +74,12 @@ func _ready() -> void:
 		var bit: MeshInstance3D
 		var c: Color = [Color(0.95, 0.78, 0.25), Color(0.85, 0.85, 0.9), Color(0.3, 0.6, 0.4), Color(0.7, 0.3, 0.25)][i % 4]
 		if i % 3 == 0:
-			bit = Build.cylinder_mesh(0.07, 0.02, c, 10)
+			bit = Build.cylinder_mesh(0.09, 0.025, c, 10)
 		else:
-			bit = Build.box_mesh(Vector3(0.12, 0.05, 0.08), c, 0.4)
+			bit = Build.box_mesh(Vector3(0.15, 0.06, 0.1), c, 0.4)
 		var bx := rng.randf_range(-0.4, 0.4)
 		var bz := rng.randf_range(-0.3, 0.3)
-		var dome_y := 0.25 * sqrt(maxf(0.0, 1.0 - (bx * bx) / 0.2 - (bz * bz) / 0.12))
+		var dome_y := 0.03 + 0.27 * sqrt(maxf(0.0, 1.0 - (bx * bx) / 0.2 - (bz * bz) / 0.12))
 		bit.position = Vector3(bx, dome_y, bz)
 		bit.rotation = Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(-PI, PI), 0)
 		_pile.add_child(bit)
@@ -98,7 +98,7 @@ func total() -> int:
 func _set_fill(k: float) -> void:
 	k = clampf(k, 0.0, 1.0)
 	_pile.visible = k > 0.0
-	_pile.position.y = lerpf(0.0, 0.42, sqrt(k))
+	_pile.position.y = lerpf(0.1, 0.48, sqrt(k))
 	_pile.scale = Vector3.ONE * lerpf(0.75, 1.0, k)
 
 

@@ -133,9 +133,13 @@ func _run() -> void:
 	await _capture("%02d_finds_crate" % i)
 	i += 1
 	var d0 = world.drones._drones[0]["node"]
+	for d in world.drones._drones:
+		var n: Node3D = d["node"]
+		if Vector2(n.global_position.x, n.global_position.z).length() > Vector2(d0.global_position.x, d0.global_position.z).length():
+			d0 = n
 	var away: Vector3 = d0.global_position - Vector3(0, d0.global_position.y, 0)
 	away = away.normalized() if away.length() > 0.1 else Vector3(1, 0, 0)
-	cam.global_position = d0.global_position + away * 3.0 + Vector3(0, 1.6, 0)
+	cam.global_position = d0.global_position + away * 2.6 + Vector3(0, 2.4, 0)
 	cam.look_at(d0.global_position, Vector3.UP)
 	await _wait(0.1)
 	await _capture("%02d_drone" % i)
