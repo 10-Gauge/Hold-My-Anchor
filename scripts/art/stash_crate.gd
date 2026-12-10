@@ -1,0 +1,137 @@
+extends Node3D
+## The finds crate on deck. Sailors (and drones) drop small finds in here;
+## it fills up with a glittering pile of junk and treasure, and every drop
+## arcs in with a clatter. Purely visual: the host keeps the money.
+
+const PILE_MAX := 160  # finds needed for a brimming crate
+const INNER := Vector3(0.9, 0.62, 0.7)
+
+var _pile: Node3D
+var _pile_mesh: MeshInstance3D
+var _total := 0
+var _flying: Array = []  # [node, from, to, t, dur]
+var _lid: Node3D
+var _lid_t := 0.0
+
+
+func _ready() -> void:
+	var wood := Color(0.52, 0.36, 0.22)
+	# open-topped crate: floor, four walls, corner posts, rope handles
+	var floor_mesh := Build.box_mesh(Vector3(1.05, 0.06, 0.85), wood.darkened(0.2))
+	floor_mesh.position.y = 0.03
+	add_child(floor_mesh)
+	for side in [[Vector3(0, 0.36, 0.42), Vector3(1.05, 0.64, 0.06)], [Vector3(0, 0.36, -0.42), Vector3(1.05, 0.64, 0.06)],
+			[Vector3(0.52, 0.36, 0), Vector3(0.06, 0.64, 0.85)], [Vector3(-0.52, 0.36, 0), Vector3(0.06, 0.64, 0.85)]]:
+		var wall := Build.box_mesh(side[1], wood)
+		wall.position = side[0]
+		add_child(wall)
+	for cx in [-1, 1]:
+		for cz in [-1, 1]:
+			var post := Build.box_mesh(Vector3(0.09, 0.7, 0.09), wood.darkened(0.3))
+			post.position = Vector3(cx * 0.52, 0.35, cz * 0.42)
+			add_child(post)
+	var band := Build.box_mesh(Vector3(1.1, 0.06, 0.9), Color(0.3, 0.3, 0.32), 0.4)
+	band.position.y = 0.55
+	add_child(Build.with_pattern(band, Build.Pattern.RUST))
+	# stencilled sign
+	var label := Label3D.new()
+	label.text = "FINDS"
+	label.font_size = 64
+	label.pixel_size = 0.004
+	label.outline_size = 0
+	label.modulate = Color(0.95, 0.9, 0.75, 0.9)
+	label.position = Vector3(0, 0.33, -0.455)
+	label.rotation.y = PI
+	add_child(label)
+	# lid propped open behind it
+	_lid = Node3D.new()
+	_lid.position = Vector3(0, 0.68, 0.43)
+	add_child(_lid)
+	var lid := Build.box_mesh(Vector3(1.1, 0.05, 0.86), wood.darkened(0.1))
+	lid.position = Vector3(0, 0.0, 0.43)
+	_lid.add_child(lid)
+	_lid.rotation.x = -1.9
+
+	# the pile inside: a squashed dome that rises as the crate fills
+	_pile = Node3D.new()
+	add_child(_pile)
+	var dome := SphereMesh.new()
+	dome.radius = 0.5
+	dome.height = 1.0
+	_pile_mesh = MeshInstance3D.new()
+	_pile_mesh.mesh = dome
+	_pile_mesh.material_override = Build.mat(Color(0.62, 0.5, 0.3), 0.6, 0.3)
+	_pile_mesh.scale = Vector3(1.85, 0.5, 1.45)
+	_pile.add_child(_pile_mesh)
+	# glints of treasure poking out
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	for i in 14:
+		var bit: MeshInstance3D
+		var c: Color = [Color(0.95, 0.78, 0.25), Color(0.85, 0.85, 0.9), Color(0.3, 0.6, 0.4), Color(0.7, 0.3, 0.25)][i % 4]
+		if i % 3 == 0:
+			bit = Build.cylinder_mesh(0.07, 0.02, c, 10)
+		else:
+			bit = Build.box_mesh(Vector3(0.12, 0.05, 0.08), c, 0.4)
+		bit.position = Vector3(rng.randf_range(-0.35, 0.35), 0.22, rng.randf_range(-0.27, 0.27))
+		bit.rotation = Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(-PI, PI), 0)
+		_pile.add_child(bit)
+	_set_fill(0.0)
+
+
+func set_total(n: int) -> void:
+	_total = n
+	_set_fill(float(n) / PILE_MAX)
+
+
+func total() -> int:
+	return _total
+
+
+func _set_fill(k: float) -> void:
+	k = clampf(k, 0.0, 1.0)
+	_pile.visible = k > 0.0
+	_pile.position.y = lerpf(0.0, 0.42, sqrt(k))
+	_pile.scale = Vector3.ONE * lerpf(0.75, 1.0, k)
+
+
+## Little things arcing in from someone's bag (or a drone).
+func receive(from: Vector3, count: int, new_total: int) -> void:
+	var shown := clampi(count, 1, 8)
+	for i in shown:
+		var bit := Build.box_mesh(Vector3(0.1, 0.06, 0.08), [Color(0.95, 0.78, 0.25), Color(0.75, 0.75, 0.8), Color(0.55, 0.35, 0.2)][i % 3], 0.4)
+		get_parent().add_child(bit)
+		bit.global_position = from
+		var to := global_position + Vector3(randf_range(-0.25, 0.25), 0.5, randf_range(-0.2, 0.2))
+		_flying.append([bit, from, to, -i * 0.07, 0.45])
+	_lid_t = 0.4
+	get_tree().create_timer(0.45 + shown * 0.07).timeout.connect(func() -> void:
+		set_total(new_total)
+		Sfx.play("thud", global_position, -4.0)
+		Sfx.play("coin", global_position, -6.0)
+		Fx.sparkle(get_parent(), global_position + Vector3(0, 0.8, 0)))
+
+
+func _process(delta: float) -> void:
+	for i in range(_flying.size() - 1, -1, -1):
+		var f: Array = _flying[i]
+		f[3] += delta
+		var t: float = f[3] / f[4]
+		var node: Node3D = f[0]
+		if t < 0.0:
+			node.visible = false
+			continue
+		node.visible = true
+		var a: Vector3 = f[1]
+		var b: Vector3 = f[2]
+		var p := a.lerp(b, minf(t, 1.0))
+		p.y += sin(minf(t, 1.0) * PI) * 1.2
+		node.global_position = p
+		node.rotation += Vector3(9, 7, 5) * delta
+		if t >= 1.0:
+			node.queue_free()
+			_flying.remove_at(i)
+	# lid gives a little rattle when things land
+	if _lid_t > 0.0:
+		_lid_t -= delta
+		_lid.rotation.x = -1.9 + sin(_lid_t * 40.0) * 0.06 * _lid_t

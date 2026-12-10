@@ -10,12 +10,20 @@ const SceneryScript := preload("res://scripts/art/scenery.gd")
 const FindsScript := preload("res://scripts/finds.gd")
 const HudScript := preload("res://scripts/ui/hud.gd")
 const ShopMenu := preload("res://scripts/ui/shop_menu.gd")
+const JunkHeap := preload("res://scripts/art/junk_heap.gd")
+const StashCrate := preload("res://scripts/art/stash_crate.gd")
+const DronesScript := preload("res://scripts/drones.gd")
 
 const DECK_Y := 2.0
 const BARGE_SIZE := Vector3(10.0, 2.0, 16.0)
 const CRANE_POS := Vector3(0.0, DECK_Y, -5.0)
 const BELL_POS := Vector3(-1.15, DECK_Y + 1.5, -2.0)
 const SHOP_POS := Vector3(-4.25, DECK_Y + 1.1, 2.6)
+const STASH_POS := Vector3(3.95, DECK_Y + 0.02, -2.5)
+const HEAP_POS := Vector3(0.2, DECK_Y + 0.05, 6.75)
+const STASH_REACH := 2.4
+const DOCK_POS := Vector3(-2.8, DECK_Y + 2.55, -1.2)  # drone pads on the wheelhouse roof
+const HEAP_PER_HAUL := 3
 const SNAPSHOT_RATE := 20.0
 const DIG_COOLDOWN_MS := 300
 const DIG_REACH := 4.0
@@ -73,6 +81,10 @@ var hauls := 0
 var playtime := 0.0
 var hook_holder := 0  # peer holding the hook to guide it, 0 = nobody
 var upgrades: Dictionary = {}  # track id -> level
+var finds_stashed := 0  # all-time small finds in the crate
+var heap: JunkHeap
+var stash_crate: StashCrate
+var drones: DronesScript
 
 var tide_state := "high"  # high, draining, low, flooding
 var tide_time_left := 0.0
@@ -102,6 +114,12 @@ var _known_peers: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
 var _shop: Control
 var _pick_cooldown := 0.0
+var _waves_player: AudioStreamPlayer
+var _winch_player: AudioStreamPlayer3D
+var _last_rope := 0.0
+var _groan_cd := 0.0
+var _gull_cd := 4.0
+var _heap_ready := false
 
 # client-side smoothing targets
 var _net_hook_xf := Transform3D()
@@ -114,6 +132,23 @@ func _ready() -> void:
 	add_child(SceneryScript.new())
 	_build_tide_water()
 	_build_bell_and_shop()
+	stash_crate = StashCrate.new()
+	stash_crate.name = "StashCrate"
+	stash_crate.position = STASH_POS
+	stash_crate.rotation.y = -PI / 2
+	add_child(stash_crate)
+	add_child(Build.static_collider(Vector3(1.0, 0.7, 1.1), STASH_POS + Vector3(0, 0.35, 0), "StashCollider"))
+	drones = DronesScript.new()
+	drones.name = "Drones"
+	drones.world = self
+	drones.dock_pos = DOCK_POS
+	drones.stash_pos = STASH_POS
+	add_child(drones)
+	heap = JunkHeap.new()
+	heap.name = "JunkHeap"
+	heap.position = HEAP_POS
+	add_child(heap)
+	_ambience()
 
 	hud = HudScript.new()
 	hud.name = "HUD"
@@ -237,7 +272,7 @@ func _build_bell_and_shop() -> void:
 
 
 func _in_drop_zone(p: Vector3) -> bool:
-	return absf(p.x) < 3.6 and p.z > -0.1 and p.z < 7.1 and p.y > DECK_Y - 0.5 and p.y < DECK_Y + 4.0
+	return absf(p.x) < 3.6 and p.z > -0.1 and p.z < 5.3 and p.y > DECK_Y - 0.5 and p.y < DECK_Y + 4.0
 
 
 func on_deck(p: Vector3) -> bool:
@@ -289,6 +324,37 @@ func nearest_buried(pos: Vector3, reach: float) -> int:
 			best_d = d
 			best = i
 	return best
+
+
+## Host: a drone snatched a find. Returns what it's worth (0 if gone).
+func drone_grab(index: int) -> int:
+	if not finds.is_available(index):
+		return 0
+	var v := finds.find_value(index)
+	_find_taken.rpc(index)
+	return v
+
+
+## Host: a drone dropped its load in the crate.
+func drone_deliver(from: Vector3, count: int, worth: int) -> void:
+	money += worth
+	_tide_finds += count
+	finds_stashed += count
+	_stashed.rpc(from, count, finds_stashed, worth)
+
+
+func drones_state() -> Array:
+	return drones.state()
+
+
+func apply_drones_state(s: Array) -> void:
+	drones.apply_state(s)
+
+
+func near_stash(pos: Vector3) -> bool:
+	var flat := pos - STASH_POS
+	flat.y = 0
+	return flat.length() < STASH_REACH and pos.y > DECK_Y - 0.3
 
 
 func near_shop(pos: Vector3) -> bool:
@@ -363,6 +429,7 @@ func _physics_process(delta: float) -> void:
 	crane.server_step(delta)
 	_server_hook_guiding()
 	_server_check_break_free()
+	drones.server_step(delta)
 	_check_accum += delta
 	if _check_accum >= 0.25:
 		_check_accum = 0.0
@@ -403,6 +470,8 @@ func _server_tide(delta: float) -> void:
 			tide_time_left = FLOOD_SECONDS
 			tide_total = FLOOD_SECONDS
 			_toast.rpc("Here comes the sea! Everyone back aboard!")
+			_fx.rpc("whistle", Vector3.ZERO)
+			_banner.rpc("HERE COMES THE SEA!", "Everyone back aboard")
 		"flooding":
 			_end_tide()
 
@@ -429,6 +498,8 @@ func _begin_low_tide() -> void:
 	_finds_count = int(Upgrades.value("sonar", int(upgrades.get("sonar", 0))))
 	_spawn_finds.rpc(_finds_seed, _finds_count)
 	_toast.rpc(BARKS_TIDE_OUT.pick_random())
+	_fx.rpc("horn", Vector3.ZERO)
+	_banner.rpc("LOW TIDE!", "Dig, haul, grab everything")
 
 
 func _end_tide() -> void:
@@ -546,12 +617,14 @@ func _server_check_delivery() -> void:
 			msg += " ...and $%d inside it!" % bonus
 		_toast.rpc(msg)
 		_fx.rpc("confetti", s.global_position + Vector3(0, 1.0, 0))
+		_cash_pop.rpc(s.global_position + Vector3(0, 2.0, 0), s.value + bonus)
 		get_tree().create_timer(2.5).timeout.connect(_stow_delivered.bind(i))
 		save_now(false)
 
 
 func _stow_delivered(i: int) -> void:
 	var s := salvage[i]
+	_fx.rpc("stow", s.global_position)
 	if crane.attached == s:
 		crane.detach()
 	s.freeze = true
@@ -565,11 +638,13 @@ func _server_check_stash() -> void:
 		if int(bag[0]) == 0:
 			continue
 		var p := player_node(id)
-		if p == null or not on_deck(p.global_position):
+		if p == null or not near_stash(p.global_position):
 			continue
 		money += int(bag[1])
 		_tide_finds += int(bag[0])
-		_toast.rpc("%s stashed %d finds aboard (+$%d)" % [Net.player_name(id), bag[0], bag[1]])
+		finds_stashed += int(bag[0])
+		_toast.rpc("%s stashed %d finds in the crate (+$%d)" % [Net.player_name(id), bag[0], bag[1]])
+		_stashed.rpc(p.global_position + Vector3(0, 1.2, 0), int(bag[0]), finds_stashed, int(bag[1]))
 		_bags[id] = [0, 0]
 		_bag_update.rpc_id(id, 0, 0)
 
@@ -582,6 +657,7 @@ func _on_salvage_broke_free(i: int) -> void:
 func _apply_upgrades() -> void:
 	crane.capacity_kg = Upgrades.value("crane", int(upgrades.get("crane", 0))) * 1000.0
 	crane.winch_speed = Upgrades.value("winch", int(upgrades.get("winch", 0)))
+	drones.set_level(int(upgrades.get("drone", 0)))
 	if _shop != null and is_instance_valid(_shop):
 		_shop.refresh(money, upgrades)
 
@@ -639,7 +715,7 @@ func request_interact() -> void:
 		if tide_state == "high":
 			start_draining()
 			_toast.rpc("%s rang the tide bell! DING DING DING" % who)
-			_fx.rpc("sparkle", BELL_POS + Vector3(0.22, 0.1, 0))
+			_fx.rpc("bell", BELL_POS + Vector3(0.22, 0.1, 0))
 		elif tide_state == "low":
 			_private_toast.rpc_id(id, "The tide's already out. Get haulin'!")
 		return
@@ -650,12 +726,14 @@ func request_interact() -> void:
 	if crane.attached != null:
 		crane.detach()
 		_toast.rpc("%s unclipped the hook." % who)
+		_fx.rpc("clunk", crane.hook.global_position)
 		return
 	for s in salvage:
 		if s.active and s.tow_ring_exposed() and crane.hook.global_position.distance_to(s.attach_point_global()) < CLIP_REACH:
 			hook_holder = 0
 			crane.attach(s)
 			_toast.rpc("%s: %s" % [who, BARKS_HOOKED.pick_random()])
+			_fx.rpc("clunk", crane.hook.global_position)
 			return
 	hook_holder = 0 if hook_holder == id else id
 
@@ -668,6 +746,7 @@ func request_let_go() -> void:
 	if id == crane.operator_id and crane.attached != null:
 		crane.detach()
 		_toast.rpc("%s let go of the load. Stand clear!" % Net.player_name(id))
+		_fx.rpc("clunk", crane.hook.global_position)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -718,7 +797,7 @@ func request_pick(index: int) -> void:
 		var now := Time.get_ticks_msec()
 		if now - int(_last_full_msg_ms.get(id, 0)) > 4000:
 			_last_full_msg_ms[id] = now
-			_private_toast.rpc_id(id, "Your bag's full! Stash it aboard the barge.")
+			_private_toast.rpc_id(id, "Your bag's full! Empty it into the finds crate on deck.")
 		return
 	var v := finds.find_value(index)
 	_bags[id] = [int(bag[0]) + 1, int(bag[1]) + v]
@@ -742,7 +821,7 @@ func request_buy(track_id: String) -> void:
 	_upgrades_state.rpc(upgrades)
 	var t := Upgrades.track(track_id)
 	_toast.rpc("%s bought %s! (%s)" % [Net.player_name(_sender()), Upgrades.tier_name(track_id, level + 1), t.get("name", "")])
-	_fx.rpc("sparkle", SHOP_POS + Vector3(0.2, 0.4, 0))
+	_fx.rpc("buy", SHOP_POS + Vector3(0.2, 0.4, 0))
 	save_now(false)
 
 
@@ -751,6 +830,17 @@ func request_buy(track_id: String) -> void:
 @rpc("authority", "call_local", "reliable")
 func _toast(text: String) -> void:
 	hud.toast(text)
+	Sfx.play_ui("toast", -14.0)
+
+
+@rpc("authority", "call_local", "reliable")
+func _banner(title: String, subtitle: String) -> void:
+	hud.banner(title, subtitle)
+
+
+@rpc("authority", "call_local", "reliable")
+func _cash_pop(pos: Vector3, amount: int) -> void:
+	Fx.cash_text(self, pos, amount)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -761,10 +851,63 @@ func _private_toast(text: String) -> void:
 @rpc("authority", "call_local", "reliable")
 func _fx(kind: String, pos: Vector3) -> void:
 	match kind:
-		"splash": Fx.splash(self, pos)
-		"sparkle": Fx.sparkle(self, pos)
-		"confetti": Fx.confetti(self, pos)
-		"dust": Fx.dust(self, pos)
+		"splash":
+			Fx.splash(self, pos)
+			Sfx.play("schlorp", pos)
+			Sfx.play("splash", pos, -3.0)
+			_shake_near(pos, 0.55)
+		"sparkle":
+			Fx.sparkle(self, pos)
+			Sfx.play("coin", pos, -4.0)
+		"confetti":
+			Fx.confetti(self, pos)
+			Sfx.play("clunk", pos)
+			Sfx.play("cash", pos, 0.0, 0.0)
+			_shake_near(pos, 0.35)
+		"dust":
+			Fx.dust(self, pos)
+		"bell":
+			Fx.sparkle(self, pos)
+			Sfx.play("bell", pos, 2.0, 0.0)
+		"clunk":
+			Sfx.play("clunk", pos, -2.0)
+		"horn":
+			Sfx.play("horn", null, -2.0, 0.0)
+		"whistle":
+			Sfx.play("whistle", null, -4.0, 0.0)
+		"buy":
+			Fx.sparkle(self, pos)
+			Sfx.play("buy", null, -2.0, 0.0)
+			Sfx.play("cash", pos, -4.0)
+		"stow":
+			Fx.dust(self, pos)
+			Sfx.play("thud", pos, -2.0)
+
+
+@rpc("authority", "call_local", "reliable")
+func _stashed(from: Vector3, count: int, total: int, worth: int) -> void:
+	stash_crate.receive(from, count, total)
+	Fx.cash_text(self, STASH_POS + Vector3(0, 1.6, 0), worth)
+
+
+## Camera shake for the local sailor, stronger the closer they are.
+func _shake_near(pos: Vector3, strength: float) -> void:
+	var me := local_player()
+	if me == null:
+		return
+	var d := me.global_position.distance_to(pos)
+	me.add_shake(strength * clampf(1.0 - d / 25.0, 0.0, 1.0))
+
+
+func _ambience() -> void:
+	var waves := AudioStreamPlayer.new()
+	waves.stream = Sfx.stream("waves")
+	waves.bus = "SFX"
+	waves.volume_db = -16.0
+	add_child(waves)
+	_waves_player = waves
+	waves.play()
+	_winch_player = Sfx.attach_loop("winch", crane, -8.0)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -790,6 +933,10 @@ func _clear_finds() -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _find_taken(index: int) -> void:
+	if finds.is_available(index):
+		var at := finds.position_of(index)
+		Sfx.play("pop", at, -6.0, 0.15)
+		Fx.pickup(self, at + Vector3(0, 0.2, 0))
 	finds.take(index)
 
 
@@ -817,6 +964,7 @@ func _wash_aboard() -> void:
 @rpc("authority", "call_local", "reliable")
 func _tide_report(text: String) -> void:
 	hud.show_report(text)
+	Sfx.play("fanfare", null, -2.0, 0.0)
 
 
 func on_hand_signal(who: String, text: String) -> void:
@@ -863,6 +1011,7 @@ func get_save_data() -> Dictionary:
 	return {
 		"money": money,
 		"hauls": hauls,
+		"finds_stashed": finds_stashed,
 		"tide_number": tide_number,
 		"upgrades": upgrades,
 		"crane": {"yaw": crane.yaw, "boom": crane.boom_length, "rope": crane.rope_length},
@@ -893,6 +1042,8 @@ func _load_from_save() -> bool:
 		return false
 	money = int(w.get("money", 0))
 	hauls = int(w.get("hauls", 0))
+	finds_stashed = int(w.get("finds_stashed", 0))
+	stash_crate.set_total(finds_stashed)
 	tide_number = int(w.get("tide_number", 0))
 	var saved_upgrades: Dictionary = w.get("upgrades", {})
 	upgrades = {}
@@ -941,6 +1092,7 @@ func _send_snapshot() -> void:
 		crane.yaw, crane.boom_length, crane.rope_length, crane.hook.global_transform,
 		items, attached_index, crane.operator_id, hook_holder, crane.tension_kg, crane.stalled,
 		money, hauls, tide_state, tide_time_left, tide_total, tide_number,
+		finds_stashed, drones_state(),
 	]
 	for id in Net.roster.keys():
 		if id == 1:
@@ -985,6 +1137,11 @@ func _snapshot(s: Array) -> void:
 	tide_time_left = s[13]
 	tide_total = s[14]
 	tide_number = s[15]
+	if s[16] != finds_stashed:
+		finds_stashed = s[16]
+		if stash_crate.total() == 0 or absi(stash_crate.total() - finds_stashed) > 12:
+			stash_crate.set_total(finds_stashed)
+	apply_drones_state(s[17])
 	if not _has_snapshot:
 		_has_snapshot = true
 		crane.hook.global_transform = _net_hook_xf
@@ -1005,6 +1162,46 @@ func _process(delta: float) -> void:
 				salvage[i].global_transform = salvage[i].global_transform.interpolate_with(_net_salvage_xf[i], t)
 	_local_pickups(delta)
 	_update_hud()
+	_update_heap()
+	_update_audio(delta)
+
+
+func _update_heap() -> void:
+	var target := hauls * HEAP_PER_HAUL
+	if not _heap_ready:
+		if multiplayer.is_server() or _has_snapshot:
+			heap.set_count(target)
+			_heap_ready = true
+		return
+	if target > heap.count():
+		heap.grow_to(target)
+
+
+func _update_audio(delta: float) -> void:
+	# winch whine follows the rope moving; groans when it's straining
+	var rope_speed := absf(crane.rope_length - _last_rope) / maxf(delta, 0.0001)
+	_last_rope = crane.rope_length
+	if _winch_player != null:
+		var on := rope_speed > 0.15 or (crane.operator_id != 0 and crane.stalled)
+		if on and not _winch_player.playing:
+			_winch_player.play()
+		elif not on and _winch_player.playing:
+			_winch_player.stop()
+		var strain := clampf(crane.tension_kg / maxf(crane.capacity_kg, 1.0), 0.0, 1.0)
+		_winch_player.pitch_scale = lerpf(1.15, 0.75, strain)
+	_groan_cd -= delta
+	if crane.stalled and _groan_cd <= 0.0:
+		_groan_cd = 2.2
+		Sfx.play("groan", crane.hook.global_position, -2.0)
+	# gulls overhead now and then
+	_gull_cd -= delta
+	if _gull_cd <= 0.0:
+		_gull_cd = randf_range(6.0, 16.0)
+		var me := local_player()
+		var around := me.global_position if me != null else Vector3.ZERO
+		Sfx.play("gull", around + Vector3(randf_range(-25, 25), 14, randf_range(-25, 25)), -6.0, 0.2)
+	# the shanty speeds up in the last minute of a tide
+	Sfx.music_tempo(1.12 if tide_state == "low" and tide_time_left < 60.0 else 1.0)
 
 
 ## The local sailor hoovers up finds they walk over (the host has the final say).
@@ -1054,6 +1251,8 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	var pos := me.global_position
 	if near_shop(pos):
 		return "[E] Browse the shop"
+	if near_stash(pos) and my_bag_count == 0:
+		return "The finds crate. Walk up to it with a full bag to empty it."
 	if crane.operator_id == 0 and pos.distance_to(crane.cab_seat_global()) < CAB_REACH:
 		return "[E] Climb into the crane cab"
 	var hand := me.hand_position()
@@ -1081,5 +1280,5 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return "[Click] Dig the %s   ·   %.1f t stuck vs %.1f t crane (%s)   ·   %d%% dug, %s" % [
 			s.item_name, stuck, crane.capacity_kg / 1000.0, verdict, int(s.dig * 100.0), ring]
 	if my_bag_count >= bag_capacity() and tide_state == "low":
-		return "Bag full! Head back aboard to stash it."
+		return "Bag full! Empty it into the FINDS crate by the ramp."
 	return ""

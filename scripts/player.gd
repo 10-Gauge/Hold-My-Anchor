@@ -32,6 +32,8 @@ var _walk_amount := 0.0
 var _last_anim_pos := Vector3.ZERO
 var _dig_t := 0.0
 var _t := 0.0
+var _shake := 0.0
+var _last_step := 0
 const DIG_ANIM_TIME := 0.45
 
 
@@ -81,6 +83,34 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	_animate(delta)
+	_footsteps()
+	if camera != null:
+		_shake = maxf(_shake - delta * 1.6, 0.0)
+		var k := _shake * _shake
+		camera.h_offset = (sin(_t * 47.0) + sin(_t * 31.0)) * 0.08 * k
+		camera.v_offset = (sin(_t * 53.0 + 1.0) + sin(_t * 23.0)) * 0.08 * k
+
+
+## Screen shake (0..1). Adds up, so a big bang on top of digging hits harder.
+func add_shake(amount: float) -> void:
+	_shake = clampf(_shake + amount, 0.0, 1.0)
+
+
+func _footsteps() -> void:
+	# one step per half walk cycle: squelch on mud, clomp on deck
+	var step := int(floor(_walk_phase / PI))
+	if step != _last_step:
+		_last_step = step
+		if _walk_amount > 0.35 and is_on_floor_ish():
+			var on_deck: bool = world != null and world.on_deck(global_position)
+			if on_deck:
+				Sfx.play("thud", global_position, -20.0, 0.2)
+			else:
+				Sfx.play("dig", global_position, -18.0, 0.25)
+
+
+func is_on_floor_ish() -> bool:
+	return is_on_floor() if is_multiplayer_authority() else absf(global_position.y - _last_anim_pos.y) < 0.05
 
 
 func _build_body() -> void:
@@ -265,4 +295,10 @@ func play_dig() -> void:
 	var spot := global_position - global_transform.basis.z * 0.9 + Vector3(0, 0.15, 0)
 	get_tree().create_timer(DIG_ANIM_TIME * 0.55).timeout.connect(func() -> void:
 		if is_inside_tree():
-			Fx.mud(get_parent(), spot))
+			Fx.mud(get_parent(), spot)
+			Fx.mud_chunks(get_parent(), spot)
+			Sfx.play("dig", spot, 0.0, 0.12)
+			if randf() < 0.35:
+				Sfx.play("grunt", global_position + Vector3(0, 1.5, 0), -4.0, 0.2, "Voice")
+			if is_multiplayer_authority():
+				add_shake(0.12))

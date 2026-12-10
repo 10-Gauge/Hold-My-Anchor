@@ -99,3 +99,46 @@ static func confetti(parent: Node, pos: Vector3) -> void:
 	_burst(parent, pos, 80, 2.5, _flake_mesh(0.12),
 		_grad([Color(0.95, 0.3, 0.25), Color(0.98, 0.8, 0.2), Color(0.3, 0.7, 0.4), Color(0.25, 0.55, 0.9)]),
 		Vector2(5.0, 10.0), 40.0, Vector3(0, -5, 0), Vector2(0.7, 1.4))
+
+
+## Chunky clods that bounce off the mud, on top of the spray.
+static func mud_chunks(parent: Node, pos: Vector3) -> void:
+	var p := _burst(parent, pos, 6, 1.1, _flake_mesh(0.16),
+		_grad([Color(0.2, 0.14, 0.09), Color(0.32, 0.24, 0.16)]),
+		Vector2(2.0, 3.5), 45.0, Vector3(0, -14, 0), Vector2(0.7, 1.4))
+	p.collision_mode = CPUParticles3D.COLLISION_DISABLED
+
+
+## A little puff and twinkle when a find is picked up.
+static func pickup(parent: Node, pos: Vector3) -> void:
+	_burst(parent, pos, 10, 0.5, _blob_mesh(0.04, true),
+		_grad([Color(1.0, 0.95, 0.6), Color(1.0, 0.8, 0.3)]),
+		Vector2(1.2, 2.4), 80.0, Vector3(0, -2, 0), Vector2(0.6, 1.2))
+
+
+## "+$600" floating up from where the money was made.
+static func cash_text(parent: Node, pos: Vector3, amount: int) -> void:
+	if amount <= 0:
+		return
+	var label := Label3D.new()
+	label.text = "+$%d" % amount
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.font_size = 96 if amount >= 100 else 64
+	label.pixel_size = 0.006
+	label.outline_size = 22
+	label.modulate = Color(1.0, 0.85, 0.25)
+	label.outline_modulate = Color(0.25, 0.12, 0.02)
+	var font = UIKit.heading_font()
+	if font != null:
+		label.font = font
+	parent.add_child(label)
+	label.global_position = pos
+	label.scale = Vector3.ONE * 0.2
+	var tw := label.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(label, "scale", Vector3.ONE * 1.15, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(label, "global_position", pos + Vector3(0, 1.6, 0), 1.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_property(label, "modulate:a", 0.0, 0.4)
+	tw.tween_property(label, "outline_modulate:a", 0.0, 0.4)
+	tw.chain().tween_callback(label.queue_free)

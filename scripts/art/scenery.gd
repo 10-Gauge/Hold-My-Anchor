@@ -353,26 +353,29 @@ func _rail_run(parent: Node3D, a: Vector3, b: Vector3, color: Color) -> void:
 
 
 func _build_drop_zone(barge: Node3D) -> void:
-	var center := Vector3(0, DECK_Y + 0.07, 3.5)
-	var size := 7.0
+	# striped box on the deck; the stern behind it is where the junk heap grows
+	var center := Vector3(0, DECK_Y + 0.07, 2.6)
+	var sx := 7.0
+	var sz := 5.2
 	var stripes := Node3D.new()
 	stripes.name = "DropZone"
 	stripes.position = center
 	barge.add_child(stripes)
-	var n := 14
 	for side in 4:
+		var length := sx if side < 2 else sz
+		var n := int(round(length / 0.5))
 		for i in n:
 			var color := Color(0.98, 0.78, 0.15) if i % 2 == 0 else Color(0.12, 0.12, 0.12)
-			var seg := Build.box_mesh(Vector3(size / n, 0.02, 0.3), color, 0.6)
-			var along := -size * 0.5 + (i + 0.5) * size / n
+			var seg := Build.box_mesh(Vector3(length / n, 0.02, 0.3), color, 0.6)
+			var along := -length * 0.5 + (i + 0.5) * length / n
 			match side:
-				0: seg.position = Vector3(along, 0, -size * 0.5)
-				1: seg.position = Vector3(along, 0, size * 0.5)
+				0: seg.position = Vector3(along, 0, -sz * 0.5)
+				1: seg.position = Vector3(along, 0, sz * 0.5)
 				2:
-					seg.position = Vector3(-size * 0.5, 0, along)
+					seg.position = Vector3(-sx * 0.5, 0, along)
 					seg.rotation.y = PI / 2
 				3:
-					seg.position = Vector3(size * 0.5, 0, along)
+					seg.position = Vector3(sx * 0.5, 0, along)
 					seg.rotation.y = PI / 2
 			stripes.add_child(seg)
 	var label := Label3D.new()
@@ -381,7 +384,7 @@ func _build_drop_zone(barge: Node3D) -> void:
 	label.outline_size = 0
 	label.pixel_size = 0.006
 	label.rotation_degrees = Vector3(-90, 0, 0)
-	label.position = Vector3(0, 0.02, 2.9)
+	label.position = Vector3(0, 0.02, 2.0)
 	label.modulate = Color(0.98, 0.78, 0.15, 0.85)
 	stripes.add_child(label)
 

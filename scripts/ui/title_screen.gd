@@ -6,6 +6,17 @@ signal host_requested(save_id: String)
 signal join_requested(address: String)
 
 const SettingsMenu := preload("res://scripts/ui/settings_menu.gd")
+const TitleLogo := preload("res://scripts/ui/title_logo.gd")
+
+const VIGNETTE := """
+shader_type canvas_item;
+void fragment() {
+	float d = distance(UV * vec2(1.6, 1.0), vec2(1.0, 0.45));
+	float v = smoothstep(0.45, 1.25, d) * 0.7;
+	float left = (1.0 - smoothstep(0.0, 0.5, UV.x)) * 0.5;
+	COLOR = vec4(0.05, 0.03, 0.06, max(v, left));
+}
+"""
 
 var _screen: Control
 var _status: Label
@@ -29,23 +40,15 @@ func set_status(text: String) -> void:
 
 
 func _build_backdrop() -> void:
-	# the 3D harbour scene shows through; just darken the left side for the menu
-	var shade := TextureRect.new()
-	var grad := Gradient.new()
-	grad.set_color(0, Color(0.03, 0.05, 0.08, 0.78))
-	grad.set_color(1, Color(0.03, 0.05, 0.08, 0.0))
-	var tex := GradientTexture2D.new()
-	tex.gradient = grad
-	tex.fill_from = Vector2(0, 0)
-	tex.fill_to = Vector2(1, 0)
-	tex.width = 256
-	tex.height = 8
-	shade.texture = tex
-	shade.stretch_mode = TextureRect.STRETCH_SCALE
-	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	shade.anchor_right = 0.6
-	shade.anchor_bottom = 1.0
+	# the 3D harbour scene shows through; a painted vignette frames it
+	var shade := ColorRect.new()
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mat := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = VIGNETTE
+	mat.shader = sh
+	shade.material = mat
 	add_child(shade)
 	var version := UIKit.label("Prototype build", 13, UIKit.MUTED)
 	version.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -62,6 +65,16 @@ func _swap(screen: Control) -> void:
 	_screen = screen
 	add_child(screen)
 	_status.text = ""
+	# sub-screens pop in like a sign swinging into view
+	if screen is CenterContainer and screen.get_child_count() > 0:
+		var panel: Control = screen.get_child(0)
+		panel.modulate.a = 0.0
+		panel.scale = Vector2(0.9, 0.9)
+		panel.resized.connect(func() -> void: panel.pivot_offset = panel.size * 0.5)
+		var tw := panel.create_tween()
+		tw.tween_property(panel, "modulate:a", 1.0, 0.15)
+		tw.parallel().tween_property(panel, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		Sfx.play_ui("thud", -10.0)
 
 
 # --- Main menu --------------------------------------------------------------------
@@ -69,40 +82,75 @@ func _swap(screen: Control) -> void:
 func show_main() -> void:
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var box := UIKit.vbox(10)
-	box.custom_minimum_size = Vector2(440, 0)
-	box.anchor_top = 0.5
-	box.anchor_bottom = 0.5
-	box.offset_left = 90
-	box.grow_vertical = Control.GROW_DIRECTION_BOTH
-	root.add_child(box)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	var logo := UIKit.title("HOLD MY\nANCHOR", 72)
-	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	box.add_child(logo)
-	var tag := UIKit.label("Plan at high tide. Race the sea at low tide.", 19, UIKit.TEXT)
-	box.add_child(tag)
-	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 18)
-	box.add_child(spacer)
+	var logo: Control = TitleLogo.new()
+	logo.position = Vector2(50, 36)
+	root.add_child(logo)
+
+	# the menu is a wooden signboard hanging off the logo's ribbon
+	var ropes := _Ropes.new()
+	root.add_child(ropes)
+	var board := UIKit.panel(400)
+	board.position = Vector2(110, 360)
+	root.add_child(board)
+	ropes.board = board
+	var box := UIKit.vbox(10)
+	board.add_child(box)
 
 	var recent := Saves.most_recent()
-	var first: Button
+	var buttons: Array[Button] = []
 	if not recent.is_empty():
-		first = UIKit.button("Continue  (%s)" % recent.get("name", "?"), func() -> void: host_requested.emit(str(recent["id"])))
-		box.add_child(first)
-	var new_btn := UIKit.button("New Game", show_new_game)
-	box.add_child(new_btn)
-	if first == null:
-		first = new_btn
+		buttons.append(UIKit.button("Continue: %s" % recent.get("name", "?"), func() -> void: host_requested.emit(str(recent["id"]))))
+	buttons.append(UIKit.button("New Game", show_new_game))
 	var load_btn := UIKit.button("Load Game", show_load_game)
 	load_btn.disabled = recent.is_empty()
-	box.add_child(load_btn)
-	box.add_child(UIKit.button("Join a Friend", show_join))
-	box.add_child(UIKit.button("Settings", _open_settings))
-	box.add_child(UIKit.button("Quit", func() -> void: get_tree().quit()))
+	buttons.append(load_btn)
+	buttons.append(UIKit.button("Join a Friend", show_join))
+	buttons.append(UIKit.button("Settings", _open_settings))
+	buttons.append(UIKit.button("Quit", func() -> void: get_tree().quit()))
+	for i in buttons.size():
+		var b := buttons[i]
+		box.add_child(b)
+		# slide in one after another
+		b.modulate.a = 0.0
+		var tw := b.create_tween()
+		tw.tween_interval(0.08 + i * 0.06)
+		tw.tween_property(b, "modulate:a", 1.0, 0.2)
+	board.modulate.a = 0.0
+	board.rotation = -0.06
+	board.resized.connect(func() -> void: board.pivot_offset = Vector2(board.size.x * 0.5, 0))
+	var btw := board.create_tween()
+	btw.tween_property(board, "modulate:a", 1.0, 0.2)
+	btw.parallel().tween_property(board, "rotation", 0.0, 0.9).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 	_swap(root)
-	first.grab_focus.call_deferred()
+	buttons[0].grab_focus.call_deferred()
+
+
+## Two ropes from the logo ribbon down to the signboard.
+class _Ropes extends Control:
+	var board: Control
+
+	func _ready() -> void:
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(_d: float) -> void:
+		queue_redraw()
+
+	func _draw() -> void:
+		if board == null or board.modulate.a <= 0.01:
+			return
+		var xf := board.get_global_transform()
+		for k in [0.18, 0.82]:
+			var bottom: Vector2 = xf * Vector2(board.size.x * k, 14)
+			var top := Vector2(bottom.x + (k - 0.5) * 30.0, 316)
+			draw_line(top, bottom, Color(0.25, 0.16, 0.08, board.modulate.a), 8.0, true)
+			draw_line(top, bottom, Color(0.82, 0.68, 0.44, board.modulate.a), 5.0, true)
+			var n := int(top.distance_to(bottom) / 7.0)
+			for i in n:
+				var p := top.lerp(bottom, (i + 0.5) / n)
+				draw_line(p + Vector2(-2.5, -2), p + Vector2(2.5, 2), Color(0.55, 0.42, 0.24, board.modulate.a), 1.5, true)
 
 
 func _open_settings() -> void:

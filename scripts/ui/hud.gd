@@ -22,6 +22,11 @@ var _report_label: Label
 var _signal_t := 0.0
 var _report_t := 0.0
 var _t := 0.0
+var _shown_money := 0.0
+var _target_money := 0
+var _banner: VBoxContainer
+var _banner_title: Label
+var _banner_sub: Label
 
 
 func _ready() -> void:
@@ -135,12 +140,43 @@ func _ready() -> void:
 	_report_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_report.add_child(_report_label)
 
+	# big announcements
+	_banner = VBoxContainer.new()
+	_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_banner.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_banner.position.y -= 150
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner.visible = false
+	add_child(_banner)
+	_banner_title = UIKit.title("", 84)
+	_banner.add_child(_banner_title)
+	_banner_sub = _label(24, UIKit.TEXT)
+	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.add_child(_banner_sub)
+
+	# the report is a sheet of paper
+	_report.add_theme_stylebox_override("panel", UIKit.paper_style())
+	_report_label.add_theme_color_override("font_color", UIKit.INK)
+	_report_label.add_theme_constant_override("outline_size", 0)
+	_report_label.add_theme_font_override("font", UIKit.heading_font())
+	_report_label.add_theme_font_size_override("font_size", 22)
+
 	set_crane("", false)
 	set_hint("")
 
 
 func _process(delta: float) -> void:
 	_t += delta
+	# money rolls up like a till, and the counter bumps when it does
+	if absf(_shown_money - _target_money) > 0.5:
+		var before := int(_shown_money)
+		_shown_money = move_toward(_shown_money, _target_money, maxf(absf(_target_money - _shown_money) * 6.0, 40.0) * delta)
+		_money.text = "$%d" % int(_shown_money)
+		if int(_shown_money) != before and _target_money > before:
+			_money.pivot_offset = Vector2(0, _money.size.y * 0.5)
+			_money.scale = Vector2(1.12, 1.12)
+	_money.scale = _money.scale.lerp(Vector2.ONE, 1.0 - exp(-10.0 * delta))
 	if _signal_t > 0.0:
 		_signal_t -= delta
 		_signal.visible = _signal_t > 0.0
@@ -163,22 +199,38 @@ func _label(size: int, color: Color, heading: bool = false) -> Label:
 
 func _pill() -> PanelContainer:
 	var p := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.06, 0.08, 0.62)
-	sb.set_corner_radius_all(10)
-	sb.content_margin_left = 16
-	sb.content_margin_right = 16
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
+	var sb := UIArt.box_from(UIArt.wood(256, 64, UIKit.WOOD_DARK, 31, 32, true, 2), 14, Vector4(20, 10, 20, 10))
+	sb.modulate_color = Color(1, 1, 1, 0.93)
 	p.add_theme_stylebox_override("panel", sb)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return p
 
 
+## Big title that slams in mid-screen: "LOW TIDE!"
+func banner(title: String, subtitle: String) -> void:
+	_banner_title.text = title
+	_banner_sub.text = subtitle
+	_banner.visible = true
+	_banner.modulate.a = 1.0
+	_banner.pivot_offset = _banner.size * 0.5
+	_banner.scale = Vector2(2.2, 2.2)
+	var tw := _banner.create_tween()
+	tw.tween_property(_banner, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(1.8)
+	tw.tween_property(_banner, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(func() -> void: _banner.visible = false)
+
+
 # --- Updates from the world -----------------------------------------------------------
 
 func set_info(money: int, hauls: int, tide_number: int, crew: PackedStringArray) -> void:
-	_money.text = "$%d" % money
+	if _target_money == 0 and _shown_money == 0.0:
+		_shown_money = money  # don't roll up from zero when loading a save
+		_money.text = "$%d" % money
+	_target_money = money
+	if money < _shown_money:
+		_shown_money = money  # spending is instant
+		_money.text = "$%d" % money
 	_hauls.text = "Hauls: %d   ·   Tide %d" % [hauls, tide_number]
 	_crew.text = "Crew: " + ", ".join(crew)
 
@@ -246,14 +298,19 @@ func show_report(text: String) -> void:
 
 
 func toast(text: String) -> void:
-	var p := _pill()
-	var label := _label(17, UIKit.TEXT)
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_stylebox_override("panel", UIArt.box_from(UIArt.parchment(256, 96, 5), 18, Vector4(20, 12, 20, 12)))
+	var label := _label(17, UIKit.INK)
+	label.add_theme_constant_override("outline_size", 0)
 	label.text = Settings.filter_salty(text)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.custom_minimum_size = Vector2(380, 0)
 	p.add_child(label)
 	_toasts.add_child(p)
+	p.modulate.a = 0.0
 	var tween := p.create_tween()
+	tween.tween_property(p, "modulate:a", 1.0, 0.15)
 	tween.tween_interval(4.0)
 	tween.tween_property(p, "modulate:a", 0.0, 0.8)
 	tween.tween_callback(p.queue_free)

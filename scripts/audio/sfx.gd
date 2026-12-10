@@ -1,0 +1,522 @@
+extends Node
+## Every sound in the game, synthesised at startup so there are no audio
+## files to manage yet. One-shots play in 3D at a position or flat for UI;
+## loops attach to a node. The shanty is rendered on a worker thread.
+
+const RATE := 22050
+const TAU_F := TAU
+
+var _streams: Dictionary = {}
+var _music_player: AudioStreamPlayer
+var _music_stream: AudioStreamWAV
+var _music_task := -1
+var _music_wanted := false
+var _ui_players: Array[AudioStreamPlayer] = []
+var _ui_next := 0
+var _rng := RandomNumberGenerator.new()
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_rng.seed = 4242
+	_build_all()
+	for i in 6:
+		var p := AudioStreamPlayer.new()
+		p.bus = "SFX"
+		add_child(p)
+		_ui_players.append(p)
+	_music_player = AudioStreamPlayer.new()
+	_music_player.bus = "Music"
+	_music_player.volume_db = -6.0
+	add_child(_music_player)
+	_music_task = WorkerThreadPool.add_task(_render_music)
+
+
+func _process(_delta: float) -> void:
+	if _music_task >= 0 and WorkerThreadPool.is_task_completed(_music_task):
+		WorkerThreadPool.wait_for_task_completion(_music_task)
+		_music_task = -1
+		_music_player.stream = _music_stream
+		if _music_wanted:
+			_music_player.play()
+
+
+func _exit_tree() -> void:
+	if _music_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_music_task)
+
+
+# --- Public API ---------------------------------------------------------------------
+
+func stream(sound: String) -> AudioStream:
+	return _streams.get(sound)
+
+
+func has_sound(sound: String) -> bool:
+	return _streams.has(sound)
+
+
+## A one-shot. With a position it plays in 3D; without, it plays flat.
+func play(sound: String, pos: Variant = null, volume_db := 0.0, pitch_var := 0.08, bus := "SFX") -> void:
+	var stream: AudioStream = _streams.get(sound)
+	if stream == null:
+		return
+	var pitch := 1.0 + _rng.randf_range(-pitch_var, pitch_var)
+	if pos is Vector3:
+		var root := get_tree().current_scene
+		if root == null:
+			root = get_tree().root
+		var p := AudioStreamPlayer3D.new()
+		p.stream = stream
+		p.bus = bus
+		p.volume_db = volume_db
+		p.pitch_scale = pitch
+		p.unit_size = 7.0
+		p.max_distance = 70.0
+		p.attenuation_filter_cutoff_hz = 9000.0
+		root.add_child(p)
+		p.global_position = pos
+		p.finished.connect(p.queue_free)
+		p.play()
+	else:
+		var p := _ui_players[_ui_next]
+		_ui_next = (_ui_next + 1) % _ui_players.size()
+		p.stream = stream
+		p.bus = bus
+		p.volume_db = volume_db
+		p.pitch_scale = pitch
+		p.play()
+
+
+func play_ui(sound: String, volume_db := -4.0) -> void:
+	play(sound, null, volume_db, 0.03)
+
+
+## A looping sound stuck to a node. Returns the player so the caller can
+## change its pitch/volume or stop it.
+func attach_loop(sound: String, parent: Node3D, volume_db := 0.0) -> AudioStreamPlayer3D:
+	var p := AudioStreamPlayer3D.new()
+	p.stream = _streams.get(sound)
+	p.bus = "SFX"
+	p.volume_db = volume_db
+	p.unit_size = 6.0
+	p.max_distance = 60.0
+	parent.add_child(p)
+	return p
+
+
+func music(on: bool) -> void:
+	_music_wanted = on
+	if _music_player.stream == null:
+		return
+	if on and not _music_player.playing:
+		_music_player.play()
+	elif not on:
+		_music_player.stop()
+
+
+func music_volume(db: float) -> void:
+	_music_player.volume_db = db
+
+
+## Speeds the shanty up a touch when things get exciting.
+func music_tempo(scale: float) -> void:
+	_music_player.pitch_scale = lerpf(_music_player.pitch_scale, scale, 0.05)
+
+
+# --- Building blocks ----------------------------------------------------------------
+
+func _to_wav(samples: PackedFloat32Array, loop := false) -> AudioStreamWAV:
+	var data := PackedByteArray()
+	data.resize(samples.size() * 2)
+	for i in samples.size():
+		data.encode_s16(i * 2, int(clampf(samples[i], -1.0, 1.0) * 32000.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = RATE
+	w.stereo = false
+	w.data = data
+	if loop:
+		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		w.loop_begin = 0
+		w.loop_end = samples.size()
+	return w
+
+
+func _buf(seconds: float) -> PackedFloat32Array:
+	var b := PackedFloat32Array()
+	b.resize(int(seconds * RATE))
+	return b
+
+
+func _noise() -> float:
+	return _rng.randf() * 2.0 - 1.0
+
+
+## In-place one-pole lowpass.
+func _lowpass(b: PackedFloat32Array, cutoff: float) -> void:
+	var a := 1.0 - exp(-TAU_F * cutoff / RATE)
+	var y := 0.0
+	for i in b.size():
+		y += a * (b[i] - y)
+		b[i] = y
+
+
+## In-place resonant bandpass (biquad).
+func _bandpass(b: PackedFloat32Array, freq: float, q: float) -> void:
+	var w0 := TAU_F * freq / RATE
+	var alpha := sin(w0) / (2.0 * q)
+	var a0 := 1.0 + alpha
+	var b0 := alpha / a0
+	var b2 := -alpha / a0
+	var a1 := -2.0 * cos(w0) / a0
+	var a2 := (1.0 - alpha) / a0
+	var x1 := 0.0
+	var x2 := 0.0
+	var y1 := 0.0
+	var y2 := 0.0
+	for i in b.size():
+		var x := b[i]
+		var y := b0 * x + b2 * x2 - a1 * y1 - a2 * y2
+		x2 = x1
+		x1 = x
+		y2 = y1
+		y1 = y
+		b[i] = y
+
+
+func _normalize(b: PackedFloat32Array, peak := 0.85) -> void:
+	var m := 0.0001
+	for v in b:
+		m = maxf(m, absf(v))
+	var k := peak / m
+	for i in b.size():
+		b[i] *= k
+
+
+func _mix(dst: PackedFloat32Array, src: PackedFloat32Array, gain := 1.0, offset := 0) -> void:
+	for i in src.size():
+		var j := i + offset
+		if j >= 0 and j < dst.size():
+			dst[j] += src[i] * gain
+
+
+## Sum of decaying sine partials: [[freq, amp, decay], ...]
+func _partials(seconds: float, parts: Array) -> PackedFloat32Array:
+	var b := _buf(seconds)
+	for i in b.size():
+		var t := float(i) / RATE
+		var v := 0.0
+		for p in parts:
+			v += sin(TAU_F * p[0] * t) * p[1] * exp(-t * p[2])
+		b[i] = v
+	return b
+
+
+## A sine whose pitch slides from f0 to f1, with an exponential decay.
+func _sweep(seconds: float, f0: float, f1: float, decay: float, attack := 0.004) -> PackedFloat32Array:
+	var b := _buf(seconds)
+	var phase := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		var k := t / seconds
+		phase += TAU_F * lerpf(f0, f1, k) / RATE
+		b[i] = sin(phase) * exp(-t * decay) * minf(1.0, t / attack)
+	return b
+
+
+func _noise_burst(seconds: float, decay: float, cutoff: float, attack := 0.002) -> PackedFloat32Array:
+	var b := _buf(seconds)
+	for i in b.size():
+		var t := float(i) / RATE
+		b[i] = _noise() * exp(-t * decay) * minf(1.0, t / attack)
+	_lowpass(b, cutoff)
+	return b
+
+
+# --- The sounds ----------------------------------------------------------------------
+
+func _build_all() -> void:
+	# shovel in wet mud: a squelchy thump
+	var dig := _noise_burst(0.32, 16.0, 900.0)
+	_bandpass(dig, 420.0, 1.4)
+	_mix(dig, _sweep(0.25, 110.0, 55.0, 22.0), 0.9)
+	_normalize(dig)
+	_streams["dig"] = _to_wav(dig)
+
+	# picking something small up
+	var pop := _sweep(0.12, 480.0, 1250.0, 20.0)
+	_normalize(pop, 0.6)
+	_streams["pop"] = _to_wav(pop)
+
+	# coin: two quick bright blips
+	var coin := _buf(0.38)
+	var c1 := _partials(0.07, [[1318.5, 1.0, 30.0], [2637.0, 0.3, 40.0]])
+	var c2 := _partials(0.32, [[1760.0, 1.0, 9.0], [3520.0, 0.25, 14.0]])
+	_mix(coin, c1)
+	_mix(coin, c2, 1.0, int(0.06 * RATE))
+	_normalize(coin, 0.55)
+	_streams["coin"] = _to_wav(coin)
+
+	# ka-ching: drawer clack, then bells
+	var cash := _buf(0.9)
+	_mix(cash, _noise_burst(0.05, 70.0, 5000.0), 0.8)
+	_mix(cash, _partials(0.8, [[2093.0, 0.7, 5.0], [3136.0, 0.5, 6.0], [4186.0, 0.35, 8.0], [5274.0, 0.2, 9.0]]), 1.0, int(0.07 * RATE))
+	_normalize(cash, 0.7)
+	_streams["cash"] = _to_wav(cash)
+
+	# the tide bell
+	var bell := _partials(2.8, [[523.0, 1.0, 1.1], [1046.0, 0.5, 1.6], [1443.0, 0.45, 2.0], [2128.0, 0.25, 3.0], [2825.0, 0.15, 4.0]])
+	_mix(bell, _noise_burst(0.03, 120.0, 6000.0), 0.4)
+	_normalize(bell, 0.8)
+	_streams["bell"] = _to_wav(bell)
+
+	# metal clunk (unclipping, drops on deck)
+	var clunk := _partials(0.5, [[118.0, 1.0, 9.0], [342.0, 0.6, 14.0], [561.0, 0.45, 18.0], [913.0, 0.3, 25.0], [1480.0, 0.2, 35.0]])
+	_mix(clunk, _noise_burst(0.04, 90.0, 3000.0), 0.6)
+	_normalize(clunk, 0.8)
+	_streams["clunk"] = _to_wav(clunk)
+
+	# hollow wooden thud (stashing into the crate)
+	var thud := _sweep(0.28, 150.0, 70.0, 18.0)
+	_mix(thud, _noise_burst(0.12, 35.0, 1200.0), 0.5)
+	_normalize(thud, 0.8)
+	_streams["thud"] = _to_wav(thud)
+
+	# big wet splash
+	var splash := _buf(1.1)
+	for i in splash.size():
+		var t := float(i) / RATE
+		splash[i] = _noise() * minf(1.0, t / 0.015) * exp(-t * 3.2) * (0.6 + 0.4 * sin(t * 40.0))
+	_lowpass(splash, 2600.0)
+	_mix(splash, _sweep(0.4, 90.0, 40.0, 9.0), 0.7)
+	_normalize(splash, 0.85)
+	_streams["splash"] = _to_wav(splash)
+
+	# the mud letting go: SHLORRRP
+	var schlorp := _buf(0.8)
+	var ph := 0.0
+	for i in schlorp.size():
+		var t := float(i) / RATE
+		var f := lerpf(420.0, 70.0, pow(t / 0.8, 0.6)) * (1.0 + 0.15 * sin(t * 90.0))
+		ph += TAU_F * f / RATE
+		schlorp[i] = (sin(ph) * 0.7 + _noise() * 0.35) * minf(1.0, t / 0.02) * exp(-t * 3.5)
+	_lowpass(schlorp, 1600.0)
+	_normalize(schlorp, 0.85)
+	_streams["schlorp"] = _to_wav(schlorp)
+
+	# ship's horn for the tide going out
+	var horn := _buf(1.8)
+	for i in horn.size():
+		var t := float(i) / RATE
+		var vib := 1.0 + 0.004 * sin(t * TAU_F * 5.0)
+		var env := minf(1.0, t / 0.12) * clampf((1.8 - t) / 0.4, 0.0, 1.0)
+		var v := 0.0
+		for h in [[98.0, 1.0], [147.0, 0.7], [196.0, 0.4]]:
+			v += (fmod(t * h[0] * vib, 1.0) * 2.0 - 1.0) * h[1]
+		horn[i] = v * env
+	_lowpass(horn, 900.0)
+	_normalize(horn, 0.8)
+	_streams["horn"] = _to_wav(horn)
+
+	# bosun's whistle: the sea's coming back
+	var whistle := _buf(1.1)
+	ph = 0.0
+	for i in whistle.size():
+		var t := float(i) / RATE
+		var f := 1900.0 + 350.0 * signf(sin(t * TAU_F * 9.0)) * smoothstep(0.25, 0.35, t)
+		ph += TAU_F * f / RATE
+		whistle[i] = (sin(ph) + _noise() * 0.06) * minf(1.0, t / 0.03) * clampf((1.1 - t) / 0.2, 0.0, 1.0)
+	_normalize(whistle, 0.45)
+	_streams["whistle"] = _to_wav(whistle)
+
+	# UI
+	var click := _partials(0.05, [[1800.0, 1.0, 90.0], [3200.0, 0.4, 120.0]])
+	_normalize(click, 0.5)
+	_streams["click"] = _to_wav(click)
+	var hover := _partials(0.08, [[660.0, 1.0, 45.0], [1320.0, 0.25, 60.0]])
+	_normalize(hover, 0.3)
+	_streams["hover"] = _to_wav(hover)
+	var blip := _partials(0.18, [[988.0, 1.0, 22.0], [1480.0, 0.5, 26.0]])
+	_normalize(blip, 0.35)
+	_streams["toast"] = _to_wav(blip)
+
+	# shop purchase: a cheerful arpeggio
+	var buy := _buf(0.7)
+	var notes := [523.25, 659.25, 783.99, 1046.5]
+	for n in notes.size():
+		_mix(buy, _partials(0.4, [[notes[n], 1.0, 8.0], [notes[n] * 2.0, 0.3, 12.0]]), 0.8, int(n * 0.075 * RATE))
+	_normalize(buy, 0.6)
+	_streams["buy"] = _to_wav(buy)
+
+	var deny := _buf(0.35)
+	_mix(deny, _partials(0.15, [[180.0, 1.0, 12.0], [270.0, 0.6, 12.0]]))
+	_mix(deny, _partials(0.18, [[150.0, 1.0, 12.0], [225.0, 0.6, 12.0]]), 1.0, int(0.14 * RATE))
+	_normalize(deny, 0.45)
+	_streams["deny"] = _to_wav(deny)
+
+	# end-of-tide fanfare
+	var fanfare := _buf(1.6)
+	var fan := [[392.0, 0.0], [523.25, 0.12], [659.25, 0.24], [783.99, 0.36]]
+	for f in fan:
+		_mix(fanfare, _accordion_note(f[0], 1.6 - f[1], 0.9), 0.4, int(f[1] * RATE))
+	_normalize(fanfare, 0.6)
+	_streams["fanfare"] = _to_wav(fanfare)
+
+	# a sailor's grunt: "HUP"
+	var grunt := _buf(0.24)
+	ph = 0.0
+	for i in grunt.size():
+		var t := float(i) / RATE
+		ph += TAU_F * lerpf(150.0, 105.0, t / 0.24) / RATE
+		grunt[i] = (fmod(ph / TAU_F, 1.0) * 2.0 - 1.0) * minf(1.0, t / 0.01) * exp(-t * 9.0)
+	var g2 := grunt.duplicate()
+	_bandpass(grunt, 650.0, 4.0)
+	_bandpass(g2, 1150.0, 5.0)
+	_mix(grunt, g2, 0.7)
+	_normalize(grunt, 0.7)
+	_streams["grunt"] = _to_wav(grunt)
+
+	# winch strain / stall groan
+	var groan := _buf(0.9)
+	ph = 0.0
+	for i in groan.size():
+		var t := float(i) / RATE
+		ph += TAU_F * (62.0 + t * 30.0 + _rng.randf_range(-3.0, 3.0)) / RATE
+		groan[i] = (fmod(ph / TAU_F, 1.0) * 2.0 - 1.0) * minf(1.0, t / 0.05) * clampf((0.9 - t) / 0.3, 0.0, 1.0)
+	_bandpass(groan, 500.0, 1.5)
+	_normalize(groan, 0.7)
+	_streams["groan"] = _to_wav(groan)
+
+	# gull
+	var gull := _buf(0.7)
+	for rep in 2:
+		var chirp := _buf(0.28)
+		ph = 0.0
+		for i in chirp.size():
+			var t := float(i) / RATE
+			var f := lerpf(1650.0, 950.0, t / 0.28) * (1.0 + 0.04 * sin(t * TAU_F * 38.0))
+			ph += TAU_F * f / RATE
+			chirp[i] = (sin(ph) + 0.3 * sin(ph * 2.0)) * minf(1.0, t / 0.02) * clampf((0.28 - t) / 0.08, 0.0, 1.0)
+		_mix(gull, chirp, 1.0, int(rep * 0.32 * RATE))
+	_normalize(gull, 0.5)
+	_streams["gull"] = _to_wav(gull)
+
+	# loops: winch motor, drone buzz, ambient waves
+	var winch := _buf(1.0)
+	ph = 0.0
+	for i in winch.size():
+		var t := float(i) / RATE
+		ph += TAU_F * 110.0 / RATE
+		winch[i] = (fmod(ph / TAU_F, 1.0) - 0.5) * 0.7 + sin(ph * 2.0) * 0.3 + _noise() * 0.15
+		winch[i] *= 0.85 + 0.15 * sin(t * TAU_F * 8.0)
+	_lowpass(winch, 1400.0)
+	_normalize(winch, 0.5)
+	_streams["winch"] = _to_wav(winch, true)
+
+	var drone := _buf(1.0)
+	ph = 0.0
+	for i in drone.size():
+		var t := float(i) / RATE
+		ph += TAU_F * 190.0 / RATE
+		drone[i] = ((fmod(ph / TAU_F, 1.0) - 0.5) + 0.5 * sin(ph * 2.0)) * (0.75 + 0.25 * sin(t * TAU_F * 30.0))
+	_lowpass(drone, 2200.0)
+	_normalize(drone, 0.45)
+	_streams["drone"] = _to_wav(drone, true)
+
+	var waves := _buf(8.0)
+	for i in waves.size():
+		var t := float(i) / RATE
+		var swell := 0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * TAU_F / 4.0), 2.0)
+		waves[i] = _noise() * swell
+	_lowpass(waves, 700.0)
+	# crossfade the tail into the head so the loop is seamless
+	var fade := int(0.5 * RATE)
+	for i in fade:
+		var k := float(i) / fade
+		waves[i] = waves[i] * k + waves[waves.size() - fade + i] * (1.0 - k)
+	waves.resize(waves.size() - fade)
+	_normalize(waves, 0.5)
+	_streams["waves"] = _to_wav(waves, true)
+
+
+# --- Music -----------------------------------------------------------------------------
+
+## A squeezebox-ish note: two detuned saws and a sub, with bellows wobble.
+func _accordion_note(freq: float, seconds: float, gain: float) -> PackedFloat32Array:
+	var b := _buf(seconds)
+	var p1 := 0.0
+	var p2 := 0.0
+	var p3 := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		p1 += freq * 1.003 / RATE
+		p2 += freq * 0.997 / RATE
+		p3 += freq * 0.5 / RATE
+		var v := (fmod(p1, 1.0) - 0.5) + (fmod(p2, 1.0) - 0.5) + (absf(fmod(p3, 1.0) - 0.5) - 0.25) * 0.8
+		var env := minf(1.0, t / 0.015) * clampf((seconds - t) / 0.05, 0.0, 1.0)
+		b[i] = v * env * gain * (0.9 + 0.1 * sin(t * TAU_F * 5.0))
+	_lowpass(b, 2400.0)
+	return b
+
+
+func _tuba_note(freq: float, seconds: float, gain: float) -> PackedFloat32Array:
+	var b := _buf(seconds)
+	var p := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		p += freq / RATE
+		var tri := absf(fmod(p, 1.0) - 0.5) * 4.0 - 1.0
+		b[i] = (tri * 0.6 + sin(p * TAU_F) * 0.6) * minf(1.0, t / 0.01) * exp(-t * 4.0) * gain
+	return b
+
+
+static func _midi(n: int) -> float:
+	return 440.0 * pow(2.0, (n - 69) / 12.0)
+
+
+## An original shanty in D minor: oom-pah bass, accordion chords and tune.
+func _render_music() -> void:
+	var bpm := 116.0
+	var beat := 60.0 / bpm
+	var eighth := beat * 0.5
+	var bars := 8
+	var out := _buf(bars * 4 * beat)
+	# melody as [midi, eighths]
+	var tune := [
+		[69, 1], [69, 1], [69, 1], [69, 1], [74, 2], [77, 2],
+		[76, 2], [72, 2], [67, 1], [67, 1], [72, 2],
+		[69, 1], [69, 1], [69, 1], [69, 1], [74, 2], [77, 2],
+		[76, 1], [74, 1], [73, 2], [69, 4],
+		[77, 1], [77, 1], [77, 1], [76, 1], [74, 2], [69, 2],
+		[67, 1], [67, 1], [72, 2], [76, 2], [79, 2],
+		[77, 1], [76, 1], [74, 1], [72, 1], [73, 2], [76, 2],
+		[74, 2], [69, 2], [74, 4],
+	]
+	var t := 0.0
+	for n in tune:
+		var dur: float = n[1] * eighth
+		var note := _accordion_note(_midi(n[0]), dur * 0.92, 0.55)
+		_mix(out, note, 1.0, int(t * RATE))
+		t += dur
+	# chords: root of each bar (D minor, C, D minor, A, D minor, C, F|A, D minor)
+	var chords := [[50, 53, 57], [48, 52, 55], [50, 53, 57], [45, 49, 52], [50, 53, 57], [48, 52, 55], [53, 57, 60], [50, 53, 57]]
+	var roots := [38, 36, 38, 33, 38, 36, 41, 38]
+	for bar in bars:
+		var bar_t := bar * 4 * beat
+		var chord: Array = chords[bar]
+		for b in 4:
+			var bt := bar_t + b * beat
+			if b == 0 or b == 2:
+				var root: int = roots[bar] + (7 if b == 2 else 0)
+				if bar == 6 and b == 2:
+					root = 33
+				_mix(out, _tuba_note(_midi(root), beat * 0.8, 0.5), 1.0, int(bt * RATE))
+				# soft stomp
+				_mix(out, _sweep(0.12, 90.0, 45.0, 30.0), 0.35, int(bt * RATE))
+			else:
+				var ch: Array = chord if not (bar == 6 and b == 3) else [45, 49, 52]
+				for c in ch:
+					_mix(out, _accordion_note(_midi(c + 12), beat * 0.35, 0.18), 1.0, int(bt * RATE))
+	_normalize(out, 0.7)
+	_music_stream = _to_wav(out, true)
