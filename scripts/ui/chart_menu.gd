@@ -11,6 +11,8 @@ var _hauls := 0
 var _can_sail := true
 var _status := ""
 var _course := -1
+var _boat_pos := Vector2.ZERO
+var _boat_yaw := 0.0
 var _chart: _Chart
 var _list: VBoxContainer
 var _status_label: Label
@@ -62,9 +64,8 @@ func refresh(current: int, hauls: int, status: String) -> void:
 ## Where the barge is on the sea, her heading, and the marked course (-1 for none).
 func set_boat(pos: Vector2, yaw: float, course: int) -> void:
 	_course = course
-	_chart.boat_pos = pos
-	_chart.boat_yaw = yaw
-	_chart.course = course
+	_boat_pos = pos
+	_boat_yaw = yaw
 	if is_inside_tree():
 		_rebuild()
 
@@ -83,6 +84,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _rebuild() -> void:
 	_chart.current = _current
 	_chart.hauls = _hauls
+	_chart.boat_pos = _boat_pos
+	_chart.boat_yaw = _boat_yaw
+	_chart.course = _course
 	_chart.queue_redraw()
 	_status_label.text = _status if not _can_sail else "Mark a course and whoever's at the wheel gets a heading for it. The red arrow is us."
 	for c in _list.get_children():
