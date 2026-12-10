@@ -12,6 +12,10 @@ var _tide_bar: ProgressBar
 var _bag_panel: PanelContainer
 var _bag_label: Label
 var _hint: Label
+var _tip: PanelContainer
+var _tip_title: Label
+var _tip_body: Label
+var _tip_price: Label
 var _hint_panel: PanelContainer
 var _crane_panel: PanelContainer
 var _crane_label: Label
@@ -224,6 +228,31 @@ func _ready() -> void:
 	_report_label.add_theme_font_override("font", UIKit.heading_font())
 	_report_label.add_theme_font_size_override("font_size", 22)
 
+	# shop item card, right of centre, on a sheet of paper
+	_tip = PanelContainer.new()
+	_tip.add_theme_stylebox_override("panel", UIKit.paper_style())
+	_tip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	_tip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_tip.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_tip.position.x -= 60
+	_tip.custom_minimum_size = Vector2(380, 0)
+	_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tip.visible = false
+	add_child(_tip)
+	var tip_box := UIKit.vbox(6)
+	_tip.add_child(tip_box)
+	_tip_title = _label(28, UIKit.INK, true)
+	_tip_title.add_theme_constant_override("outline_size", 0)
+	tip_box.add_child(_tip_title)
+	_tip_body = _label(17, UIKit.INK)
+	_tip_body.add_theme_constant_override("outline_size", 0)
+	_tip_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tip_body.custom_minimum_size = Vector2(340, 0)
+	tip_box.add_child(_tip_body)
+	_tip_price = _label(24, Color(0.45, 0.1, 0.05), true)
+	_tip_price.add_theme_constant_override("outline_size", 0)
+	tip_box.add_child(_tip_price)
+
 	set_crane("", false)
 	set_hint("")
 	for c in get_children():
@@ -340,6 +369,16 @@ func set_tide(state: String, time_left: float, total: float) -> void:
 func set_bag(count: int, capacity: int, worth: int) -> void:
 	_bag_label.text = "Bag %d / %d   ·   $%d" % [count, capacity, worth]
 	_bag_label.add_theme_color_override("font_color", Color(1, 0.6, 0.45) if count >= capacity else UIKit.TEXT)
+
+
+## The card for whatever shop item you're looking at. Empty title hides it.
+func set_tooltip(title: String, body: String = "", price: String = "") -> void:
+	_tip.visible = not title.is_empty()
+	if not _tip.visible:
+		return
+	_tip_title.text = title
+	_tip_body.text = body
+	_tip_price.text = price
 
 
 func set_hint(text: String) -> void:

@@ -7,7 +7,7 @@ const SITES := [
 	{"id": 0, "name": "Mudlark Bay", "unlock": 0,
 		"blurb": "Home waters, right off the harbour. A bit of everything.",
 		"pool": ["car", "car", "piano", "piano", "safe", "vending", "rowboat", "rowboat"],
-		"pay": 1.0, "finds": 1.0, "chart": Vector2(0.5, 0.74),
+		"pay": 1.0, "finds": 1.0, "chart": Vector2(0.36, 0.64),
 		"mud_dark": Color(0.32, 0.25, 0.18), "mud_light": Color(0.58, 0.48, 0.35)},
 	{"id": 1, "name": "Bonehulk Shoal", "unlock": 3,
 		"blurb": "A graveyard of old fishing boats. Rowboats galore, and pianos (nobody knows why).",
@@ -24,7 +24,13 @@ const SITES := [
 		"pool": ["piano", "piano", "safe", "safe", "safe", "vending", "car"],
 		"pay": 1.6, "finds": 1.3, "chart": Vector2(0.5, 0.13),
 		"mud_dark": Color(0.27, 0.28, 0.2), "mud_light": Color(0.5, 0.5, 0.38)},
+	{"id": 4, "name": "Harbour Dock", "unlock": 0, "dock": true,
+		"blurb": "Tie up at the quay and shop at Harbour Supply Co. Nothing to dig here.",
+		"pool": [], "pay": 1.0, "finds": 0.0, "chart": Vector2(0.64, 0.8),
+		"mud_dark": Color(0.32, 0.25, 0.18), "mud_light": Color(0.58, 0.48, 0.35)},
 ]
+
+const DOCK := 4
 
 
 static func count() -> int:
@@ -49,6 +55,10 @@ static func pay_mult(id: int) -> float:
 
 static func finds_mult(id: int) -> float:
 	return float(get_site(id)["finds"])
+
+
+static func is_dock(id: int) -> bool:
+	return bool(get_site(id).get("dock", false))
 
 
 static func pick_kind(id: int, rng: RandomNumberGenerator) -> String:

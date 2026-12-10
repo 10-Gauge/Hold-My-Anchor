@@ -6,7 +6,7 @@ extends Node
 ##
 ## Run with:  godot --headless --path . -- --host --autotest
 
-const TIMEOUT_S := 200.0
+const TIMEOUT_S := 220.0
 
 var world: Node
 var _t := 0.0
@@ -207,6 +207,14 @@ func _physics_process(delta: float) -> void:
 			world.money = maxi(world.money, cost)
 			var before: int = world.money
 			world.request_buy("bag")
+			if int(world.upgrades.get("bag", 0)) != 0:
+				_finish(false, "bought something away from the dock")
+				return
+			# the shop's on the dock: pretend we're tied up for this one purchase
+			var home: int = world.site
+			world.site = Sites.DOCK
+			world.request_buy("bag")
+			world.site = home
 			if int(world.upgrades.get("bag", 0)) != 1 or world.money != before - cost:
 				_finish(false, "buying the bag upgrade failed (%s, $%d)" % [str(world.upgrades), world.money])
 				return
@@ -403,10 +411,34 @@ func _sail_phase() -> void:
 					_finish(false, "half-dug piano wasn't waiting at home (site %d)" % world.site)
 					return
 				_log("back home, half-dug piano still waiting")
-				_step = 0
-				_check_saving_and_settings()
+				world.start_sail(Sites.DOCK, "Autotest")
+				_step = 3
+				_phase_t = 0.0
 			elif _phase_t > world.SAIL_SECONDS + 3.0:
 				_finish(false, "trip home never ended")
+		3:
+			if not world.sailing() and _phase_t > 0.5:
+				if not world.docked():
+					_finish(false, "didn't end up at the dock")
+					return
+				if world._stands.size() != Upgrades.TRACKS.size():
+					_finish(false, "shop has %d stands for %d upgrades" % [world._stands.size(), Upgrades.TRACKS.size()])
+					return
+				if world.ramp_down:
+					_finish(false, "ramp should be up after sailing")
+					return
+				var cost: int = Upgrades.next_cost("luck", int(world.upgrades.get("luck", 0)))
+				world.money = maxi(world.money, cost)
+				var before: int = world.money
+				world.request_buy("luck")
+				if world.money != before - cost:
+					_finish(false, "couldn't buy at the dock shop")
+					return
+				_log("tied up at the dock, %d stands in the shop, bought %s" % [world._stands.size(), Upgrades.tier_name("luck", int(world.upgrades["luck"]))])
+				_step = 0
+				_check_saving_and_settings()
+			elif _phase_t > world.SAIL_SECONDS + 4.0:
+				_finish(false, "trip to the dock never ended")
 
 
 func _check_saving_and_settings() -> void:

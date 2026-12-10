@@ -28,6 +28,11 @@ var _site_root: Node3D
 var site := -1
 var _wake: Array[CPUParticles3D] = []
 var _base_fog := 0.0022
+var ramp: Node3D
+## ramp angles about its hinge: resting on the mud, flat onto a quay, stowed up
+const RAMP_MUD := -0.31
+const RAMP_FLAT := 0.0
+const RAMP_UP := 1.45
 
 
 func _ready() -> void:
@@ -308,21 +313,30 @@ func _build_barge() -> void:
 	barge.add_child(Build.static_collider(Vector3(0.2, 0.9, 6.3), Vector3(hx - 0.1, DECK_Y + 0.45, -4.85)))
 	barge.add_child(Build.static_collider(Vector3(0.2, 0.9, 6.3), Vector3(hx - 0.1, DECK_Y + 0.45, 4.85)))
 
-	# gangplank ramp down to the mud on the starboard side
-	var ramp := Node3D.new()
+	# gangplank ramp on the starboard side, hinged at the deck edge so the
+	# crew can raise it, drop it onto the mud, or lay it flat onto a quay
+	ramp = Node3D.new()
 	ramp.name = "Ramp"
-	ramp.position = Vector3(hx + 3.0, 0.88, 0)
-	ramp.rotation.z = -atan2(DECK_Y, 6.0)
+	ramp.position = Vector3(hx, DECK_Y - 0.12, 0)
+	ramp.rotation.z = RAMP_MUD
 	barge.add_child(ramp)
-	ramp.add_child(Build.static_collider(Vector3(6.6, 0.3, 3.0), Vector3.ZERO))
+	var body := Node3D.new()
+	body.position = Vector3(3.3, 0.0, 0)
+	ramp.add_child(body)
+	body.add_child(Build.static_collider(Vector3(6.6, 0.3, 3.0), Vector3.ZERO))
 	for i in 11:
 		var board := Build.box_mesh(Vector3(0.5, 0.12, 2.8), Props.WOOD.darkened(_rng.randf_range(0.0, 0.2)))
 		board.position = Vector3(-3.0 + i * 0.6, 0.1, 0)
-		ramp.add_child(board)
+		body.add_child(board)
 	for sz in [-1.45, 1.45]:
 		var side := Build.box_mesh(Vector3(6.6, 0.25, 0.12), Props.WOOD_DARK)
 		side.position = Vector3(0, 0.1, sz)
-		ramp.add_child(side)
+		body.add_child(side)
+	for sz in [-1.2, 1.2]:
+		var hinge := Build.cylinder_mesh(0.08, 0.4, Color(0.25, 0.25, 0.27), 10)
+		hinge.rotation.x = PI / 2
+		hinge.position = Vector3(-3.25, 0.05, sz)
+		body.add_child(hinge)
 
 	_build_drop_zone(barge)
 	_build_wheelhouse(barge)
@@ -939,6 +953,10 @@ func build_site(id: int) -> void:
 	if _mud_mat != null:
 		_mud_mat.set_shader_parameter("mud_dark", info["mud_dark"])
 		_mud_mat.set_shader_parameter("mud_light", info["mud_light"])
+	if Sites.is_dock(id):
+		_build_dock()
+		_build_harbour()
+		return
 	_build_tide_pools()
 	match id:
 		1: _build_bonehulk()
@@ -1205,3 +1223,153 @@ func _salvage_model(kind: String) -> Node3D:
 	sv.free()
 	m.name = "Wreck"
 	return m
+
+
+## Harbour Dock: a stone quay along the starboard side with mooring bollards,
+## and Harbour Supply Co., a walk-in shop (the world fills it with stock).
+const QUAY_EDGE := 11.2
+const STORE_X := 17.0  # open front of the shop
+const STORE_DEPTH := 12.0
+const STORE_HALF_W := 8.0
+
+
+func _build_dock() -> void:
+	var root := Node3D.new()
+	root.name = "Dock"
+	_site_root.add_child(root)
+	var stone_mat := Build.mat(STONE, 0.9, 0.0, Build.Pattern.STONE)
+	var quay_len := 60.0
+	var quay := Build.box_mesh(Vector3(40, 5.0, quay_len), STONE)
+	quay.material_override = stone_mat
+	quay.position = Vector3(QUAY_EDGE + 20.0, DECK_Y - 2.5, 0)
+	root.add_child(quay)
+	root.add_child(Build.static_collider(Vector3(40, 5.0, quay_len), quay.position, "QuayCollider"))
+	var kerb := Build.box_mesh(Vector3(0.5, 0.18, quay_len), STONE.darkened(0.2))
+	kerb.position = Vector3(QUAY_EDGE + 0.25, DECK_Y + 0.09, 0)
+	root.add_child(kerb)
+	var weed := Build.box_mesh(Vector3(0.08, 1.0, quay_len), Color(0.2, 0.28, 0.14))
+	weed.position = Vector3(QUAY_EDGE - 0.02, 0.9, 0)
+	root.add_child(weed)
+	# wooden fenders where the barge rubs
+	for z in range(-24, 25, 4):
+		var fender := Build.box_mesh(Vector3(0.3, 2.6, 0.35), Props.WOOD_DARK)
+		fender.position = Vector3(QUAY_EDGE - 0.15, 1.0, z)
+		root.add_child(fender)
+	# bollards with the barge's mooring lines
+	for z in [-6.5, 6.5]:
+		var bollard := Build.cylinder_mesh(0.22, 0.55, Color(0.15, 0.15, 0.16), 12, 0.18)
+		bollard.position = Vector3(QUAY_EDGE + 0.9, DECK_Y + 0.27, z)
+		root.add_child(bollard)
+		var cap := Build.cylinder_mesh(0.3, 0.08, Color(0.15, 0.15, 0.16), 12)
+		cap.position = bollard.position + Vector3(0, 0.3, 0)
+		root.add_child(cap)
+		var line := Build.cylinder_mesh(0.03, 1.0, Props.ROPE, 6)
+		root.add_child(line)
+		Build.stretch_between(line, Vector3(4.9, DECK_Y + 0.8, z * 0.95), bollard.position + Vector3(0, 0.2, 0))
+	# lamp posts, crates and a fish stall along the quay
+	for z in [-16.0, -2.0, 12.0]:
+		var lamp := Build.cylinder_mesh(0.07, 3.6, Color(0.12, 0.13, 0.12), 8)
+		lamp.position = Vector3(QUAY_EDGE + 2.0, DECK_Y + 1.8, z)
+		root.add_child(lamp)
+		var bulb := Build.sphere_mesh(0.18, Color.WHITE, 8)
+		bulb.material_override = Build.emissive(Color(1.0, 0.82, 0.5), 3.0)
+		bulb.position = lamp.position + Vector3(0, 1.9, 0)
+		root.add_child(bulb)
+	for i in 6:
+		var c := Props.crate(_rng.randf_range(0.6, 0.9))
+		c.position = Vector3(QUAY_EDGE + _rng.randf_range(2.5, 4.5), DECK_Y, _rng.randf_range(10.0, 22.0) * (1 if i % 2 == 0 else -1))
+		c.rotation.y = _rng.randf() * TAU
+		root.add_child(c)
+		root.add_child(Build.static_collider(Vector3(0.8, 0.8, 0.8), c.position + Vector3(0, 0.4, 0)))
+	for i in 4:
+		var b := Props.barrel(Color(0.2, 0.42, 0.55))
+		b.position = Vector3(QUAY_EDGE + 3.2 + (i % 2) * 0.7, DECK_Y, -11.0 - (i / 2) * 0.7)
+		root.add_child(b)
+	_build_store(root)
+
+
+func _build_store(root: Node3D) -> void:
+	var store := Node3D.new()
+	store.name = "Store"
+	store.position = Vector3(STORE_X, DECK_Y, 0)
+	root.add_child(store)
+	var wall_col := Color(0.38, 0.5, 0.55)
+	var trim := Color(0.92, 0.9, 0.84)
+	var wood_mat := Build.mat(Props.WOOD, 0.85, 0.0, Build.Pattern.WOOD)
+	var h := 4.6
+	# floorboards
+	var floor_mesh := Build.box_mesh(Vector3(STORE_DEPTH, 0.08, STORE_HALF_W * 2.0), Props.WOOD.darkened(0.15))
+	floor_mesh.material_override = wood_mat
+	floor_mesh.position = Vector3(STORE_DEPTH * 0.5, 0.04, 0)
+	store.add_child(floor_mesh)
+	# back and side walls (the front is open, like a chandler's shed)
+	var back := Build.box_mesh(Vector3(0.25, h, STORE_HALF_W * 2.0), wall_col)
+	back.position = Vector3(STORE_DEPTH, h * 0.5, 0)
+	store.add_child(back)
+	store.add_child(Build.static_collider(Vector3(0.25, h, STORE_HALF_W * 2.0), back.position))
+	for sz in [-STORE_HALF_W, STORE_HALF_W]:
+		var side := Build.box_mesh(Vector3(STORE_DEPTH, h, 0.25), wall_col)
+		side.position = Vector3(STORE_DEPTH * 0.5, h * 0.5, sz)
+		store.add_child(side)
+		store.add_child(Build.static_collider(Vector3(STORE_DEPTH, h, 0.25), side.position))
+		var post := Build.box_mesh(Vector3(0.35, h, 0.35), trim)
+		post.position = Vector3(0, h * 0.5, sz)
+		store.add_child(post)
+	# front pillars either side of the doorway
+	for sz in [-3.0, 3.0]:
+		var pillar := Build.box_mesh(Vector3(0.3, h, 0.3), trim)
+		pillar.position = Vector3(0, h * 0.5, sz)
+		store.add_child(pillar)
+		store.add_child(Build.static_collider(Vector3(0.3, h, 0.3), pillar.position))
+	# pitched roof
+	for side_sign in [-1.0, 1.0]:
+		var slope := Build.box_mesh(Vector3(STORE_DEPTH + 1.0, 0.2, STORE_HALF_W + 0.8), Color(0.55, 0.22, 0.15))
+		slope.position = Vector3(STORE_DEPTH * 0.5, h + 1.1, side_sign * (STORE_HALF_W * 0.5 + 0.2))
+		slope.rotation.x = side_sign * 0.28
+		store.add_child(slope)
+	var ceiling := Build.box_mesh(Vector3(STORE_DEPTH, 0.1, STORE_HALF_W * 2.0), Props.WOOD_DARK)
+	ceiling.position = Vector3(STORE_DEPTH * 0.5, h, 0)
+	store.add_child(ceiling)
+	# sign over the front
+	var board := Build.box_mesh(Vector3(0.15, 1.1, 9.0), Color(0.12, 0.2, 0.25))
+	board.position = Vector3(-0.15, h + 0.3, 0)
+	store.add_child(board)
+	var sign := Label3D.new()
+	sign.text = "HARBOUR SUPPLY CO."
+	sign.font = UIKit.heading_font()
+	sign.font_size = 120
+	sign.outline_size = 16
+	sign.outline_modulate = Color(0.1, 0.05, 0.02)
+	sign.modulate = Color(1.0, 0.84, 0.35)
+	sign.pixel_size = 0.006
+	sign.position = Vector3(-0.25, h + 0.3, 0)
+	sign.rotation.y = -PI / 2
+	store.add_child(sign)
+	var sub := Label3D.new()
+	sub.text = "if it floats, sinks or rusts, we've got a bit for it"
+	sub.font_size = 40
+	sub.outline_size = 6
+	sub.pixel_size = 0.005
+	sub.position = Vector3(-0.25, h - 0.15, 0)
+	sub.rotation.y = -PI / 2
+	store.add_child(sub)
+	# warm lights inside
+	for z in [-4.0, 4.0]:
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.85, 0.6)
+		light.light_energy = 1.4
+		light.omni_range = 7.0
+		light.position = Vector3(STORE_DEPTH * 0.5, h - 0.4, z)
+		store.add_child(light)
+		var shade := Build.cylinder_mesh(0.35, 0.25, Color(0.15, 0.3, 0.25), 12, 0.1)
+		shade.position = light.position + Vector3(0, 0.2, 0)
+		store.add_child(shade)
+	# counter at the back with a till and a bell
+	var counter := Build.box_mesh(Vector3(1.0, 1.0, 4.0), Props.WOOD_DARK)
+	counter.material_override = wood_mat
+	counter.position = Vector3(STORE_DEPTH - 1.4, 0.5, 0)
+	store.add_child(counter)
+	store.add_child(Build.static_collider(Vector3(1.0, 1.0, 4.0), counter.position))
+	var till := Build.box_mesh(Vector3(0.4, 0.3, 0.5), Color(0.75, 0.6, 0.3))
+	till.position = counter.position + Vector3(0, 0.65, 0.8)
+	store.add_child(till)

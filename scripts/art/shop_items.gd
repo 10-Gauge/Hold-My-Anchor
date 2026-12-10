@@ -1,0 +1,249 @@
+class_name ShopItems
+## The stock on display at Harbour Supply Co. One model per upgrade track,
+## built to sit on top of a display stand (origin at the bottom centre).
+
+static func model(id: String) -> Node3D:
+	match id:
+		"bag": return _bag()
+		"shovel": return _shovel()
+		"winch": return _winch()
+		"crane": return _cable_spool()
+		"tide": return _book("TIDE TABLES", Color(0.2, 0.35, 0.55))
+		"magnet": return _magnet()
+		"luck": return _horseshoe()
+		"sonar": return _sonar_buoy()
+		"drone": return _drone()
+		"rig": return _slings()
+		"barge": return _plans()
+	return _book("???", Color(0.4, 0.4, 0.4))
+
+
+static func _bag() -> Node3D:
+	var m := Node3D.new()
+	var canvas := Color(0.55, 0.45, 0.3)
+	var body := Build.capsule_mesh(0.22, 0.7, canvas)
+	body.rotation.z = PI / 2
+	body.position.y = 0.22
+	m.add_child(Build.with_pattern(body, Build.Pattern.FABRIC))
+	var strap := Build.torus_mesh(0.2, 0.24, Color(0.3, 0.2, 0.12), 16)
+	strap.rotation.x = PI / 2
+	strap.position.y = 0.42
+	strap.scale = Vector3(1.0, 1.0, 0.6)
+	m.add_child(strap)
+	for sx in [-0.3, 0.3]:
+		var cap := Build.cylinder_mesh(0.2, 0.03, canvas.darkened(0.3), 12)
+		cap.rotation.z = PI / 2
+		cap.position = Vector3(sx, 0.22, 0)
+		m.add_child(cap)
+	return m
+
+
+static func _shovel() -> Node3D:
+	var m := Node3D.new()
+	var s := Props.shovel()
+	s.rotation = Vector3(0, 0, 0.35)
+	s.position = Vector3(0.1, 0.0, 0)
+	m.add_child(s)
+	var stand := Build.box_mesh(Vector3(0.5, 0.04, 0.3), Props.WOOD_DARK)
+	m.add_child(stand)
+	return m
+
+
+static func _winch() -> Node3D:
+	var m := Node3D.new()
+	var frame := Color(0.25, 0.3, 0.32)
+	for sx in [-0.25, 0.25]:
+		var plate := Build.box_mesh(Vector3(0.05, 0.42, 0.36), frame)
+		plate.position = Vector3(sx, 0.21, 0)
+		m.add_child(plate)
+	var drum := Build.cylinder_mesh(0.13, 0.45, Color(0.35, 0.33, 0.3), 16)
+	drum.rotation.z = PI / 2
+	drum.position.y = 0.26
+	m.add_child(drum)
+	for k in 5:
+		var wrap := Build.torus_mesh(0.12, 0.155, Color(0.15, 0.13, 0.1), 16)
+		wrap.rotation.z = PI / 2
+		wrap.position = Vector3(-0.16 + k * 0.08, 0.26, 0)
+		m.add_child(wrap)
+	var gear := Build.cylinder_mesh(0.17, 0.04, Color(0.75, 0.6, 0.3), 12)
+	gear.rotation.z = PI / 2
+	gear.position = Vector3(0.3, 0.26, 0)
+	m.add_child(gear)
+	var crank := Build.box_mesh(Vector3(0.03, 0.22, 0.03), Color(0.8, 0.1, 0.08))
+	crank.position = Vector3(0.34, 0.36, 0)
+	m.add_child(crank)
+	return m
+
+
+static func _cable_spool() -> Node3D:
+	var m := Node3D.new()
+	for sx in [-0.2, 0.2]:
+		var flange := Build.cylinder_mesh(0.3, 0.04, Props.WOOD, 16)
+		flange.rotation.z = PI / 2
+		flange.position = Vector3(sx, 0.3, 0)
+		m.add_child(flange)
+	var cable := Build.cylinder_mesh(0.22, 0.36, Color(0.5, 0.5, 0.52), 16)
+	cable.material_override = Build.mat(Color(0.5, 0.5, 0.52), 0.35, 0.8, Build.Pattern.ROPE)
+	cable.rotation.z = PI / 2
+	cable.position.y = 0.3
+	m.add_child(cable)
+	var ram := Build.cylinder_mesh(0.05, 0.5, Color(0.8, 0.8, 0.82), 10)
+	ram.position = Vector3(0, 0.25, 0.32)
+	ram.rotation.x = 0.3
+	m.add_child(ram)
+	return m
+
+
+static func _book(title: String, cover: Color) -> Node3D:
+	var m := Node3D.new()
+	var book := Build.box_mesh(Vector3(0.36, 0.08, 0.48), cover)
+	book.position.y = 0.04
+	m.add_child(book)
+	var pages := Build.box_mesh(Vector3(0.34, 0.065, 0.47), Color(0.92, 0.88, 0.75))
+	pages.position = Vector3(0.012, 0.04, 0)
+	m.add_child(pages)
+	var stand := Build.box_mesh(Vector3(0.3, 0.3, 0.04), Props.WOOD_DARK)
+	stand.position = Vector3(0, 0.2, 0.18)
+	stand.rotation.x = -0.3
+	m.add_child(stand)
+	var chart := Build.box_mesh(Vector3(0.34, 0.26, 0.01), Color(0.9, 0.85, 0.7))
+	chart.position = Vector3(0, 0.22, 0.155)
+	chart.rotation.x = -0.3
+	m.add_child(chart)
+	var label := Label3D.new()
+	label.text = title
+	label.font_size = 26
+	label.outline_size = 0
+	label.modulate = Color(0.25, 0.15, 0.07)
+	label.pixel_size = 0.0035
+	label.position = Vector3(0, 0.24, 0.145)
+	label.rotation = Vector3(-0.3, PI, 0)
+	m.add_child(label)
+	return m
+
+
+static func _magnet() -> Node3D:
+	var m := Node3D.new()
+	var red := Color(0.85, 0.12, 0.1)
+	var arc := MeshInstance3D.new()
+	var t := TorusMesh.new()
+	t.inner_radius = 0.1
+	t.outer_radius = 0.2
+	arc.mesh = t
+	arc.material_override = Build.mat(red, 0.4, 0.3)
+	arc.rotation.x = PI / 2
+	arc.position.y = 0.4
+	m.add_child(arc)
+	for sx in [-0.15, 0.15]:
+		var leg := Build.box_mesh(Vector3(0.1, 0.22, 0.1), red)
+		leg.position = Vector3(sx, 0.2, 0)
+		m.add_child(leg)
+		var tip := Build.box_mesh(Vector3(0.105, 0.08, 0.105), Color(0.85, 0.85, 0.88))
+		tip.position = Vector3(sx, 0.05, 0)
+		m.add_child(tip)
+	var handle := Build.cylinder_mesh(0.025, 0.6, Props.WOOD, 8)
+	handle.position = Vector3(0, 0.75, 0)
+	m.add_child(handle)
+	return m
+
+
+static func _horseshoe() -> Node3D:
+	var m := Node3D.new()
+	var gold := Build.mat(Color(0.95, 0.76, 0.28), 0.35, 0.8)
+	var shoe := MeshInstance3D.new()
+	var t := TorusMesh.new()
+	t.inner_radius = 0.12
+	t.outer_radius = 0.19
+	shoe.mesh = t
+	shoe.material_override = gold
+	shoe.rotation.x = PI / 2
+	shoe.position.y = 0.32
+	m.add_child(shoe)
+	var gap := Build.box_mesh(Vector3(0.14, 0.12, 0.1), Props.WOOD_DARK)
+	gap.position = Vector3(0, 0.15, 0)
+	m.add_child(gap)  # the open end sits in a little wooden block
+	var foot := Build.capsule_mesh(0.05, 0.22, Color(0.95, 0.93, 0.88))
+	foot.position = Vector3(0.24, 0.12, 0.05)
+	foot.rotation.z = 0.6
+	m.add_child(foot)
+	return m
+
+
+static func _sonar_buoy() -> Node3D:
+	var m := Node3D.new()
+	var buoy := Build.sphere_mesh(0.22, Color(0.95, 0.45, 0.1), 16)
+	buoy.position.y = 0.24
+	m.add_child(buoy)
+	var band := Build.cylinder_mesh(0.225, 0.06, Color(0.95, 0.95, 0.9), 16)
+	band.position.y = 0.24
+	m.add_child(band)
+	var mast := Build.cylinder_mesh(0.015, 0.4, Color(0.2, 0.2, 0.2), 6)
+	mast.position.y = 0.62
+	m.add_child(mast)
+	var light := Build.sphere_mesh(0.04, Color(0.3, 1.0, 0.4), 8)
+	light.material_override = Build.emissive(Color(0.3, 1.0, 0.4), 3.0)
+	light.position.y = 0.84
+	m.add_child(light)
+	return m
+
+
+static func _drone() -> Node3D:
+	var m := Node3D.new()
+	var body := Build.box_mesh(Vector3(0.3, 0.12, 0.3), Color(0.95, 0.7, 0.15))
+	body.position.y = 0.3
+	m.add_child(body)
+	for k in 4:
+		var a := TAU * k / 4.0 + PI / 4
+		var arm := Build.box_mesh(Vector3(0.36, 0.03, 0.04), Color(0.2, 0.2, 0.22))
+		arm.position = Vector3(cos(a) * 0.2, 0.34, sin(a) * 0.2)
+		arm.rotation.y = -a
+		m.add_child(arm)
+		var rotor := Build.cylinder_mesh(0.12, 0.01, Color(0.15, 0.15, 0.15), 12)
+		rotor.position = Vector3(cos(a) * 0.36, 0.37, sin(a) * 0.36)
+		m.add_child(rotor)
+	var bucket := Build.cylinder_mesh(0.1, 0.14, Color(0.6, 0.6, 0.62), 10, 0.13)
+	bucket.position.y = 0.15
+	m.add_child(bucket)
+	return m
+
+
+static func _slings() -> Node3D:
+	var m := Node3D.new()
+	var ring := Build.torus_mesh(0.06, 0.1, Color(0.75, 0.6, 0.2), 12)
+	ring.rotation.x = PI / 2
+	ring.position.y = 0.62
+	m.add_child(ring)
+	for k in 4:
+		var a := TAU * k / 4.0
+		var foot := Vector3(cos(a) * 0.24, 0.05, sin(a) * 0.24)
+		var top := Vector3(0, 0.56, 0)
+		var n := 6
+		for i in n:
+			var p := top.lerp(foot, (i + 0.5) / n)
+			var link := Build.torus_mesh(0.018, 0.04, Color(0.45, 0.45, 0.47), 8)
+			link.position = p
+			link.rotation = Vector3(PI / 2 if i % 2 == 0 else 0.0, a, 0)
+			m.add_child(link)
+		var hook := Build.torus_mesh(0.03, 0.055, Color(1.0, 0.76, 0.08), 10)
+		hook.position = foot
+		m.add_child(hook)
+	return m
+
+
+static func _plans() -> Node3D:
+	var m := Node3D.new()
+	var sheet := Build.box_mesh(Vector3(0.6, 0.01, 0.42), Color(0.2, 0.35, 0.65))
+	sheet.position.y = 0.02
+	m.add_child(sheet)
+	for k in 4:
+		var line := Build.box_mesh(Vector3(0.5 - k * 0.08, 0.012, 0.01), Color(0.9, 0.92, 0.95))
+		line.position = Vector3(0, 0.025, -0.12 + k * 0.08)
+		m.add_child(line)
+	var roll := Build.cylinder_mesh(0.05, 0.44, Color(0.2, 0.35, 0.65), 12)
+	roll.rotation.x = PI / 2
+	roll.position = Vector3(0.32, 0.05, 0)
+	m.add_child(roll)
+	var hull := Build.box_mesh(Vector3(0.3, 0.08, 0.14), Color(0.62, 0.2, 0.14))
+	hull.position = Vector3(-0.05, 0.08, 0.05)
+	m.add_child(hull)
+	return m

@@ -39,6 +39,16 @@ const RACK_REACH := 1.5
 const WHEEL_POS := Vector3(-3.3, DECK_Y, -3.15)  # ship's wheel pedestal, in front of the wheelhouse
 const WHEEL_REACH := 1.9
 const SAIL_SECONDS := 14.0
+const LEVER_POS := Vector3(4.35, DECK_Y, 2.25)  # ramp lever, by the starboard gangway
+const LEVER_REACH := 1.6
+const RAMP_SPEED := 0.9  # rad/s
+const STAND_REACH := 4.5
+## display stands in the shop on the dock, one per upgrade track
+const STAND_SPOTS := [
+	Vector3(20.0, DECK_Y, -6.2), Vector3(20.0, DECK_Y, -3.9), Vector3(20.0, DECK_Y, 3.9), Vector3(20.0, DECK_Y, 6.2),
+	Vector3(23.5, DECK_Y, -6.2), Vector3(23.5, DECK_Y, -3.7), Vector3(23.5, DECK_Y, -1.2), Vector3(23.5, DECK_Y, 1.2),
+	Vector3(23.5, DECK_Y, 3.7), Vector3(23.5, DECK_Y, 6.2), Vector3(27.0, DECK_Y, -6.2), Vector3(27.0, DECK_Y, 6.2),
+]
 const METAL_KINDS := ["car", "safe", "vending"]
 const BARKS_PECKED := [
 	"A gull just pecked %s right on the noggin!",
@@ -137,6 +147,11 @@ var _sail_p := -1.0  # clients: trip progress from the snapshot
 var _site_salvage: Dictionary = {}  # site id (String) -> salvage left behind there
 var _chart: Control
 var _wheel: Node3D
+var ramp_down := true
+var _ramp_angle := -0.31
+var _lever_handle: Node3D
+var _store: Node3D  # the stock on display, only while moored at the dock
+var _stands: Array = []  # [track id, position, price label]
 
 var tide_state := "high"  # high, draining, low, flooding
 var tide_time_left := 0.0
@@ -205,6 +220,7 @@ func _ready() -> void:
 	wheel_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	wheel_label.position = WHEEL_POS + Vector3(0, 1.85, -0.2)
 	add_child(wheel_label)
+	_build_ramp_lever()
 	stash_crate = StashCrate.new()
 	stash_crate.name = "StashCrate"
 	stash_crate.position = STASH_POS
@@ -536,6 +552,163 @@ func near_bell(pos: Vector3) -> bool:
 	return pos.distance_to(BELL_POS) < BELL_REACH
 
 
+func _build_ramp_lever() -> void:
+	var base := Build.box_mesh(Vector3(0.3, 0.5, 0.3), Color(0.25, 0.3, 0.32))
+	base.position = LEVER_POS + Vector3(0, 0.25, 0)
+	add_child(base)
+	var stripe := Build.box_mesh(Vector3(0.31, 0.08, 0.31), Color(0.98, 0.78, 0.15))
+	stripe.position = LEVER_POS + Vector3(0, 0.42, 0)
+	add_child(stripe)
+	_lever_handle = Node3D.new()
+	_lever_handle.position = LEVER_POS + Vector3(0, 0.5, 0)
+	add_child(_lever_handle)
+	var stick := Build.cylinder_mesh(0.03, 0.7, Color(0.7, 0.7, 0.72), 8)
+	stick.position.y = 0.35
+	_lever_handle.add_child(stick)
+	var knob := Build.sphere_mesh(0.07, Color(0.85, 0.12, 0.08), 10)
+	knob.position.y = 0.72
+	_lever_handle.add_child(knob)
+	var label := Label3D.new()
+	label.text = "RAMP"
+	label.font_size = 30
+	label.outline_size = 8
+	label.pixel_size = 0.005
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.position = LEVER_POS + Vector3(0, 1.45, 0)
+	add_child(label)
+	add_child(Build.static_collider(Vector3(0.3, 0.5, 0.3), LEVER_POS + Vector3(0, 0.25, 0)))
+
+
+func near_lever(pos: Vector3) -> bool:
+	return pos.distance_to(LEVER_POS + Vector3(0, 0.9, 0)) < LEVER_REACH
+
+
+func docked() -> bool:
+	return Sites.is_dock(site) and not sailing()
+
+
+func _ramp_target() -> float:
+	if not ramp_down:
+		return SceneryScript.RAMP_UP
+	return SceneryScript.RAMP_FLAT if docked() else SceneryScript.RAMP_MUD
+
+
+func _animate_ramp(delta: float) -> void:
+	if scenery.ramp == null:
+		return
+	_ramp_angle = move_toward(_ramp_angle, _ramp_target(), RAMP_SPEED * delta)
+	scenery.ramp.rotation.z = _ramp_angle
+	_lever_handle.rotation.z = lerp_angle(_lever_handle.rotation.z, -0.6 if ramp_down else 0.6, 1.0 - exp(-10.0 * delta))
+
+
+# --- The shop on the dock -------------------------------------------------------------
+
+## Puts the stock out on its stands while we're at the dock, keeps the price
+## tags right, and shows the card for whatever the local sailor is eyeing.
+func _update_store() -> void:
+	var want := scenery.site == Sites.DOCK
+	if want and _store == null:
+		_build_store_stock()
+	elif not want and _store != null:
+		_store.queue_free()
+		_store = null
+		_stands.clear()
+	if _store == null:
+		hud.set_tooltip("")
+		return
+	_store.position = scenery.get_node("Site").position
+	var me := local_player()
+	var look := targeted_stand(me) if me != null and docked() else ""
+	if look == "":
+		hud.set_tooltip("")
+		return
+	var t := Upgrades.track(look)
+	var level := int(upgrades.get(look, 0))
+	var cost := Upgrades.next_cost(look, level)
+	var body := str(t["desc"])
+	body += "\n\nYou have: %s (%s)" % [Upgrades.tier_name(look, level), Upgrades.format_value(look, Upgrades.value(look, level))]
+	if cost >= 0:
+		body += "\nNext: %s (%s)" % [Upgrades.tier_name(look, level + 1), Upgrades.format_value(look, Upgrades.value(look, level + 1))]
+		var price := "$%d" % cost
+		price += "   [E] to buy" if money >= cost else "   (you've got $%d)" % money
+		hud.set_tooltip(str(t["name"]), body, price)
+	else:
+		hud.set_tooltip(str(t["name"]), body, "Sold out")
+
+
+func _build_store_stock() -> void:
+	_store = Node3D.new()
+	_store.name = "StoreStock"
+	add_child(_store)
+	_stands.clear()
+	var i := 0
+	for t in Upgrades.TRACKS:
+		if i >= STAND_SPOTS.size():
+			break
+		var id: String = t["id"]
+		var spot: Vector3 = STAND_SPOTS[i]
+		i += 1
+		var stand := Build.box_mesh(Vector3(0.8, 0.9, 0.8), Props.WOOD_DARK)
+		stand.material_override = Build.mat(Props.WOOD_DARK, 0.85, 0.0, Build.Pattern.WOOD)
+		stand.position = spot + Vector3(0, 0.45, 0)
+		_store.add_child(stand)
+		var top := Build.box_mesh(Vector3(0.9, 0.06, 0.9), Color(0.25, 0.4, 0.35))
+		top.position = spot + Vector3(0, 0.93, 0)
+		_store.add_child(top)
+		_store.add_child(Build.static_collider(Vector3(0.8, 0.9, 0.8), spot + Vector3(0, 0.45, 0)))
+		var item := ShopItems.model(id)
+		item.position = spot + Vector3(0, 0.96, 0)
+		item.rotation.y = -PI / 2 + 0.3
+		item.name = "Item_" + id
+		_store.add_child(item)
+		var tag := Label3D.new()
+		tag.font_size = 30
+		tag.outline_size = 8
+		tag.pixel_size = 0.004
+		tag.position = spot + Vector3(-0.42, 0.6, 0)
+		tag.rotation.y = -PI / 2
+		_store.add_child(tag)
+		_stands.append([id, spot, tag, item])
+	_refresh_price_tags()
+
+
+func _refresh_price_tags() -> void:
+	for st in _stands:
+		var id: String = st[0]
+		var tag: Label3D = st[2]
+		var level := int(upgrades.get(id, 0))
+		var cost := Upgrades.next_cost(id, level)
+		var name_text := str(Upgrades.track(id)["name"])
+		if cost < 0:
+			tag.text = "%s\nSOLD OUT" % name_text
+			tag.modulate = Color(0.7, 0.7, 0.7)
+		else:
+			tag.text = "%s\n$%d" % [name_text, cost]
+			tag.modulate = Color(0.6, 1.0, 0.6) if money >= cost else Color(1.0, 0.95, 0.85)
+
+
+## The upgrade track whose stand the sailor is looking at (or standing at).
+func targeted_stand(me: PlayerScript) -> String:
+	if me == null or _stands.is_empty():
+		return ""
+	var eye: Vector3 = me.camera.global_position if me.camera != null else me.global_position + Vector3(0, 1.6, 0)
+	var dir := me.look_direction()
+	var best := ""
+	var best_score := 0.0
+	for st in _stands:
+		var item_pos: Vector3 = st[1] + Vector3(0, 1.15, 0)
+		var to := item_pos - eye
+		var dist := to.length()
+		if dist > STAND_REACH:
+			continue
+		var facing := dir.dot(to / dist)
+		var score := facing - dist * 0.04
+		if facing > 0.9 and score > best_score:
+			best_score = score
+			best = st[0]
+	return best
+
+
 func wheel_hub() -> Vector3:
 	return WHEEL_POS + Vector3(0, 1.15, -0.22)
 
@@ -680,7 +853,7 @@ func _server_tide(delta: float) -> void:
 
 ## Host: someone rang the bell.
 func start_draining() -> void:
-	if tide_state != "high" or sailing():
+	if tide_state != "high" or sailing() or docked():
 		return
 	tide_state = "draining"
 	tide_time_left = DRAIN_SECONDS
@@ -738,6 +911,8 @@ func _end_tide() -> void:
 
 ## Puts something new in every empty salvage slot. Half-dug items stay put.
 func _refresh_salvage() -> void:
+	if Sites.is_dock(site):
+		return
 	var used: Array[Vector3] = []
 	for s in salvage:
 		if s.active:
@@ -927,9 +1102,11 @@ func local_interact() -> void:
 	var me := local_player()
 	if me == null:
 		return
-	if crane.operator_id != me.peer_id and near_shop(me.global_position):
-		open_shop()
-		return
+	if crane.operator_id != me.peer_id and docked():
+		var stand := targeted_stand(me)
+		if stand != "":
+			rpc_id(1, "request_buy", stand)
+			return
 	if crane.operator_id != me.peer_id and near_wheel(me.hand_position()):
 		open_chart()
 		return
@@ -960,6 +1137,15 @@ func request_interact() -> void:
 		_toast.rpc("%s is on the crane. God help us." % who)
 		return
 
+	if near_lever(p.hand_position()) or near_lever(p.global_position + Vector3(0, 0.9, 0)):
+		if sailing():
+			_private_toast.rpc_id(id, "Not while we're under way!")
+			return
+		ramp_down = not ramp_down
+		_toast.rpc("%s %s the ramp." % [who, "lowered" if ramp_down else "raised"])
+		_fx.rpc("ramp", LEVER_POS + Vector3(0, 1.0, 0))
+		return
+
 	if p.hand_position().distance_to(MEDKIT_POS) < MEDKIT_REACH or p.global_position.distance_to(MEDKIT_POS) < MEDKIT_REACH:
 		_use_medkit(id)
 		return
@@ -982,6 +1168,8 @@ func request_interact() -> void:
 	if near_bell(p.hand_position()):
 		if sailing():
 			_private_toast.rpc_id(id, "We're under way! Ring it when we've dropped anchor.")
+		elif docked():
+			_private_toast.rpc_id(id, "We're tied up at the dock. Nothing to dig here, sail out to a salvage spot first.")
 		elif tide_state == "high":
 			start_draining()
 			_toast.rpc("%s rang the tide bell! DING DING DING" % who)
@@ -1132,6 +1320,9 @@ func request_pick(index: int) -> void:
 @rpc("any_peer", "call_local", "reliable")
 func request_buy(track_id: String) -> void:
 	if not multiplayer.is_server():
+		return
+	if not docked():
+		_private_toast.rpc_id(_sender(), "The shop's at the harbour dock. Sail there at high tide.")
 		return
 	var level := int(upgrades.get(track_id, 0))
 	var cost := Upgrades.next_cost(track_id, level)
@@ -1380,6 +1571,10 @@ func _fx(kind: String, pos: Vector3) -> void:
 		"rig":
 			Fx.rig(self, pos)
 			Sfx.play("chain", pos, -2.0)
+		"ramp":
+			Sfx.play("clunk", pos, -2.0)
+			Sfx.play("chain", Vector3(BARGE_SIZE.x * 0.5 + 2.0, DECK_Y, 0), 0.0)
+			Sfx.play("groan", Vector3(BARGE_SIZE.x * 0.5 + 2.0, DECK_Y, 0), -6.0)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1552,6 +1747,7 @@ func start_sail(to: int, who: String) -> void:
 	sail_to = to
 	sail_t = 0.0
 	hook_holder = 0
+	ramp_down = false
 	# whatever's still out here waits for us to come back
 	var left: Array = []
 	for i in salvage.size():
@@ -1602,7 +1798,10 @@ func _arrive() -> void:
 	if not waiting.is_empty():
 		sub = "Your half-dug salvage is right where you left it."
 	_banner.rpc("DROPPED ANCHOR", "%s. %s" % [info["name"], sub])
-	_toast.rpc("Anchor's down at %s. Ring the bell when you're ready." % info["name"])
+	if Sites.is_dock(site):
+		_toast.rpc("Tied up at the dock. Lower the ramp with the lever by the gangway and go shopping!")
+	else:
+		_toast.rpc("Anchor's down at %s. Lower the ramp and ring the bell when you're ready." % info["name"])
 	save_now(false)
 
 
@@ -1740,7 +1939,7 @@ func _send_snapshot() -> void:
 		money, hauls, tide_state, tide_time_left, tide_total, tide_number,
 		finds_stashed, drones_state(), whale.state(), whales_saved,
 		health, has_shotgun, gun_holder, gulls.state(),
-		site, sail_to, sail_progress(),
+		site, sail_to, sail_progress(), ramp_down,
 	]
 	for id in Net.roster.keys():
 		if id == 1:
@@ -1800,6 +1999,7 @@ func _snapshot(s: Array) -> void:
 	gulls.apply_state(s[23])
 	site = s[24]
 	sail_to = s[25]
+	ramp_down = s[27]
 	var p: float = s[26]
 	if p < 0.0 or absf(p - _sail_p) > 0.08:
 		_sail_p = p
@@ -1831,6 +2031,8 @@ func _process(delta: float) -> void:
 		scenery.voyage(-1.0, site)
 		if scenery.site != site:
 			scenery.build_site(site)
+	_animate_ramp(delta)
+	_update_store()
 	var rects := PackedVector4Array()
 	var yaws := PackedFloat32Array()
 	for sv in salvage:
@@ -1841,6 +2043,7 @@ func _process(delta: float) -> void:
 	if _board_t <= 0.0:
 		_board_t = 1.0
 		_refresh_shop_board()
+		_refresh_price_tags()
 	_local_pickups(delta)
 	_update_hud()
 	_update_heap()
@@ -1983,8 +2186,18 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	var pos := me.global_position
 	if sailing():
 		return "Under way to %s. Enjoy the sea air." % Sites.site_name(sail_to)
+	if docked():
+		var stand := targeted_stand(me)
+		if stand != "":
+			var level := int(upgrades.get(stand, 0))
+			var cost := Upgrades.next_cost(stand, level)
+			if cost < 0:
+				return "Sold out. You've got the best there is."
+			return "[E] Buy %s for $%d" % [Upgrades.tier_name(stand, level + 1), cost] if money >= cost else "Need $%d for %s" % [cost, Upgrades.tier_name(stand, level + 1)]
+	if near_lever(me.hand_position()):
+		return "[E] %s the ramp" % ("Raise" if ramp_down else "Lower")
 	if near_shop(pos):
-		return "[E] Browse the shop"
+		return "Price list. The shop itself is at the harbour dock: sail there with the ship's wheel."
 	if near_wheel(me.hand_position()):
 		return "[E] Take the wheel (sea chart)   ·   moored at %s" % Sites.site_name(site)
 	var hand0 := me.hand_position()
