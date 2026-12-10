@@ -20,11 +20,13 @@ var _gull_params: Array[Vector4] = []  # center x, center z, radius, speed
 var _t := 0.0
 var _rng := RandomNumberGenerator.new()
 var _sea_mat: ShaderMaterial
+var _outline: MeshInstance3D
 
 
 func _ready() -> void:
 	_rng.seed = 20261210
 	_build_sky_and_light()
+	_build_outline()
 	_build_ground()
 	_build_sea()
 	_build_tide_pools()
@@ -58,8 +60,8 @@ func _build_sky_and_light() -> void:
 	environment.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.3, 0.5, 0.78)
-	sky_mat.sky_horizon_color = Color(0.98, 0.8, 0.62)
+	sky_mat.sky_top_color = Color(0.24, 0.52, 0.9)
+	sky_mat.sky_horizon_color = Color(1.0, 0.82, 0.6)
 	sky_mat.sky_curve = 0.12
 	sky_mat.ground_bottom_color = Color(0.35, 0.3, 0.26)
 	sky_mat.ground_horizon_color = Color(0.95, 0.8, 0.65)
@@ -91,8 +93,8 @@ func _build_sky_and_light() -> void:
 	environment.fog_sky_affect = 0.25
 
 	environment.adjustment_enabled = true
-	environment.adjustment_saturation = 1.12
-	environment.adjustment_contrast = 1.06
+	environment.adjustment_saturation = 1.25
+	environment.adjustment_contrast = 1.04
 	environment.adjustment_brightness = 1.0
 
 	var we := WorldEnvironment.new()
@@ -117,7 +119,7 @@ func _apply_quality() -> void:
 	var high := int(Settings.get_value("graphics", "effects")) >= 1
 	environment.ssao_enabled = high
 	environment.ssao_radius = 1.2
-	environment.ssao_intensity = 1.6
+	environment.ssao_intensity = 1.1
 	environment.ssil_enabled = high
 	environment.ssil_intensity = 0.6
 	environment.volumetric_fog_enabled = high
@@ -127,6 +129,21 @@ func _apply_quality() -> void:
 	environment.volumetric_fog_length = 80.0
 	environment.volumetric_fog_sky_affect = 0.0
 	sun.shadow_enabled = Settings.shadows_enabled()
+	_outline.visible = bool(Settings.get_value("graphics", "outlines"))
+
+
+## Ink lines over everything, drawn by a quad that always fills the screen.
+func _build_outline() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2, 2)
+	_outline = MeshInstance3D.new()
+	_outline.name = "InkLines"
+	_outline.mesh = quad
+	_outline.material_override = Build.shader_mat("res://shaders/outline.gdshader")
+	_outline.extra_cull_margin = 16384.0
+	_outline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_outline.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	add_child(_outline)
 
 
 # --- Ground and water ---------------------------------------------------------------

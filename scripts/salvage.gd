@@ -41,7 +41,7 @@ var _model: Node3D
 var _shape: CollisionShape3D
 var _mound: MeshInstance3D
 var _ring: MeshInstance3D
-var _mud_mat: StandardMaterial3D
+var _mud_mat: Material
 
 
 func _init() -> void:

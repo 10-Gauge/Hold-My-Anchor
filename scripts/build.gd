@@ -3,20 +3,85 @@ class_name Build
 ## and polygon extrusion for hulls, roofs, car bodies and so on.
 
 static var _mat_cache: Dictionary = {}
+static var _toon_shader: Shader
+
+## Surface detail drawn by the toon shader.
+enum Pattern { AUTO = -1, PLAIN = 0, WOOD = 1, RUST = 2, FABRIC = 3, PAINTED_METAL = 4, STONE = 5, SKIN = 6, ROPE = 7, STRIPES = 8 }
+
+## Colours used around the game that should get a particular surface.
+const _KNOWN := {
+	Pattern.WOOD: [Color(0.52, 0.36, 0.22), Color(0.36, 0.25, 0.16), Color(0.5, 0.4, 0.3)],
+	Pattern.RUST: [Color(0.55, 0.28, 0.14), Color(0.36, 0.18, 0.1)],
+	Pattern.ROPE: [Color(0.78, 0.66, 0.45)],
+	Pattern.PAINTED_METAL: [Color(0.62, 0.2, 0.14), Color(0.95, 0.7, 0.12), Color(0.98, 0.78, 0.15),
+		Color(1.0, 0.78, 0.1), Color(0.5, 0.5, 0.48), Color(0.92, 0.9, 0.84)],
+	Pattern.STONE: [Color(0.55, 0.53, 0.5)],
+}
 
 
-static func mat(color: Color, roughness: float = 0.85, metallic: float = 0.0) -> StandardMaterial3D:
-	var key := "%s|%.2f|%.2f" % [color.to_html(), roughness, metallic]
+static func _auto_pattern(color: Color, metallic: float) -> int:
+	for p in _KNOWN.keys():
+		for c in _KNOWN[p]:
+			if (c as Color).is_equal_approx(color):
+				return p
+	if metallic >= 0.3:
+		return Pattern.PAINTED_METAL
+	# unlisted browns are nearly always timber
+	if color.h > 0.04 and color.h < 0.12 and color.s > 0.3 and color.s < 0.65 and color.v > 0.22 and color.v < 0.6:
+		return Pattern.WOOD
+	return Pattern.PLAIN
+
+
+## The shared cartoon material. Transparent colours fall back to a standard
+## material since the toon shader is opaque only.
+static func mat(color: Color, roughness: float = 0.85, metallic: float = 0.0, pattern: int = Pattern.AUTO) -> Material:
+	if pattern == Pattern.AUTO:
+		pattern = _auto_pattern(color, metallic)
+	var key := "%s|%.2f|%.2f|%d" % [color.to_html(), roughness, metallic, pattern]
 	if _mat_cache.has(key):
 		return _mat_cache[key]
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = roughness
-	m.metallic = metallic
+	var m: Material
 	if color.a < 1.0:
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var sm := StandardMaterial3D.new()
+		sm.albedo_color = color
+		sm.roughness = roughness
+		sm.metallic = metallic
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m = sm
+	else:
+		if _toon_shader == null:
+			_toon_shader = load("res://shaders/toon.gdshader")
+		var tm := ShaderMaterial.new()
+		tm.shader = _toon_shader
+		tm.set_shader_parameter("albedo", color)
+		tm.set_shader_parameter("roughness", roughness)
+		tm.set_shader_parameter("metallic", metallic)
+		tm.set_shader_parameter("pattern", pattern)
+		m = tm
+	m.set_meta("args", [color, roughness, metallic])
 	_mat_cache[key] = m
 	return m
+
+
+## Swaps a mesh's material for the same colour with a different surface.
+static func with_pattern(mi: MeshInstance3D, pattern: int) -> MeshInstance3D:
+	var m := mi.material_override
+	if m != null and m.has_meta("args"):
+		var a: Array = m.get_meta("args")
+		mi.material_override = mat(a[0], a[1], a[2], pattern)
+	return mi
+
+
+## Toon material that takes its colour from vertex colours.
+static func vertex_color_mat() -> Material:
+	if _toon_shader == null:
+		_toon_shader = load("res://shaders/toon.gdshader")
+	var tm := ShaderMaterial.new()
+	tm.shader = _toon_shader
+	tm.set_shader_parameter("albedo", Color.WHITE)
+	tm.set_shader_parameter("use_vertex_color", true)
+	tm.set_shader_parameter("pattern", Pattern.PLAIN)
+	return tm
 
 
 static func emissive(color: Color, energy: float = 2.0) -> StandardMaterial3D:

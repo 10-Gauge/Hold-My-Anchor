@@ -62,6 +62,15 @@ void fragment() {
 	float in_cell = 1.0 - smoothstep(0.15, 0.3, length(fract(p * 14.0) - 0.5));
 	col = mix(col, vec3(0.88, 0.84, 0.76), shell * in_cell * 0.7);
 
+	// pebbles and crab holes
+	vec2 pc = floor(p * 5.0);
+	float pr = hash(pc + 3.7);
+	float pd = length(fract(p * 5.0) - 0.5 - (vec2(hash(pc + 1.1), hash(pc + 2.3)) - 0.5) * 0.5);
+	float pebble = step(0.97, pr) * (1.0 - smoothstep(0.07, 0.1, pd));
+	col = mix(col, vec3(0.5, 0.47, 0.42) * (0.8 + hash(pc) * 0.4), pebble);
+	float hole = step(0.985, hash(pc + 9.0)) * (1.0 - smoothstep(0.03, 0.05, pd));
+	col = mix(col, vec3(0.12, 0.09, 0.06), hole);
+
 	// wet patches: darker and shiny
 	float wet = smoothstep(0.45, 0.25, big + (mid - 0.5) * 0.4) * wetness;
 	col *= 1.0 - wet * 0.25;
@@ -79,4 +88,18 @@ void fragment() {
 	float r_x = sin((ripple_dir + d) * 4.0 + mid * 6.0) - sin((ripple_dir - d) * 4.0 + mid * 6.0);
 	vec3 n = normalize(vec3(r_x * ripple_strength * 0.3, 1.0, r_x * ripple_strength));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+}
+
+uniform vec4 shadow_tint : source_color = vec4(0.42, 0.42, 0.62, 1.0);
+
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	float band = smoothstep(-0.02, 0.08, ndl) * 0.75 + smoothstep(0.4, 0.5, ndl) * 0.25;
+	float atten = LIGHT_IS_DIRECTIONAL ? smoothstep(0.25, 0.45, ATTENUATION) : ATTENUATION;
+	float lit = band * atten;
+	DIFFUSE_LIGHT += LIGHT_COLOR * mix(shadow_tint.rgb * 0.35, vec3(1.0), lit) / PI;
+	vec3 h = normalize(LIGHT + VIEW);
+	float shine = 1.0 - ROUGHNESS;
+	float spec = smoothstep(0.55, 0.6, pow(max(dot(NORMAL, h), 0.0), mix(6.0, 60.0, shine)));
+	SPECULAR_LIGHT += LIGHT_COLOR * spec * shine * 0.5 * lit;
 }
