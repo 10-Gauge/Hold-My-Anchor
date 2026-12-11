@@ -42,6 +42,13 @@ https://quaternius.com - Toon Shooter Game Kit, public domain (CC0).
 
 - models/quaternius/shotgun.gltf - Shotgun
 
+## MakeHuman (CC0)
+
+https://static.makehumancommunity.org - base body, body shapes, skin, eye and
+teeth textures from the MakeHuman system assets, public domain (CC0). Reshaped
+for the crew in `custom/sailor_*.glb`; clothes, hair, hats and everything else
+on them were made for this game.
+
 ## Made for Hold My Anchor
 
 Everything under `custom/` was modelled for this game. Sizes, origins and

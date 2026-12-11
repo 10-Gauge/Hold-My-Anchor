@@ -29,6 +29,9 @@ the pieces that move.
 | barge_gangplank | hinge | runs out along +x | same 6.6 x 3.0 m as the ramp collider |
 | mud_heap_a to _d | ground, y = 0 | any | dug-out mud, 1.2 to 2 m across. Scale y with the depth of the hole |
 | find_* | ground, y = 0 | | the fourteen small finds, named after their kind |
+| sailor_pete, _mags, _bill, _sue, _gus, _ned, _dot, _crumbs | between the feet, y = 0 | -z | the crew, skinned. See below |
+| hat_beanie, _captain, _souwester, _bandana, _bowler, _cone, _bucket, _tricorn, _bicorne, _diving | middle of the brow line | -z | goes under a sailor's `HatMount` with no offset |
+| pet_parrot, pet_gull, pet_crab | feet, y = 0 | -z | parrot under `PerchR`, gull under `PerchL`, crab on top of the hat |
 
 ## Crane boom
 
@@ -42,3 +45,23 @@ with d = L - 4, move each piece from its starting place by
     Tip.z   -= d
 
 Each section is 4.4 m long, so they still overlap at the full 20 m.
+
+## The crew
+
+Real heights, 1.52 m (Dot) to 1.86 m (Crumbs). Pete, Sue and Ned have the peg
+leg, always on their right (+x). Left is -x.
+
+Bones: `Hips > Spine > Chest`, `Chest > Neck > Head > Jaw, EyeL/R, LidUpL/R,
+LidLowL/R`, `Chest > ShoulderL/R > ArmL/R > ForeL/R > HandL/R`, `Hips >
+ThighL/R > ShinL/R > FootL/R`. The rest pose stands with the arms hanging
+and the right hand closed round a shaft. A positive turn about x swings a limb
+forward; knees bend with a negative one, the jaw opens with a negative one (to
+about -0.4) and the upper lids shut at -0.5.
+
+Meshes: `HeadSkin`, `Body`, `Arms`, `Legs`, so your own head can be hidden in
+first person. `Patch`, `Monocle`, `Hoops` and `GoldTooth` are fitted to each
+face; show the ones being worn and hide the rest.
+
+Mounts: `HatMount` (scaled to the head, so every hat fits everybody), `PerchL`,
+`PerchR`, and `GripL`, `GripR` in the fists, with y running along the shaft
+towards the thumb.
