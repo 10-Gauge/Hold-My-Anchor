@@ -6,30 +6,30 @@ extends Node3D
 
 ## name, value, weight (how common), builder
 const KINDS := [
-	["a rusty bolt", 1, 16, "bolt"],
-	["a bent spoon", 1, 11, "spoon"],
-	["a bit of sea glass", 2, 12, "seaglass"],
-	["a length of chain", 2, 10, "chain"],
-	["a bit of copper pipe", 3, 9, "pipe"],
-	["a brass button", 3, 7, "button"],
-	["a fishing lure", 4, 5, "lure"],
-	["an old padlock", 5, 4, "padlock"],
-	["a bottle", 2, 10, "bottle"],
-	["a soggy boot", 1, 10, "boot"],
-	["a tin of mystery fish", 3, 8, "tin"],
-	["a handful of coins", 6, 7, "coins"],
-	["a confused crab", 4, 6, "crab"],
-	["a rubber duck", 5, 5, "duck"],
-	["a china teapot", 9, 4, "teapot"],
-	["a brass compass", 14, 3, "compass"],
-	["a pocket watch", 22, 2, "watch"],
-	["a gold ring", 40, 1, "ring"],
-	["a pirate doubloon", 30, 2, "doubloon"],
-	["a jewelled goblet", 60, 1, "goblet"],
-	["a sunken king's crown", 150, 1, "crown"],
-	["an old iron key", 5, 6, "key"],
-	["a ship's lantern", 12, 3, "lantern"],
-	["a pirate's skull", 18, 2, "skull"],
+	["a rusty bolt", 10, 16, "bolt"],
+	["a bent spoon", 10, 11, "spoon"],
+	["a bit of sea glass", 20, 12, "seaglass"],
+	["a length of chain", 30, 10, "chain"],
+	["a bit of copper pipe", 45, 9, "pipe"],
+	["a brass button", 30, 7, "button"],
+	["a fishing lure", 40, 5, "lure"],
+	["an old padlock", 50, 4, "padlock"],
+	["a bottle", 20, 10, "bottle"],
+	["a soggy boot", 10, 10, "boot"],
+	["a tin of mystery fish", 25, 8, "tin"],
+	["a handful of coins", 85, 7, "coins"],
+	["a confused crab", 40, 6, "crab"],
+	["a rubber duck", 60, 5, "duck"],
+	["a china teapot", 120, 4, "teapot"],
+	["a brass compass", 240, 3, "compass"],
+	["a pocket watch", 380, 2, "watch"],
+	["a gold ring", 750, 1, "ring"],
+	["a pirate doubloon", 1400, 2, "doubloon"],
+	["a jewelled goblet", 2800, 1, "goblet"],
+	["a sunken king's crown", 15000, 1, "crown"],
+	["an old iron key", 55, 6, "key"],
+	["a ship's lantern", 160, 3, "lantern"],
+	["a pirate's skull", 450, 2, "skull"],
 ]
 
 ## Kinds drawn from the ready-made model library: [model, size in metres]
@@ -52,11 +52,11 @@ const TIER_COLORS := [Color(1.0, 0.95, 0.7), Color(0.5, 1.0, 0.5), Color(0.35, 0
 
 
 static func tier_of_value(v: int) -> int:
-	if v >= 40:
+	if v >= 700:
 		return 3
-	if v >= 14:
+	if v >= 200:
 		return 2
-	if v >= 6:
+	if v >= 80:
 		return 1
 	return 0
 

@@ -36,7 +36,7 @@ const POOP_DAMAGE := 5
 const KO_SECONDS := 4.5
 const MEDKIT_POS := Vector3(-3.85, DECK_Y + 1.0, -0.02)  # on the front of the wheelhouse
 const MEDKIT_REACH := 1.5
-const MEDKIT_COST := 5
+const MEDKIT_COST := 45
 const RACK_POS := Vector3(-1.88, DECK_Y + 0.55, 0.0)  # under the window, right of the life ring
 const RACK_REACH := 1.5
 const WHEEL_POS := Vector3(-2.9, DECK_Y, -1.0)  # ship's wheel pedestal, inside the wheelhouse facing the bow (+z)
@@ -49,12 +49,14 @@ const TURN_RATE := 0.24  # rad/s at full rudder with way on
 const ANCHOR_MAX_SPEED := 3.6
 const MOOR_SECONDS := 5.0
 ## diesel burnt per second at each telegraph setting (astern, stop, slow, half, full)
-const FUEL_BURN := [0.09, 0.015, 0.06, 0.14, 0.38]
-const FUEL_PRICE := 1.0  # $ per litre at the dock
+const FUEL_BURN := [0.9, 0.15, 0.6, 1.4, 3.8]
+const FUEL_PRICE := 1.6  # $ per litre of marine diesel at the dock
 const SAIL_SPEED := 1.0  # m/s under the jury-rigged tarp sail (about 2 knots)
-const TOW_BASE := 900  # the harbour tug's call-out fee...
-const TOW_PER_M := 1.3  # ...plus this per metre from the dock
-const FREE_FUEL := 25.0  # the dock never leaves a broke crew stranded
+const TOW_BASE := 9500  # the harbour tug's call-out fee...
+const TOW_PER_M := 14.0  # ...plus this per metre from the dock
+## Bumped whenever all the prices are rescaled, so older saves can catch up.
+const PRICE_ERA := 2
+const FREE_FUEL := 250.0  # the dock never leaves a broke crew stranded
 const HELM_STAND := Vector3(-2.9, DECK_Y + 0.1, -1.62)  # where the helmsman stands, behind the wheel
 const LEVER_POS := Vector3(4.35, DECK_Y, 2.25)  # ramp lever, by the starboard gangway
 const LEVER_REACH := 1.6
@@ -106,8 +108,8 @@ const HIGH_WATER := 1.35
 const LOW_WATER := -0.8
 
 const DIG_FINDS := [
-	["a bottle cap", 1], ["a bent fork", 2], ["somebody's dentures", 4],
-	["half a doubloon", 8], ["a sand dollar", 3], ["a rusty spanner", 3], ["a glass eye", 6],
+	["a bottle cap", 10], ["a bent fork", 20], ["somebody's dentures", 60],
+	["half a doubloon", 650], ["a sand dollar", 35], ["a rusty spanner", 30], ["a glass eye", 90],
 ]
 const BARKS_HOOKED := [
 	"Hooked! Haul away, ya barnacles!",
@@ -175,7 +177,7 @@ const CHEST_POS := Vector3(3.95, DECK_Y, 3.5)  # sea chest against the starboard
 const CHEST_REACH := 1.9
 const SHELLS_START := 12
 const SHELL_PACK := 10
-const SHELL_COST := 20
+const SHELL_COST := 30
 const SHELLS_MAX := 40
 const SHOT_RANGE := 45.0
 var gun_holder := 0
@@ -203,7 +205,7 @@ var helm_id := 0  # who's at the wheel
 var course_to := -1  # spot marked on the chart
 var moor_t := -1.0  # 0..1 while letting go the anchor
 var sail_speed_mult := 1.0  # for tests
-var fuel := 60.0  # litres in the tank
+var fuel := 600.0  # litres in the tank
 var _fuel_warned := 0  # 1 = told them it's a quarter full, 2 = nearly empty, 3 = dry
 var _fuel_gauges: Array[Node3D] = []
 var _moor_site := 0
@@ -442,7 +444,7 @@ func _build_bell_and_shop() -> void:
 	kit.rotation.y = -PI / 2
 	add_child(kit)
 	var kit_label := Label3D.new()
-	kit_label.text = "$%d" % MEDKIT_COST
+	kit_label.text = UIKit.cash(MEDKIT_COST)
 	kit_label.font_size = 40
 	kit_label.outline_size = 8
 	kit_label.pixel_size = 0.005
@@ -557,7 +559,7 @@ func _player_nodes() -> Dictionary:
 
 
 func _whale_saved() -> void:
-	var reward := 1500 + 250 * tide_number
+	var reward := 18000 + 2500 * tide_number
 	money += reward
 	whales_saved += 1
 	_whale_event.rpc("saved", reward)
@@ -573,7 +575,7 @@ func _whale_event(kind: String, amount: int) -> void:
 			Sfx.play("fanfare", null, 0.0, 0.0)
 			Fx.confetti(self, whale.global_position + Vector3(0, 3, 0))
 			Fx.cash_text(self, whale.global_position + Vector3(0, 4, 0), amount)
-			hud.banner("WHALE SAVED!", "It left you a giant pearl (+$%d) and a whale-tooth necklace for the crew" % amount)
+			hud.banner("WHALE SAVED!", "It left you a giant pearl (+%s) and a whale-tooth necklace for the crew" % UIKit.cash(amount))
 			_shake_near(whale.global_position, 0.4)
 		"splash":
 			Fx.splash_water(self, whale.global_position + Vector3(0, 2.0, 0))
@@ -714,11 +716,11 @@ func _update_store() -> void:
 		var sbody := "A box of %d shells for the rusty shotgun on the gun rack. Keeps the gulls honest." % SHELL_PACK
 		sbody += "\n\nThe crew has %d of %d." % [shells, SHELLS_MAX]
 		if not has_shotgun:
-			hud.set_tooltip("Shotgun Shells", sbody + "\nNo shotgun yet. Something in the metal junk might have one.", "$%d" % SHELL_COST)
+			hud.set_tooltip("Shotgun Shells", sbody + "\nNo shotgun yet. Something in the metal junk might have one.", UIKit.cash(SHELL_COST))
 		elif shells >= SHELLS_MAX:
 			hud.set_tooltip("Shotgun Shells", sbody, "Can't carry any more")
 		else:
-			hud.set_tooltip("Shotgun Shells", sbody, "[E] Buy   $%d" % SHELL_COST if money >= SHELL_COST else "$%d   ·   $%d short" % [SHELL_COST, SHELL_COST - money])
+			hud.set_tooltip("Shotgun Shells", sbody, "[E] Buy   %s" % UIKit.cash(SHELL_COST) if money >= SHELL_COST else "%s   ·   %s short" % [UIKit.cash(SHELL_COST), UIKit.cash(SHELL_COST - money)])
 		return
 	var t := Upgrades.track(look)
 	var level := int(upgrades.get(look, 0))
@@ -736,11 +738,11 @@ func _update_store() -> void:
 	var next_v := Upgrades.format_value(look, Upgrades.value(look, level + 1))
 	var body := "%s  →  %s\n%s  →  %s\n\n%s" % [Upgrades.tier_name(look, level), Upgrades.tier_name(look, level + 1), now_v, next_v, desc]
 	if not locked.is_empty():
-		hud.set_tooltip(str(t["name"]), body, "$%d   ·   %s" % [cost, locked])
+		hud.set_tooltip(str(t["name"]), body, "%s   ·   %s" % [UIKit.cash(cost), locked])
 	elif money >= cost:
-		hud.set_tooltip(str(t["name"]), body, "[E] %s   $%d" % ["Upgrade" if level > 0 else "Buy", cost])
+		hud.set_tooltip(str(t["name"]), body, "[E] %s   %s" % ["Upgrade" if level > 0 else "Buy", UIKit.cash(cost)])
 	else:
-		hud.set_tooltip(str(t["name"]), body, "$%d   ·   $%d short" % [cost, cost - money])
+		hud.set_tooltip(str(t["name"]), body, "%s   ·   %s short" % [UIKit.cash(cost), UIKit.cash(cost - money)])
 
 
 func _build_store_stock() -> void:
@@ -805,7 +807,7 @@ func _refresh_price_tags() -> void:
 		var id: String = st[0]
 		var tag: Label3D = st[2]
 		if id == "shells":
-			tag.text = "Shotgun shells x%d\n$%d" % [SHELL_PACK, SHELL_COST]
+			tag.text = "Shotgun shells x%d\n%s" % [SHELL_PACK, UIKit.cash(SHELL_COST)]
 			tag.modulate = Color(0.6, 1.0, 0.6) if money >= SHELL_COST and has_shotgun else Color(1.0, 0.95, 0.85)
 			continue
 		var level := int(upgrades.get(id, 0))
@@ -825,7 +827,7 @@ func _refresh_price_tags() -> void:
 			tag.text = "%s\nSOLD OUT" % name_text
 			tag.modulate = Color(0.7, 0.7, 0.7)
 		else:
-			tag.text = "%s\n$%d" % [name_text, cost]
+			tag.text = "%s\n%s" % [name_text, UIKit.cash(cost)]
 			tag.modulate = Color(0.6, 1.0, 0.6) if money >= cost else Color(1.0, 0.95, 0.85)
 
 
@@ -1084,11 +1086,11 @@ func _end_tide() -> void:
 	var left := finds.remaining()
 	_clear_finds.rpc()
 	var earned := money - _tide_start_money
-	var report := "TIDE %d REPORT\n\n$%d earned\n%d big hauls\n%d small finds stashed" % [
-		tide_number, earned, hauls - _tide_start_hauls, _tide_finds]
+	var report := "TIDE %d REPORT\n\n%s earned\n%d big hauls\n%d small finds stashed" % [
+		tide_number, UIKit.cash(earned), hauls - _tide_start_hauls, _tide_finds]
 	if left > 0:
 		report += "\n(the sea took back %d you missed)" % left
-	report += "\n\nVisit the shop board, then ring the bell again."
+	report += "\n\nSpend it at the dock, or ring the bell for another go."
 	_tide_report.rpc(report)
 	save_now(false)
 
@@ -1258,23 +1260,23 @@ func _server_check_delivery() -> void:
 		_delivering[i] = true
 		var bonus := 0
 		if s.kind == "safe":
-			bonus = _rng.randi_range(50, 400)
+			bonus = _rng.randi_range(600, 4800)
 		var worth := int(roundf(s.value * Sites.pay_mult(site)))
 		var level_pay := 0
 		if s.uprightness() > 0.94:
 			level_pay = int(roundf(worth * LEVEL_BONUS))
 		money += worth + bonus + level_pay
 		hauls += 1
-		var msg := "Hauled the %s aboard! +$%d" % [s.item_name, worth]
+		var msg := "Hauled the %s aboard! +%s" % [s.item_name, UIKit.cash(worth)]
 		if s.kind == "whale":
 			var crew_name := Net.player_name(crane.operator_id) if crane.operator_id != 0 else "Somebody"
 			get_tree().create_timer(1.2).timeout.connect(func() -> void:
-				_banner.rpc("WELL. THAT'S ONE WAY TO DO IT.", "The fish market's going to have a field day. +$%d" % worth))
-			msg = "%s landed a WHOLE WHALE on the barge. Nobody tell the harbourmaster. +$%d" % [crew_name, worth]
+				_banner.rpc("WELL. THAT'S ONE WAY TO DO IT.", "The fish market's going to have a field day. +%s" % UIKit.cash(worth)))
+			msg = "%s landed a WHOLE WHALE on the barge. Nobody tell the harbourmaster. +%s" % [crew_name, UIKit.cash(worth)]
 		if level_pay > 0:
-			msg += " Set down level, +$%d tidy work bonus." % level_pay
+			msg += " Set down level, +%s tidy work bonus." % UIKit.cash(level_pay)
 		if bonus > 0:
-			msg += " ...and $%d inside it!" % bonus
+			msg += " ...and %s inside it!" % UIKit.cash(bonus)
 		_toast.rpc(msg)
 		if not has_shotgun and METAL_KINDS.has(s.kind):
 			_metal_hauls += 1
@@ -1323,7 +1325,7 @@ func _server_check_stash() -> void:
 		money += int(bag[1])
 		_tide_finds += int(bag[0])
 		finds_stashed += int(bag[0])
-		_toast.rpc("%s stashed %d finds in the crate (+$%d)" % [Net.player_name(id), bag[0], bag[1]])
+		_toast.rpc("%s stashed %d finds in the crate (+%s)" % [Net.player_name(id), bag[0], UIKit.cash(bag[1])])
 		_stashed.rpc(p.global_position + Vector3(0, 1.2, 0), int(bag[0]), finds_stashed, int(bag[1]))
 		_bags[id] = [0, 0]
 		_bag_update.rpc_id(id, 0, 0)
@@ -1816,15 +1818,15 @@ func request_pick(index: int) -> void:
 		1:
 			_fx.rpc("sparkle", where)
 		2:
-			_toast.rpc("%s found %s! A rare one! ($%d)" % [who, finds.find_name(index), v])
+			_toast.rpc("%s found %s! A rare one! (%s)" % [who, finds.find_name(index), UIKit.cash(v)])
 			_fx.rpc("rare", where)
 		3:
-			_banner.rpc("LEGENDARY FIND!", "%s dug up %s! ($%d)" % [who, finds.find_name(index), v])
+			_banner.rpc("LEGENDARY FIND!", "%s dug up %s! (%s)" % [who, finds.find_name(index), UIKit.cash(v)])
 			_fx.rpc("legendary", where)
 	var kid := finds.kind_id(index)
 	if not curios.has(kid):
 		curios.append(kid)
-		var bonus := maxi(5, v * 2)
+		var bonus := maxi(50, v * 2)
 		money += bonus
 		_curio_new.rpc(kid, finds.find_name(index), curios.size(), FindsScript.kind_count(), bonus, where)
 
@@ -1860,7 +1862,7 @@ func _picked(index: int) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _curio_new(kind: String, item: String, have: int, total: int, bonus: int, pos: Vector3) -> void:
-	Fx.small_cash(self, pos + Vector3(0, 1.4, 0), "NEW CURIO! +$%d" % bonus, Color(0.75, 0.6, 1.0))
+	Fx.small_cash(self, pos + Vector3(0, 1.4, 0), "NEW CURIO! +%s" % UIKit.cash(bonus), Color(0.75, 0.6, 1.0))
 	Sfx.play("coin", pos, -2.0, 0.0, "SFX", 1.3)
 	hud.discovery(kind, item, have, total, bonus)
 	if have == total:
@@ -2095,7 +2097,7 @@ func _use_medkit(id: int) -> void:
 	money -= cost
 	health[id] = MAX_HEALTH
 	var who := Net.player_name(id)
-	_toast.rpc("%s patched themselves up%s." % [who, " (-$%d)" % cost if cost > 0 else " (on the house, we're skint)"])
+	_toast.rpc("%s patched themselves up%s." % [who, " (-%s)" % UIKit.cash(cost) if cost > 0 else " (on the house, we're skint)"])
 	_fx.rpc("heal", MEDKIT_POS + Vector3(0, 0.2, 0.4))
 
 
@@ -2273,16 +2275,16 @@ func _dig_reward(pos: Vector3, amount: int, streak: int, bonus: int, trinket: St
 	var pitch := 1.0 + minf(streak, 20) * 0.035
 	if amount > 0:
 		Fx.coins(self, pos, mini(2 + amount * 2, 12))
-		Fx.small_cash(self, pos + Vector3(0, 0.6, 0), "+$%d" % amount)
+		Fx.small_cash(self, pos + Vector3(0, 0.6, 0), "+%s" % UIKit.cash(amount))
 		Sfx.play("coin", pos, -6.0, 0.02, "SFX", pitch)
 	if trinket != "":
 		Fx.sparkle(self, pos)
 		Fx.small_cash(self, pos + Vector3(0, 1.1, 0), trinket.capitalize() + "!", Color(0.6, 0.95, 1.0))
 		Sfx.play("cash", pos, -4.0, 0.0)
-		hud.toast("%s dug up %s (+$%d)" % [who, trinket, amount])
+		hud.toast("%s dug up %s (+%s)" % [who, trinket, UIKit.cash(amount)])
 	if bonus > 0:
 		Fx.confetti(self, pos + Vector3(0, 0.5, 0))
-		Fx.small_cash(self, pos + Vector3(0, 1.6, 0), "DIG STREAK x%d! +$%d" % [streak, bonus], Color(1.0, 0.55, 0.3))
+		Fx.small_cash(self, pos + Vector3(0, 1.6, 0), "DIG STREAK x%d! +%s" % [streak, UIKit.cash(bonus)], Color(1.0, 0.55, 0.3))
 		Sfx.play("cash", pos, -2.0, 0.0, "SFX", 1.2)
 	elif streak >= 5 and streak % 5 == 0:
 		Fx.small_cash(self, pos + Vector3(0, 1.4, 0), "x%d" % streak, Color(1.0, 0.7, 0.4))
@@ -2996,7 +2998,7 @@ func _check_fuel_warnings() -> void:
 	var frac := fuel / maxf(fuel_max(), 1.0)
 	if fuel <= 0.0 and _fuel_warned < 3:
 		_fuel_warned = 3
-		_banner.rpc("OUT OF FUEL", "Tarp sail's up. Crawl home, or radio the tug [R] for $%d" % tow_fee())
+		_banner.rpc("OUT OF FUEL", "Tarp sail's up. Crawl home, or radio the tug [R] for %s" % UIKit.cash(tow_fee()))
 		_toast.rpc("The engine coughs and dies. Somebody rigged a tarp on the boom: we're sailing at a walking pace now.")
 		_fx.rpc("sputter", WHEEL_POS)
 	elif frac < 0.1 and _fuel_warned < 2:
@@ -3029,7 +3031,7 @@ func _refuel(who: String) -> void:
 		fuel = FREE_FUEL
 		_toast.rpc("The dockhand took pity and slung in %d L for free. \"Don't make a habit of it.\"" % int(gift))
 	if afford > 0.5:
-		_toast.rpc("%s filled her up: %d L of diesel for $%d." % [who, int(afford), cost])
+		_toast.rpc("%s filled her up: %d L of diesel for %s." % [who, int(afford), UIKit.cash(cost)])
 		_fx.rpc("buy", WHEEL_POS)
 
 
@@ -3049,8 +3051,8 @@ func request_tow() -> void:
 	var paid := mini(fee, money)
 	money -= paid
 	var note := "" if paid == fee else " That's all we had, and he still grumbled."
-	_banner.rpc("TOWED HOME", "The harbour tug charged $%d.%s" % [paid, note])
-	_toast.rpc("%s radioed the tug. $%d, gone, just like that." % [Net.player_name(id), paid])
+	_banner.rpc("TOWED HOME", "The harbour tug charged %s.%s" % [UIKit.cash(paid), note])
+	_toast.rpc("%s radioed the tug. %s, gone, just like that." % [Net.player_name(id), UIKit.cash(paid)])
 	_fx.rpc("horn", Vector3.ZERO)
 	_arrive_at(Sites.DOCK)
 
@@ -3227,7 +3229,7 @@ func helm_readout() -> String:
 		telegraph = "TARP SAIL" if throttle > 0 else "BECALMED"
 	lines.append("%s    %.0f knots    heading %03d°    fuel %d / %d L" % [telegraph, knots, heading, int(fuel), int(fuel_max())])
 	if fuel <= 0.0 and sailing():
-		lines.append("OUT OF FUEL: [W] to keep sailing slowly, or [R] radio the tug ($%d)" % tow_fee())
+		lines.append("OUT OF FUEL: [W] to keep sailing slowly, or [R] radio the tug (%s)" % UIKit.cash(tow_fee()))
 	if not sailing():
 		var why := sail_block_reason()
 		lines.append(why if not why.is_empty() else "Moored at %s. Ring her up with [W] to cast off." % Sites.site_name(site))
@@ -3293,6 +3295,7 @@ func get_save_data() -> Dictionary:
 		items.append(_salvage_to_dict(s))
 	return {
 		"money": money,
+		"prices": PRICE_ERA,
 		"hauls": hauls,
 		"finds_stashed": finds_stashed,
 		"whales_saved": whales_saved,
@@ -3333,6 +3336,9 @@ func _load_from_save() -> bool:
 	if w.is_empty():
 		return false
 	money = int(w.get("money", 0))
+	# barges saved before prices went up keep the same buying power
+	if int(w.get("prices", 1)) < PRICE_ERA:
+		money *= 10
 	hauls = int(w.get("hauls", 0))
 	finds_stashed = int(w.get("finds_stashed", 0))
 	whales_saved = int(w.get("whales_saved", 0))
@@ -3363,7 +3369,10 @@ func _load_from_save() -> bool:
 	boat_yaw = 0.0
 	_vis_pos = boat_pos
 	_boat_ready = true
-	fuel = clampf(float(w.get("fuel", fuel_max())), 0.0, fuel_max())
+	var saved_fuel := float(w.get("fuel", fuel_max()))
+	if int(w.get("prices", 1)) < PRICE_ERA:
+		saved_fuel *= 10.0
+	fuel = clampf(saved_fuel, 0.0, fuel_max())
 	_site_salvage = w.get("site_salvage", {})
 	var items: Array = w.get("salvage", [])
 	for i in mini(items.size(), salvage.size()):
@@ -3707,13 +3716,13 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 				return "Shells, for a shotgun you haven't found yet."
 			if shells >= SHELLS_MAX:
 				return "You can't carry any more shells (%d)." % shells
-			return "[E] Buy %d shotgun shells for $%d (you have %d)" % [SHELL_PACK, SHELL_COST, shells] if money >= SHELL_COST else "Need $%d for shells" % SHELL_COST
+			return "[E] Buy %d shotgun shells for %s (you have %d)" % [SHELL_PACK, UIKit.cash(SHELL_COST), shells] if money >= SHELL_COST else "Need %s for shells" % UIKit.cash(SHELL_COST)
 		if stand != "":
 			var level := int(upgrades.get(stand, 0))
 			var cost := Upgrades.next_cost(stand, level)
 			if cost < 0:
 				return "Sold out. You've got the best there is."
-			return "[E] Buy %s for $%d" % [Upgrades.tier_name(stand, level + 1), cost] if money >= cost else "Need $%d for %s" % [cost, Upgrades.tier_name(stand, level + 1)]
+			return "[E] Buy %s for %s" % [Upgrades.tier_name(stand, level + 1), UIKit.cash(cost)] if money >= cost else "Need %s for %s" % [UIKit.cash(cost), Upgrades.tier_name(stand, level + 1)]
 	if near_lever(me.hand_position()):
 		return "[E] %s the ramp" % ("Raise" if ramp_down else "Lower")
 	if at_wheel(me):
@@ -3724,7 +3733,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	if hand0.distance_to(MEDKIT_POS) < MEDKIT_REACH or pos.distance_to(MEDKIT_POS) < MEDKIT_REACH:
 		if int(health.get(my_id, MAX_HEALTH)) >= MAX_HEALTH:
 			return "The first-aid box. You're fit as a fiddle."
-		return "[E] Patch yourself up ($%d)" % MEDKIT_COST
+		return "[E] Patch yourself up (%s)" % UIKit.cash(MEDKIT_COST)
 	if hand0.distance_to(RACK_POS) < RACK_REACH or pos.distance_to(RACK_POS) < RACK_REACH:
 		if not has_shotgun:
 			return "An empty gun rack. Something out in the metal junk might fit it."
@@ -3776,7 +3785,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	if grab >= 0:
 		if my_bag_count >= bag_capacity():
 			return "%s. Your bag's full! Empty it at the FINDS crate." % finds.find_name(grab).capitalize()
-		return "[E] Pick up %s ($%d)" % [finds.find_name(grab), finds.find_value(grab)]
+		return "[E] Pick up %s (%s)" % [finds.find_name(grab), UIKit.cash(finds.find_value(grab))]
 	var idx := nearest_buried(pos, 3.6)
 	if idx >= 0:
 		var s := salvage[idx]

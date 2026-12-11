@@ -131,7 +131,7 @@ static func cash_text(parent: Node, pos: Vector3, amount: int) -> void:
 	if amount <= 0:
 		return
 	var label := Label3D.new()
-	label.text = "+$%d" % amount
+	label.text = "+%s" % UIKit.cash(amount)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	label.font_size = 96 if amount >= 100 else 64

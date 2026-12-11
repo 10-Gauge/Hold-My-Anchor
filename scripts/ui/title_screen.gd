@@ -244,8 +244,8 @@ func _save_row(meta: Dictionary) -> Control:
 	var info := UIKit.vbox(2)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.add_child(UIKit.label(str(meta.get("name", "Unnamed barge")), 18))
-	info.add_child(UIKit.label("$%d  ·  %d hauls  ·  played %s  ·  last %s" % [
-		int(meta.get("money", 0)), int(meta.get("hauls", 0)),
+	info.add_child(UIKit.label("%s  ·  %d hauls  ·  played %s  ·  last %s" % [
+		UIKit.cash(int(meta.get("money", 0))), int(meta.get("hauls", 0)),
 		Saves.format_playtime(float(meta.get("playtime", 0))),
 		Saves.format_date(float(meta.get("last_played", 0)))], 13, UIKit.MUTED))
 	row.add_child(info)

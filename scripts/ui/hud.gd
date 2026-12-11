@@ -323,7 +323,7 @@ func _process(delta: float) -> void:
 	if absf(_shown_money - _target_money) > 0.5:
 		var before := int(_shown_money)
 		_shown_money = move_toward(_shown_money, _target_money, maxf(absf(_target_money - _shown_money) * 6.0, 40.0) * delta)
-		_money.text = "$%d" % int(_shown_money)
+		_money.text = UIKit.cash(int(_shown_money))
 		if int(_shown_money) != before and _target_money > before:
 			_money.pivot_offset = Vector2(0, _money.size.y * 0.5)
 			_money.scale = Vector2(1.12, 1.12)
@@ -424,13 +424,13 @@ func banner(title: String, subtitle: String) -> void:
 func set_info(money: int, hauls: int, tide_number: int, crew: PackedStringArray) -> void:
 	if _target_money == 0 and _shown_money == 0.0:
 		_shown_money = money  # don't roll up from zero when loading a save
-		_money.text = "$%d" % money
-	if money - _target_money >= 50 and _target_money > 0:
-		_fly_coins(clampi((money - _target_money) / 60, 4, 16))
+		_money.text = UIKit.cash(money)
+	if money - _target_money >= 200 and _target_money > 0:
+		_fly_coins(clampi((money - _target_money) / 600, 4, 16))
 	_target_money = money
 	if money < _shown_money:
 		_shown_money = money  # spending is instant
-		_money.text = "$%d" % money
+		_money.text = UIKit.cash(money)
 	_hauls.text = "Hauls: %d   ·   Tide %d" % [hauls, tide_number]
 	_crew.text = "Crew: " + ", ".join(crew)
 
@@ -483,7 +483,7 @@ func set_tide(state: String, time_left: float, total: float) -> void:
 
 
 func set_bag(count: int, capacity: int, worth: int) -> void:
-	_bag_label.text = "Bag %d / %d   ·   $%d" % [count, capacity, worth]
+	_bag_label.text = "Bag %d / %d   ·   %s" % [count, capacity, UIKit.cash(worth)]
 	_bag_label.add_theme_color_override("font_color", Color(1, 0.45, 0.35) if count >= capacity else UIKit.TEXT)
 	var full := count >= capacity and capacity > 0
 	_full_bar.visible = full
@@ -505,13 +505,13 @@ func picked_up(item: String, value: int, color: Color = Color(1, 0.95, 0.85)) ->
 		e[1] = int(e[1]) + 1
 		e[2] = 2.2
 		e[3] = int(e[3]) + value
-		row.text = "+%d %s   $%d" % [e[1], nice, e[3]]
+		row.text = "+%d %s   %s" % [e[1], nice, UIKit.cash(e[3])]
 		row.modulate.a = 1.0
 		row.pivot_offset = Vector2(0, row.size.y * 0.5)
 		row.scale = Vector2(1.2, 1.2)
 		return
 	var l := _label(22, color, true)
-	l.text = "+1 %s   $%d" % [nice, value]
+	l.text = "+1 %s   %s" % [nice, UIKit.cash(value)]
 	l.add_theme_constant_override("outline_size", 8)
 	_feed.add_child(l)
 	_feed.move_child(l, 0)
@@ -644,7 +644,7 @@ func _next_card() -> void:
 	col.add_child(name_l)
 	var sub := _label(17, Color(0.32, 0.24, 0.16))
 	sub.add_theme_constant_override("outline_size", 0)
-	sub.text = ("%d of %d pages   ·   read it with [L]" % [c[2], c[3]]) if is_page else ("Shelf %d of %d   ·   +$%d" % [c[2], c[3], c[4]])
+	sub.text = ("%d of %d pages   ·   read it with [L]" % [c[2], c[3]]) if is_page else ("Shelf %d of %d   ·   +%s" % [c[2], c[3], UIKit.cash(c[4])])
 	col.add_child(sub)
 	await get_tree().process_frame
 	var vis := get_viewport().get_visible_rect().size

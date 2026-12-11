@@ -16,6 +16,16 @@ static var _body_font: Font
 static var _heading_font: Font
 
 
+## Money the way people write it: $1,250,000 (and -$300 when it's owed).
+static func cash(amount: int) -> String:
+	var digits := str(absi(amount))
+	var out := ""
+	while digits.length() > 3:
+		out = "," + digits.substr(digits.length() - 3) + out
+		digits = digits.substr(0, digits.length() - 3)
+	return ("-$" if amount < 0 else "$") + digits + out
+
+
 static func panel(min_width: float = 460.0) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.custom_minimum_size = Vector2(min_width, 0)

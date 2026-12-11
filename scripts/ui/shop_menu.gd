@@ -59,7 +59,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _rebuild() -> void:
-	_money_label.text = "Crew funds: $%d" % _money
+	_money_label.text = "Crew funds: %s" % UIKit.cash(_money)
 	for c in _list.get_children():
 		c.queue_free()
 	for t in Upgrades.TRACKS:
@@ -95,7 +95,7 @@ func _row(t: Dictionary) -> Control:
 	var locked := Upgrades.locked_reason(id, _levels)
 	if not locked.is_empty() and not maxed:
 		info.add_child(UIKit.label(locked, 14, UIKit.ACCENT))
-	var btn := UIKit.button("Maxed out" if maxed else "Buy  $%d" % cost, func() -> void: buy_requested.emit(id), 17)
+	var btn := UIKit.button("Maxed out" if maxed else "Buy  %s" % UIKit.cash(cost), func() -> void: buy_requested.emit(id), 17)
 	btn.custom_minimum_size = Vector2(140, 48)
 	btn.disabled = maxed or _money < cost or not locked.is_empty()
 	h.add_child(btn)
