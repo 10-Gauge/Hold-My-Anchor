@@ -66,10 +66,22 @@ var _spray: Array[CPUParticles3D] = []
 var _spray_wait := 0.0
 var _wake_spots: Array[Vector3] = []
 var _flotsam: Array = []  # [Node3D, offset from the anchorage, draught, spin]
-var _trail: Array = []  # [MeshInstance3D, sea position, age, drift] foam left astern
+## foam left on the sea: [MeshInstance3D, sea position, age, drift, size,
+## sea yaw, stretch, life, growth]
+var _trail: Array = []
 var _trail_t := 0.0
+var _kelvin_t := 0.0
 var _foam_mesh: PlaneMesh
 const TRAIL_LIFE := 9.0
+const TRAIL_MAX := 300
+## the hull the wake comes off: half her beam, her stern and her bow (z),
+## for the barge unless set_hull says otherwise
+var _hull_hx := 4.9
+var _hull_z0 := -8.1
+var _hull_z1 := 7.6
+var _hull_extra := 0.0
+## half the Kelvin wake angle, 19.5 degrees: the V every hull leaves
+const KELVIN := 0.34
 var _marks: Array[Node3D] = []
 var ramp: Node3D
 ## the bow rail comes off when the barge is lengthened
@@ -2056,77 +2068,106 @@ func set_boat(pos: Vector2, yaw: float, speed: float, _sailing: bool = false, wa
 		label.position = Vector3(pull.x, 8.0 if d < 60.0 else near_d * (0.075 + 0.095 * row) + 3.0, pull.y)
 
 
-## Patches of foam dropped off the stern corners and the prop wash, left
-## behind on the sea where they were made, spreading and fading: the wake.
+## The white water she leaves on the sea, left where it was made and
+## spreading, tearing up and fading: the two arms of the V thrown off the bow
+## shoulders, and the broad churned track behind her stern.
 func _update_trail(delta: float, pos: Vector2, yaw: float, speed: float, inv: Transform3D, water_y: float) -> void:
 	if _foam_mesh == null:
-		_foam_mesh = PlaneMesh.new()
-		_foam_mesh.size = Vector2(1.0, 1.0)
-		var tex := GradientTexture2D.new()
-		tex.fill = GradientTexture2D.FILL_RADIAL
-		tex.fill_from = Vector2(0.5, 0.5)
-		tex.fill_to = Vector2(1.0, 0.5)
-		tex.gradient = Fx._grad([Color(1, 1, 1, 0.85), Color(1, 1, 1, 0.55), Color(1, 1, 1, 0.0)])
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_texture = tex
-		m.albedo_color = Color(0.95, 0.98, 1.0)
-		m.render_priority = 1
-		_foam_mesh.material = m
+		_foam_mesh = Fx.foam_mesh()
 	var c := cos(yaw)
 	var sn := sin(yaw)
+	var v := absf(speed)
+	var s := _hull_scale()
+	var bow := _hull_z1 + _hull_extra
 	_trail_t -= delta
-	if absf(speed) > 1.0 and _trail_t <= 0.0:
-		_trail_t = clampf(1.6 / absf(speed), 0.07, 0.35)
-		for spot in [Vector3(-4.6, -8.4, -1.0), Vector3(4.6, -8.4, 1.0), Vector3(0.0, -9.4, 0.0)]:
-			var local := Vector2(spot.x, spot.y)
+	_kelvin_t -= delta
+	if v > 0.8 and _kelvin_t <= 0.0:
+		# the V: each patch is dropped at a bow shoulder and drifts out sideways
+		# at the Kelvin angle, so together they draw the arms of the wake
+		_kelvin_t = clampf(1.1 * s / v, 0.05, 0.4)
+		for sx: float in [-1.0, 1.0]:
+			var local := Vector2(sx * _hull_hx * 0.95, bow - 1.2 * s)
 			var at := pos + Vector2(local.x * c + local.y * sn, -local.x * sn + local.y * c)
-			var out := Vector2(spot.z * 1.1, -0.4)
-			var drift := Vector2(out.x * c + out.y * sn, -out.x * sn + out.y * c) * absf(speed) * 0.18
-			_spawn_foam(at, drift, 1.0 if spot.z == 0.0 else 0.75)
+			var out := Vector2(sx * KELVIN, 0.0) * v
+			var drift := Vector2(out.x * c + out.y * sn, -out.x * sn + out.y * c)
+			var arm := atan2(sx * KELVIN, -1.0)
+			_spawn_foam(at, drift, 1.5 * s * clampf(v / 6.0, 0.5, 1.2), yaw + arm, 2.4, 8.0 + 5.0 * s, 0.3)
+	if v > 0.8 and _trail_t <= 0.0:
+		# the stern: a wide boil of foam over pale churned water behind her
+		_trail_t = clampf(1.2 * s / v, 0.04, 0.3)
+		for k in 3:
+			var local := Vector2(randf_range(-0.7, 0.7) * _hull_hx, _hull_z0 - randf_range(0.2, 1.4) * s)
+			var at := pos + Vector2(local.x * c + local.y * sn, -local.x * sn + local.y * c)
+			var out := Vector2(signf(local.x) * randf_range(0.02, 0.08), 0.0) * v
+			var drift := Vector2(out.x * c + out.y * sn, -out.x * sn + out.y * c)
+			_spawn_foam(at, drift, _hull_hx * randf_range(0.5, 0.75), yaw + randf_range(-0.2, 0.2), 2.2, TRAIL_LIFE * (0.8 + 0.6 * s), 0.2)
 	for f in _trail:
 		var mi := f[0] as MeshInstance3D
 		if not mi.visible:
 			continue
 		f[2] += delta
 		var age: float = f[2]
-		if age >= TRAIL_LIFE:
+		var life: float = f[7]
+		if age >= life:
 			mi.visible = false
 			continue
 		var drift: Vector2 = f[3]
 		f[1] += drift * delta
-		f[3] = drift * exp(-0.35 * delta)
+		f[3] = drift * exp(-0.25 * delta)
 		var sp: Vector2 = f[1]
-		var grow: float = (1.4 + age * 0.75) * float(f[4])
+		var grow: float = float(f[4]) * (1.0 + age * float(f[8]))
 		# lying on the face of whatever wave is under it
 		var lean := Waves.slope(sp, _sea_t, _sea_amp)
 		var lie := Basis(Vector3.BACK, lean.x) * Basis(Vector3.RIGHT, -lean.y)
-		mi.transform = inv * Transform3D(lie * Basis().scaled(Vector3(grow, 1.0, grow * 1.6)),
-			Vector3(sp.x, water_y + Waves.height(sp, _sea_t, _sea_amp) + 0.05, sp.y))
-		mi.transparency = clampf(age / TRAIL_LIFE, 0.0, 1.0) * 0.9 + 0.1
+		var turn := Basis(Vector3.UP, float(f[5]))
+		mi.transform = inv * Transform3D(lie * turn * Basis().scaled(Vector3(grow, 1.0, grow * float(f[6]))),
+			Vector3(sp.x, water_y + Waves.height(sp, _sea_t, _sea_amp) + 0.04, sp.y))
+		mi.set_instance_shader_parameter("age", age / life)
 
 
-func _spawn_foam(at: Vector2, drift: Vector2, size: float) -> void:
+func _spawn_foam(at: Vector2, drift: Vector2, size: float, sea_yaw: float, stretch: float, life: float, growth: float) -> void:
 	var slot: Array = []
 	for f in _trail:
 		if not (f[0] as MeshInstance3D).visible:
 			slot = f
 			break
 	if slot.is_empty():
-		if _trail.size() >= 160:
+		if _trail.size() >= TRAIL_MAX:
 			return
 		var mi := MeshInstance3D.new()
 		mi.mesh = _foam_mesh
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
-		slot = [mi, Vector2.ZERO, 0.0, Vector2.ZERO, 1.0]
+		slot = [mi, Vector2.ZERO, 0.0, Vector2.ZERO, 1.0, 0.0, 1.0, TRAIL_LIFE, 0.3]
 		_trail.append(slot)
 	slot[1] = at
 	slot[2] = 0.0
 	slot[3] = drift
 	slot[4] = size
-	(slot[0] as MeshInstance3D).visible = true
+	slot[5] = sea_yaw
+	slot[6] = stretch
+	slot[7] = life
+	slot[8] = growth
+	var mi := slot[0] as MeshInstance3D
+	mi.set_instance_shader_parameter("seed", randf() * 10.0)
+	mi.set_instance_shader_parameter("stretch", stretch)
+	mi.set_instance_shader_parameter("age", 0.0)
+	mi.visible = true
+
+
+## How big a boat the wake comes off, against the barge (1).
+func _hull_scale() -> float:
+	return clampf(_hull_hx / 4.9, 0.25, 1.0)
+
+
+## Sizes the wake to the boat she's in: half her beam, her stern and bow z.
+func set_hull(half_x: float, stern_z: float, bow_z: float) -> void:
+	if is_equal_approx(half_x, _hull_hx) and is_equal_approx(stern_z, _hull_z0) and is_equal_approx(bow_z, _hull_z1):
+		return
+	_hull_hx = half_x
+	_hull_z0 = stern_z
+	_hull_z1 = bow_z
+	_place_wake(_hull_extra)
 
 
 ## a channel marker sits off each anchorage (to port and a little astern)
@@ -2181,91 +2222,122 @@ func _build_marks() -> void:
 		_marks.append(m)
 
 
-## What the hull does to the water while she's under way. Five foam streams
-## (down each side of the bow, off the stem, off each quarter), a bow wave
-## thrown out to either side of the stem, the prop wash boiling up astern,
-## and spray over the bow when she drives it into a rising sea.
+## What the hull does to the water while she's under way. Flat foam
+## streaming down each side from the bow and off the quarters, the bow wave
+## curling out from the stem, the prop wash boiling up astern, and spray
+## streaks over the bow when she drives it into a rising sea.
 func _build_wake() -> void:
-	var foam := Fx._blob_mesh(0.18, true)
+	var foam := Fx.foam_mesh()
 	var fade := Gradient.new()
-	fade.set_color(0, Color(1, 1, 1, 0.85))
-	fade.set_color(1, Color(0.9, 0.95, 0.95, 0.0))
+	fade.set_color(0, Color(1, 1, 1, 1.0))
+	fade.set_color(1, Color(1, 1, 1, 0.0))
 	for i in 5:
 		var p := CPUParticles3D.new()
-		p.amount = 70
-		p.lifetime = 3.0
+		p.amount = 36
+		p.lifetime = 2.6
 		p.mesh = foam
 		p.emitting = false
-		p.direction = Vector3(0.0 if i == 2 else (-0.6 if i % 2 == 0 else 0.6), 0.15, -1.0)
-		p.spread = 18.0
-		p.gravity = Vector3(0, -0.4, 0)
+		p.direction = Vector3(0.0 if i == 2 else (-0.5 if i % 2 == 0 else 0.5), 0.0, -1.0)
+		p.spread = 10.0
+		p.gravity = Vector3.ZERO
 		p.initial_velocity_min = 5.0
 		p.initial_velocity_max = 8.0
 		p.damping_min = 0.4
 		p.damping_max = 1.0
-		p.scale_amount_min = 0.6
-		p.scale_amount_max = 1.8
+		p.particle_flag_rotate_y = true
+		p.angle_min = 0.0
+		p.angle_max = 360.0
+		p.scale_amount_min = 1.2
+		p.scale_amount_max = 2.4
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-		p.emission_box_extents = Vector3(0.2, 0.05, 2.5) if i < 2 else Vector3(1.5, 0.05, 0.2)
+		p.emission_box_extents = Vector3(0.2, 0.0, 2.5) if i < 2 else Vector3(1.5, 0.0, 0.2)
 		p.color_ramp = fade
 		add_child(p)
 		_wake.append(p)
-	# bow wave: a curl of white water rolled out and up from the stem
+	# bow wave: a roll of white water pushed out from the stem, with a few
+	# streaks of spray flung off its crest
 	for sx: float in [-1.0, 1.0]:
 		var p := CPUParticles3D.new()
-		p.amount = 90
-		p.lifetime = 1.4
+		p.amount = 40
+		p.lifetime = 1.6
 		p.mesh = foam
 		p.emitting = false
-		p.direction = Vector3(sx * 1.0, 0.55, -0.35)
-		p.spread = 14.0
-		p.gravity = Vector3(0, -5.5, 0)
+		p.direction = Vector3(sx * 1.0, 0.0, -0.45)
+		p.spread = 10.0
+		p.gravity = Vector3.ZERO
 		p.damping_min = 0.6
 		p.damping_max = 1.2
-		p.scale_amount_min = 0.8
+		p.particle_flag_rotate_y = true
+		p.angle_min = 0.0
+		p.angle_max = 360.0
+		p.scale_amount_min = 1.0
 		p.scale_amount_max = 2.2
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-		p.emission_box_extents = Vector3(1.6, 0.05, 0.25)
+		p.emission_box_extents = Vector3(1.6, 0.0, 0.25)
 		p.color_ramp = fade
 		add_child(p)
 		_wake.append(p)
 	# prop wash: churned water boiling up under the stern
 	var wash := CPUParticles3D.new()
-	wash.amount = 110
-	wash.lifetime = 1.6
+	wash.amount = 50
+	wash.lifetime = 1.8
 	wash.mesh = foam
 	wash.emitting = false
-	wash.direction = Vector3(0, 0.1, -1.0)
-	wash.spread = 24.0
-	wash.gravity = Vector3(0, -1.0, 0)
+	wash.direction = Vector3(0, 0.0, -1.0)
+	wash.spread = 20.0
+	wash.gravity = Vector3.ZERO
 	wash.damping_min = 0.8
 	wash.damping_max = 1.6
-	wash.scale_amount_min = 1.0
-	wash.scale_amount_max = 2.6
+	wash.particle_flag_rotate_y = true
+	wash.angle_min = 0.0
+	wash.angle_max = 360.0
+	wash.scale_amount_min = 1.6
+	wash.scale_amount_max = 3.2
 	wash.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	wash.emission_box_extents = Vector3(1.1, 0.08, 0.3)
+	wash.emission_box_extents = Vector3(1.1, 0.0, 0.3)
 	wash.color_ramp = fade
 	add_child(wash)
 	_wake.append(wash)
+	# bow-wave spray: thin streaks flicked up off the crest while she pushes
+	for sx: float in [-1.0, 1.0]:
+		var p := CPUParticles3D.new()
+		p.amount = 40
+		p.lifetime = 0.8
+		p.mesh = Fx.spray_mesh(0.05, 0.45)
+		p.emitting = false
+		p.particle_flag_align_y = true
+		p.direction = Vector3(sx * 0.9, 0.8, -0.3)
+		p.spread = 16.0
+		p.gravity = Vector3(0, -9.0, 0)
+		p.initial_velocity_min = 2.0
+		p.initial_velocity_max = 4.0
+		p.scale_amount_min = 0.6
+		p.scale_amount_max = 1.3
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		p.emission_box_extents = Vector3(0.3, 0.05, 1.0)
+		p.color_ramp = fade
+		add_child(p)
+		_wake.append(p)
 	# spray: thrown up and back over the bow rail in one burst
 	var drops := Gradient.new()
 	drops.set_color(0, Color(1, 1, 1, 0.9))
 	drops.set_color(1, Color(0.92, 0.97, 1.0, 0.0))
 	for sx: float in [-1.0, 0.0, 1.0]:
 		var p := CPUParticles3D.new()
-		p.amount = 60
-		p.lifetime = 1.3
+		p.amount = 70
+		p.lifetime = 1.2
 		p.one_shot = true
 		p.explosiveness = 0.85
-		p.mesh = Fx._blob_mesh(0.09, true)
+		p.mesh = Fx.spray_mesh(0.06, 0.6)
+		p.particle_flag_align_y = true
 		p.emitting = false
 		p.direction = Vector3(sx * 0.5, 1.0, -0.25)
 		p.spread = 26.0
 		p.gravity = Vector3(0, -9.0, 0)
 		p.initial_velocity_min = 3.5
 		p.initial_velocity_max = 7.5
-		p.scale_amount_min = 0.5
-		p.scale_amount_max = 1.6
+		p.scale_amount_min = 0.6
+		p.scale_amount_max = 1.5
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 		p.emission_box_extents = Vector3(1.5, 0.1, 0.2)
 		p.color_ramp = drops
@@ -2275,17 +2347,41 @@ func _build_wake() -> void:
 	_build_flotsam()
 
 
-## Bow spray sits at the bow, wherever a deck extension has moved it to.
-## x and z of each stream; the height follows the water (see _update_wake).
+## Puts every stream where it belongs on the hull she's in, the bow moved on
+## by any deck extension. x and z only: the height follows the water (see
+## _update_wake). Smaller boats make smaller foam.
 func _place_wake(extra: float) -> void:
+	_hull_extra = extra
+	var hx := _hull_hx
+	var bow := _hull_z1 + extra
+	var st := _hull_z0
+	var s := _hull_scale()
 	_wake_spots = [
-		Vector3(-4.9, 0, 7.6 + extra), Vector3(4.9, 0, 7.6 + extra), Vector3(0, 0, 8.1 + extra),
-		Vector3(-3.0, 0, -8.1), Vector3(3.0, 0, -8.1),
-		Vector3(-2.6, 0, 8.2 + extra), Vector3(2.6, 0, 8.2 + extra),
-		Vector3(0, 0, -8.5),
+		Vector3(-hx, 0, bow), Vector3(hx, 0, bow), Vector3(0, 0, bow + 0.5 * s),
+		Vector3(-hx * 0.62, 0, st), Vector3(hx * 0.62, 0, st),
+		Vector3(-hx * 0.53, 0, bow + 0.6 * s), Vector3(hx * 0.53, 0, bow + 0.6 * s),
+		Vector3(0, 0, st - 0.4 * s),
+		Vector3(-hx * 0.75, 0, bow - 0.3 * s), Vector3(hx * 0.75, 0, bow - 0.3 * s),
 	]
+	# half-extents of where each stream's foam starts, barge-sized
+	var boxes := [
+		Vector3(0.2, 0, 2.5), Vector3(0.2, 0, 2.5), Vector3(1.5, 0, 0.2),
+		Vector3(1.5, 0, 0.2), Vector3(1.5, 0, 0.2),
+		Vector3(1.6, 0, 0.25), Vector3(1.6, 0, 0.25),
+		Vector3(1.1, 0, 0.3),
+		Vector3(0.3, 0.05, 1.0), Vector3(0.3, 0.05, 1.0),
+	]
+	for i in mini(_wake.size(), boxes.size()):
+		var w := _wake[i]
+		var box: Vector3 = boxes[i]
+		w.emission_box_extents = Vector3(box.x * s, box.y, box.z * s)
+		w.scale_amount_min = (2.4 if i == 7 else 1.2) * s
+		if i >= 8:
+			w.amount = maxi(int(40 * s), 8)
 	for i in _spray.size():
-		_spray[i].position = Vector3((i - 1) * 3.2, 1.6, 8.3 + extra)
+		_spray[i].position = Vector3((i - 1) * hx * 0.65, 1.6 * s, bow + 0.7 * s)
+		_spray[i].emission_box_extents = Vector3(1.5 * s, 0.1, 0.2)
+		_spray[i].visible = s > 0.5  # a dinghy doesn't take green water over the bow
 
 
 ## Sets every stream by how fast she's going: more foam, thrown further, the
@@ -2298,10 +2394,11 @@ func _update_wake(delta: float, pos: Vector2, yaw: float, speed: float, water_y:
 		var w := _wake[i]
 		var spot := _wake_spots[i]
 		w.position = Vector3(spot.x, water_at(spot.x, spot.z, pos, yaw, water_y) + 0.08, spot.z)
+		var s := _hull_scale()
 		if i < 5:
 			w.emitting = v > 0.6
-			w.color = Color(1, 1, 1, clampf(0.3 + k * 0.7, 0.0, 1.0))
-			w.scale_amount_max = 1.1 + k * 0.9
+			w.color = Color(1, 1, 1, clampf(0.45 + k * 0.55, 0.0, 1.0))
+			w.scale_amount_max = (1.6 + k * 1.6) * s
 			# slipping aft about as fast as she's going ahead, so it lies on
 			# the water she's leaving and doesn't fly off it
 			w.initial_velocity_min = 1.5 + v * 0.32
@@ -2313,11 +2410,18 @@ func _update_wake(delta: float, pos: Vector2, yaw: float, speed: float, water_y:
 			w.color = Color(1, 1, 1, clampf(0.15 + k * 1.1, 0.0, 1.0))
 			w.initial_velocity_min = 1.0 + v * 0.3
 			w.initial_velocity_max = 1.6 + v * 0.5
-			w.scale_amount_max = 1.4 + k * 1.4
+			w.scale_amount_max = (1.6 + k * 1.6) * s
+		elif i >= 8:
+			# a flick of spray off the crest of the bow wave, once she's driving
+			w.emitting = speed > 5.0
+			w.color = Color(1, 1, 1, clampf((k - 0.4) * 1.4, 0.0, 0.85))
+			w.initial_velocity_min = 1.0 + v * 0.18
+			w.initial_velocity_max = 2.0 + v * 0.3
 		else:
 			var push := absf(_throttle_k)
 			w.emitting = push > 0.05
-			w.color = Color(1, 1, 1, clampf(0.35 + push * 0.65, 0.0, 1.0))
+			w.color = Color(1, 1, 1, clampf(0.45 + push * 0.55, 0.0, 1.0))
+			w.scale_amount_max = (2.6 + push * 1.6) * s
 			w.initial_velocity_min = 1.5 + push * 2.5
 			w.initial_velocity_max = 2.5 + push * 4.5
 			w.direction.z = -1.0 if _throttle_k >= 0.0 else 1.0
