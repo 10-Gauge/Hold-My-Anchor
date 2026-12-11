@@ -5416,6 +5416,7 @@ func _update_hud() -> void:
 	var me := local_player()
 	if me == null:
 		hud.set_hint("")
+		hud.set_salvage({})
 		hud.set_crane("", false)
 		hud.set_helm({})
 		hud.set_crane_gauge({})
@@ -5436,6 +5437,7 @@ func _update_hud() -> void:
 		hud.set_crane("", false)
 	_update_crane_gauge(me, my_id)
 	hud.set_hint(_context_hint(me, my_id) if Settings.show_hints() else "")
+	hud.set_salvage(_hint_salvage)
 
 
 ## The operator gets the whole instrument cluster; hands near a lift that's
@@ -5477,7 +5479,12 @@ func _update_crane_gauge(me: PlayerScript, my_id: int) -> void:
 		hud.set_crane_gauge({})
 
 
+## The buried piece the last prompt was about, for the meter by the crosshair.
+var _hint_salvage: Dictionary = {}
+
+
 func _context_hint(me: PlayerScript, my_id: int) -> String:
+	_hint_salvage = {}
 	if crane.operator_id == my_id or shop_open():
 		return ""
 	var pos := me.global_position
@@ -5617,19 +5624,13 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		var slings := mini(crane.max_slings, maxi(s.exposed_count(), 1))
 		var need := s.required_pull_with(slings)
 		var limit := minf(crane.capacity_kg, s.sling_limit_kg(slings))
-		var verdict := "the crane can pull it!"
-		if need > limit:
-			if s.sling_limit_kg(slings) < crane.capacity_kg and s.slings_needed() > crane.max_slings:
-				verdict = "needs %d slings, buy better rigging" % s.slings_needed()
-			elif s.sling_limit_kg(slings) < crane.capacity_kg:
-				verdict = "too much for %d sling%s, keep digging" % [slings, "" if slings == 1 else "s"]
-			else:
-				verdict = "too stuck, keep digging"
-		elif s.is_long() and (crane.max_slings < 2 or not s.ends_exposed()):
-			verdict = "it's long, so hook both ends" if crane.max_slings >= 2 else "it's long, needs two slings to hook both ends"
-		return "[Hold click] Dig the %s   ·   %.1f t stuck with %d sling%s vs %.1f t lift (%s)   ·   %d%% dug, %d of %d hook points showing" % [
-			s.item_name, need / 1000.0, slings, "" if slings == 1 else "s", limit / 1000.0, verdict,
-			int(s.dig * 100.0), s.exposed_count(), s.points.size()]
+		_hint_salvage = {
+			"name": s.item_name, "dig": s.dig, "points": s.points.size(), "exposed": s.exposed_count(),
+			"slings": slings, "max_slings": crane.max_slings, "needed": s.slings_needed(),
+			"need_kg": need, "limit_kg": limit, "long": s.is_long(), "ends": s.ends_exposed(),
+		}
+		return "[Hold click] Dig"
+
 	if my_bag_count >= bag_capacity() and tide_state == "low":
 		return "Bag full! Empty it into the FINDS crate by the ramp."
 	return ""

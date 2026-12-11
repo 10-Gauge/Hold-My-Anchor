@@ -4,6 +4,7 @@ extends CanvasLayer
 
 const FindsScript := preload("res://scripts/finds.gd")
 const CraneGaugeScript := preload("res://scripts/ui/crane_gauge.gd")
+const SalvageMeterScript := preload("res://scripts/ui/salvage_meter.gd")
 
 var _money: Label
 var _hauls: Label
@@ -14,11 +15,10 @@ var _tide_time: Label
 var _tide_bar: ProgressBar
 var _bag_panel: PanelContainer
 var _bag_label: Label
-var _hint: RichTextLabel
-var _keycap: PanelContainer
-var _keycap_label: Label
+var _hint_rows: VBoxContainer
 var _last_hint := ""
-var _key_re := RegEx.create_from_string("\\[([A-Za-z0-9]{1,6})\\]")
+var _key_re := RegEx.create_from_string("\\[([A-Za-z0-9 ]{1,12})\\]")
+var _salvage: SalvageMeterScript
 var _tip: PanelContainer
 var _tip_title: Label
 var _tip_body: Label
@@ -245,24 +245,28 @@ void fragment() {
 	_signal.visible = false
 	add_child(_signal)
 
-	# context hint, bottom middle
-	_hint_panel = _pill()
-	_hint_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_hint_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_hint_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_hint_panel.position.y -= 36
+	# what you can do with what you're looking at: a row per action, key
+	# first, just below and right of the crosshair
+	_hint_panel = PanelContainer.new()
+	_hint_panel.add_theme_stylebox_override("panel", glass_style(12.0, 8.0))
+	_hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_hint_panel.offset_left = 30.0
+	_hint_panel.offset_top = 26.0
+	_hint_panel.offset_right = 30.0
+	_hint_panel.offset_bottom = 26.0
 	add_child(_hint_panel)
-	var hint_row := HBoxContainer.new()
-	hint_row.add_theme_constant_override("separation", 14)
-	hint_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hint_panel.add_child(hint_row)
-	_keycap = _make_keycap(30)
-	hint_row.add_child(_keycap)
-	_keycap_label = _keycap.get_child(0) as Label
-	_hint = _rich(20)
-	_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hint_row.add_child(_hint)
+	_hint_rows = VBoxContainer.new()
+	_hint_rows.add_theme_constant_override("separation", 6)
+	_hint_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint_panel.add_child(_hint_rows)
+	# the buried piece you're looking at, just above and right of the crosshair
+	_salvage = SalvageMeterScript.new()
+	_salvage.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_salvage.offset_left = 30.0
+	_salvage.scale = Vector2.ONE * 1.3
+	_salvage.offset_top = -SalvageMeterScript.H * 1.3 - 18.0
+	add_child(_salvage)
 
 	# crane and helm controls, front and centre above the prompt
 	_crane_panel = _pill()
@@ -419,14 +423,6 @@ func _process(delta: float) -> void:
 	_update_feed(delta)
 	if _full_bar.visible:
 		_full_bar.modulate = Color(1, 1, 1).lerp(Color(1.25, 1.1, 1.0), 0.5 + 0.5 * sin(_t * 5.0))
-	if _keycap != null and _keycap.visible and _hint_panel.visible:
-		# the key throbs and glows so your eye goes straight to it
-		var beat := 0.5 + 0.5 * sin(_t * 6.0)
-		_keycap.pivot_offset = _keycap.size * 0.5
-		_keycap.scale = Vector2.ONE * (1.0 + beat * 0.1)
-		var sb := _keycap.get_theme_stylebox("panel") as StyleBoxFlat
-		sb.shadow_size = int(6 + beat * 10)
-		sb.bg_color = Color(1.0, 0.82, 0.25).lerp(Color(1.0, 0.95, 0.6), beat * 0.6)
 	if _ko.visible:
 		_ko_label.rotation = sin(_t * 2.0) * 0.05
 		_ko_label.pivot_offset = _ko_label.size * 0.5
@@ -476,11 +472,24 @@ func _label(size: int, color: Color, heading: bool = false) -> Label:
 
 func _pill() -> PanelContainer:
 	var p := PanelContainer.new()
-	var sb := UIArt.box_from(UIArt.wood(256, 64, UIKit.WOOD_DARK, 31, 32, true, 2), 14, Vector4(20, 10, 20, 10))
-	sb.modulate_color = Color(1, 1, 1, 0.93)
-	p.add_theme_stylebox_override("panel", sb)
+	p.add_theme_stylebox_override("panel", glass_style())
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return p
+
+
+## The look of every readout: dark smoked glass with soft corners and a
+## faint rim, so the world shows through.
+static func glass_style(margin_x: float = 16.0, margin_y: float = 8.0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.07, 0.09, 0.6)
+	sb.set_corner_radius_all(12)
+	sb.set_border_width_all(1)
+	sb.border_color = Color(1, 1, 1, 0.1)
+	sb.content_margin_left = margin_x
+	sb.content_margin_right = margin_x
+	sb.content_margin_top = margin_y
+	sb.content_margin_bottom = margin_y
+	return sb
 
 
 ## Big title that slams in mid-screen: "LOW TIDE!"
@@ -776,57 +785,123 @@ func set_tooltip(title: String, body: String = "", price: String = "") -> void:
 	_tip_price.text = price
 
 
-## Context prompt along the bottom. A leading "[E]" becomes a big glowing
-## keycap; any other [KEY] in the text turns into a small inline one.
+## The prompt by the crosshair. Each [KEY] (or run of keys, "[W] or [E]")
+## and the words after it make one row: keycap, then the verb. Anything before
+## the first key, or a line with no keys at all, is a small note on top.
 func set_hint(text: String) -> void:
 	if text == _last_hint:
 		return
 	var was_empty := _last_hint.is_empty()
 	_last_hint = text
 	_hint_panel.visible = not text.is_empty()
+	for c in _hint_rows.get_children():
+		_hint_rows.remove_child(c)
+		c.queue_free()
 	if text.is_empty():
 		return
-	var body := text
-	var m := _key_re.search(text)
-	if m != null and m.get_start() == 0:
-		_keycap.visible = true
-		_keycap_label.text = m.get_string(1)
-		body = text.substr(m.get_end()).strip_edges()
-	else:
-		_keycap.visible = false
-	_set_rich(_hint, body, 20)
-	# pop in whenever the prompt changes, bigger if it just appeared
-	_hint_panel.pivot_offset = _hint_panel.size * 0.5
-	_hint_panel.scale = Vector2.ONE * (0.7 if was_empty else 0.9)
-	var tw := _hint_panel.create_tween()
-	tw.tween_property(_hint_panel, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	if _keycap.visible:
-		Sfx.play_ui("hover", -12.0)
+	var first_key := ""
+	var notes: PackedStringArray = []
+	for line in text.split("\n"):
+		var ms := _key_re.search_all(line)
+		if ms.is_empty():
+			_hint_rows.add_child(_note(line.strip_edges()))
+			continue
+		var head := line.substr(0, ms[0].get_start()).strip_edges().trim_suffix("·").strip_edges()
+		if not head.is_empty():
+			_hint_rows.add_child(_note(head))
+		var keys: PackedStringArray = []
+		for i in ms.size():
+			keys.append(ms[i].get_string(1))
+			var tail_end := ms[i + 1].get_start() if i + 1 < ms.size() else line.length()
+			var tail := line.substr(ms[i].get_end(), tail_end - ms[i].get_end()).strip_edges()
+			tail = tail.trim_suffix("·").strip_edges().trim_prefix("·").strip_edges()
+			# "Take the wheel  ·  moored at Bonehulk Shoal": the verb, then a note
+			var dot := tail.find("·")
+			if dot > 0:
+				notes.append(tail.substr(dot + 1).strip_edges())
+				tail = tail.substr(0, dot).strip_edges()
+			if tail.is_empty() or tail in ["or", "/", ",", "+", "&"]:
+				continue  # more keys for the same action
+			if first_key.is_empty():
+				first_key = keys[0]
+			_hint_rows.add_child(_action_row(keys, tail))
+			keys = []
+		if not keys.is_empty():
+			_hint_rows.add_child(_action_row(keys, ""))
+	for n in notes:
+		_hint_rows.add_child(_note(n))
+	# pop in whenever the prompt changes, a touch more if it just appeared
+	_hint_panel.pivot_offset = Vector2.ZERO
+	_hint_panel.scale = Vector2.ONE * (0.85 if was_empty else 0.95)
+	_hint_panel.modulate.a = 0.0 if was_empty else 1.0
+	var tw := _hint_panel.create_tween().set_parallel(true)
+	tw.tween_property(_hint_panel, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_hint_panel, "modulate:a", 1.0, 0.12)
+	# shrink back to fit the new rows
+	_hint_rows.reset_size()
+	_hint_panel.reset_size()
+	if not first_key.is_empty():
+		Sfx.play_ui("hover", -14.0)
 
 
-func _make_keycap(font_size: int) -> PanelContainer:
+func _note(text: String) -> Label:
+	var l := _label(17, Color(0.95, 0.93, 0.88, 0.7))
+	l.text = text
+	l.add_theme_constant_override("outline_size", 4)
+	if l.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x > 380.0:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = 380.0
+	return l
+
+
+func _action_row(keys: PackedStringArray, verb: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for k in keys:
+		row.add_child(_make_keycap(19, k))
+	if not verb.is_empty():
+		var l := _label(22, Color(0.97, 0.95, 0.9))
+		l.text = "  " + verb[0].to_upper() + verb.substr(1)
+		l.add_theme_constant_override("outline_size", 4)
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		if l.get_theme_font("font").get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x > 360.0:
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.custom_minimum_size.x = 360.0
+		row.add_child(l)
+	return row
+
+
+## A keycap: a light key with a darker lip, the key's name on it. Mouse
+## buttons and "Hold click" read as words on a wider cap.
+func _make_keycap(font_size: int, key := "") -> PanelContainer:
 	var cap := PanelContainer.new()
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(1.0, 0.82, 0.25)
-	sb.border_color = Color(0.45, 0.25, 0.04)
-	sb.set_border_width_all(3)
-	sb.border_width_bottom = 7
-	sb.set_corner_radius_all(9)
-	sb.shadow_color = Color(1.0, 0.75, 0.2, 0.55)
-	sb.shadow_size = 10
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
-	sb.content_margin_top = 2
-	sb.content_margin_bottom = 4
+	sb.bg_color = Color(0.93, 0.92, 0.88)
+	sb.border_color = Color(0.55, 0.53, 0.5)
+	sb.border_width_bottom = 3
+	sb.set_corner_radius_all(5)
+	sb.content_margin_left = 8
+	sb.content_margin_right = 8
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 2
 	cap.add_theme_stylebox_override("panel", sb)
 	var l := Label.new()
 	l.add_theme_font_override("font", UIKit.heading_font())
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_color_override("font_color", Color(0.22, 0.12, 0.03))
+	l.add_theme_font_size_override("font_size", font_size if key.length() <= 3 else font_size - 3)
+	l.add_theme_color_override("font_color", Color(0.12, 0.11, 0.1))
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.custom_minimum_size.x = font_size * 0.9
+	l.text = key.to_upper()
 	cap.add_child(l)
 	return cap
+
+
+## The buried piece by the crosshair (see SalvageMeter.set_state); {} hides it.
+func set_salvage(state: Dictionary) -> void:
+	_salvage.set_state(state)
 
 
 func _rich(font_size: int) -> RichTextLabel:
@@ -848,7 +923,7 @@ func _rich(font_size: int) -> RichTextLabel:
 ## Fills a rich label, turning [KEY] into inline keycaps, and sizes it to fit
 ## (RichTextLabel won't grow sideways on its own).
 func _set_rich(r: RichTextLabel, text: String, font_size: int) -> void:
-	var styled := _key_re.sub(text, "[outline_size=0][bgcolor=#ffd040][color=#3a1f05][b] $1 [/b][/color][/bgcolor][/outline_size]", true)
+	var styled := _key_re.sub(text, "[outline_size=0][bgcolor=#ebe7de][color=#1c1a17][b] $1 [/b][/color][/bgcolor][/outline_size]", true)
 	r.text = styled
 	var font := r.get_theme_font("normal_font")
 	var widest := 0.0
@@ -904,7 +979,7 @@ func set_helm(state: Dictionary) -> void:
 
 ## [KEY] marks as small inline keycaps.
 func _keycaps(text: String) -> String:
-	return _key_re.sub(text, "[outline_size=0][bgcolor=#ffd040][color=#3a1f05][b] $1 [/b][/color][/bgcolor][/outline_size]", true)
+	return _key_re.sub(text, "[outline_size=0][bgcolor=#ebe7de][color=#1c1a17][b] $1 [/b][/color][/bgcolor][/outline_size]", true)
 
 
 ## The crane's instrument cluster (see CraneGauge.set_state). pocket: the
