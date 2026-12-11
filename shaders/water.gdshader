@@ -91,6 +91,9 @@ void fragment() {
 
 	// how deep is the water behind this pixel?
 	float depth_raw = texture(depth_tex, SCREEN_UV).r;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	depth_raw = depth_raw * 2.0 - 1.0;
+#endif
 	vec4 ndc = vec4(SCREEN_UV * 2.0 - 1.0, depth_raw, 1.0);
 	vec4 view_behind = INV_PROJECTION_MATRIX * ndc;
 	view_behind.xyz /= view_behind.w;

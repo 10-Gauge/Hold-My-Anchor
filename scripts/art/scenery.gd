@@ -182,13 +182,12 @@ func _apply_quality() -> void:
 	environment.ssil_enabled = fx >= 2
 	environment.ssil_intensity = 0.6
 	environment.glow_enabled = fx >= 1
-	# ultra: reflections off the wet mud and water, and real bounce light
+	# ultra: reflections off the wet mud and water
 	environment.ssr_enabled = fx >= 4
-	environment.ssr_max_steps = 48
-	environment.sdfgi_enabled = fx >= 4
-	environment.sdfgi_use_occlusion = true
-	environment.sdfgi_cascades = 4
-	environment.sdfgi_energy = 0.6
+	environment.ssr_max_steps = 128 if fx >= 5 else 48
+	# not SDFGI: it only takes its light off the sky, which turned the sand grey
+	# and every shadow deep blue. SSIL on top of the warm ambient looks better.
+	environment.ssil_radius = 8.0 if fx >= 5 else 5.0
 	environment.volumetric_fog_enabled = fx >= 3
 	environment.volumetric_fog_density = 0.0025
 	environment.volumetric_fog_albedo = Color(0.9, 0.95, 1.0)
@@ -198,8 +197,35 @@ func _apply_quality() -> void:
 	sun.shadow_enabled = Settings.shadows_enabled()
 	var shadows := int(Settings.get_value("graphics", "shadows"))
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if shadows <= 1 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = [0.0, 50.0, 90.0, 140.0][clampi(shadows, 0, 3)]
+	sun.directional_shadow_max_distance = [0.0, 50.0, 90.0, 140.0, 200.0][clampi(shadows, 0, 4)]
 	Build.set_outlines(bool(Settings.get_value("graphics", "ink_outlines")))
+	_apply_detail()
+
+
+## Thins out the small stuff and stops drawing it once it's a speck, by how
+## much detail's asked for. Only what's drawn changes: everything's still
+## where it was for everybody.
+func _apply_detail() -> void:
+	if _site_root == null:
+		return
+	var d := Settings.detail_level()
+	for lamp in _site_root.find_children("*", "Light3D", true, false):
+		(lamp as Light3D).shadow_enabled = int(Settings.get_value("graphics", "shadows")) >= Settings.Shadows.MAX
+	# clutter's dropped past this many times its own size
+	var reach: float = [40.0, 65.0, 110.0, 220.0, 0.0][d]
+	for part in ["SeabedJunk", "Flats"]:
+		var root := _site_root.get_node_or_null(part)
+		if root == null:
+			continue
+		for n in root.find_children("*", "GeometryInstance3D", true, false):
+			var g := n as GeometryInstance3D
+			if g.has_meta("carpet"):
+				var mm := (g as MultiMeshInstance3D).multimesh
+				mm.visible_instance_count = ceili(mm.instance_count * [0.3, 0.55, 0.8, 1.0, 1.0][d])
+				g.visibility_range_end = [14.0, 22.0, 35.0, 60.0, 0.0][d] + (CARPET_CELL * 0.7 if d < 4 else 0.0)
+			else:
+				var size: float = (g.global_transform.basis * g.get_aabb().size).length() if g.is_inside_tree() else 1.0
+				g.visibility_range_end = maxf(size, 0.3) * reach
 
 
 
@@ -211,6 +237,8 @@ func _build_ground() -> void:
 	if Build.texture("mud", "albedo") != null:
 		mud_mat.set_shader_parameter("use_tex", true)
 		mud_mat.set_shader_parameter("mud_albedo", Build.texture("mud", "albedo"))
+		mud_mat.set_shader_parameter("mud_mean", Build.texture_mean(Build.texture("mud", "albedo")))
+		mud_mat.set_shader_parameter("sand_mean", Build.texture_mean(Build.texture("sand", "albedo")))
 		mud_mat.set_shader_parameter("mud_normal", Build.texture("mud", "normal"))
 		mud_mat.set_shader_parameter("sand_albedo", Build.texture("sand", "albedo"))
 		mud_mat.set_shader_parameter("sand_normal", Build.texture("sand", "normal"))
@@ -674,7 +702,7 @@ func _rail_run(parent: Node3D, a: Vector3, b: Vector3, color: Color) -> void:
 
 ## A strip of black and yellow hazard paint, projected onto whatever planks
 ## are under it so it never pokes through or floats above them.
-static func _hazard_paint(at: Vector3, length: float, width: float, along_z: bool, square: float) -> Decal:
+static func _hazard_paint(at: Vector3, length: float, width: float, along_z: bool, square: float) -> Node3D:
 	var n := maxi(int(round(length / square)), 1)
 	var px := 48
 	var img := Image.create(n * px, maxi(int(px * width / (length / n)), 8), false, Image.FORMAT_RGBA8)
@@ -689,6 +717,22 @@ static func _hazard_paint(at: Vector3, length: float, width: float, along_z: boo
 			var c := base.lerp(Color(0.45, 0.33, 0.2), 0.5) if worn else base
 			img.set_pixel(x, y, Color(c.r, c.g, c.b, 0.0 if rng.randf() < 0.02 else 0.95))
 	img.generate_mipmaps()
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		# old cards can't project paint, so it's laid just on top
+		var strip := PlaneMesh.new()
+		strip.size = Vector2(length, width)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_texture = ImageTexture.create_from_image(img)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.roughness = 0.9
+		strip.material = mat
+		var m := MeshInstance3D.new()
+		m.mesh = strip
+		m.position = at + Vector3(0, 0.065, 0)
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if along_z:
+			m.rotation.y = PI / 2
+		return m
 	var d := Decal.new()
 	d.texture_albedo = ImageTexture.create_from_image(img)
 	d.size = Vector3(length, 0.3, width)
@@ -1456,22 +1500,35 @@ func _lobster_pot(at: Vector3) -> Node3D:
 	return n
 
 
+## Shells and pebbles by the thousand, in squares so the far ones can be skipped.
+const CARPET_CELL := 24.0
+
 func _scatter(parent: Node3D, mesh: Mesh, count: int, colors: Array, min_s: float, max_s: float) -> void:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = mesh
-	mm.instance_count = count
+	var cells := {}
 	for i in count:
 		var p := _seabed_spot(6.0, 104.0, false)
 		var s := _rng.randf_range(min_s, max_s)
 		var b := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s, s))
-		mm.set_instance_transform(i, Transform3D(b, p + Vector3(0, 0.01, 0)))
-		mm.set_instance_color(i, colors[_rng.randi() % colors.size()])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mmi)
+		var col: Color = colors[_rng.randi() % colors.size()]
+		var key := Vector2i(floori(p.x / CARPET_CELL), floori(p.z / CARPET_CELL))
+		if not cells.has(key):
+			cells[key] = []
+		cells[key].append([Transform3D(b, p + Vector3(0, 0.01, 0)), col])
+	for key in cells:
+		var here: Array = cells[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = mesh
+		mm.instance_count = here.size()
+		for i in here.size():
+			mm.set_instance_transform(i, here[i][0])
+			mm.set_instance_color(i, here[i][1])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.set_meta("carpet", true)
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(mmi)
 
 
 func _scatter_mat() -> StandardMaterial3D:
@@ -1560,6 +1617,7 @@ func build_site(id: int) -> void:
 	if Sites.is_dock(id):
 		_build_dock()
 		_build_harbour()
+		_apply_detail()
 		return
 	_build_tide_pools()
 	match id:
@@ -1571,6 +1629,7 @@ func build_site(id: int) -> void:
 		_: _build_harbour()
 	_build_flats_dressing()
 	_build_seabed_junk()
+	_apply_detail()
 
 
 ## Where the barge is on the open sea (see Sites.sea_pos) and which way she
@@ -2363,6 +2422,7 @@ func _build_store(root: Node3D) -> void:
 		store.add_child(light)
 		var shade := Build.cylinder_mesh(0.35, 0.25, Color(0.15, 0.3, 0.25), 12, 0.1)
 		shade.position = light.position + Vector3(0, 0.2, 0)
+		shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or the ceiling's all dark circles
 		store.add_child(shade)
 	# counter at the back with a till and a bell
 	var counter := Build.box_mesh(Vector3(1.0, 1.0, 4.0), Props.WOOD_DARK)

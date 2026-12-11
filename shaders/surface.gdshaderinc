@@ -15,6 +15,7 @@ uniform bool use_vertex_color = false;
 // used as a tint-preserving detail layer: base colour * (texel / texture mean).
 uniform bool use_tex = false;
 uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec4 tex_mean : source_color = vec4(0.5, 0.5, 0.5, 1.0); // its average colour
 uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tex_rough : hint_roughness_g, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tex_scale = 0.5; // texture repeats per metre
@@ -159,7 +160,7 @@ void fragment() {
 		}
 		uv *= tex_scale;
 		vec3 texel = texture(tex_albedo, uv).rgb;
-		vec3 mean = max(textureLod(tex_albedo, vec2(0.5), 12.0).rgb, vec3(0.02));
+		vec3 mean = max(tex_mean.rgb, vec3(0.02));
 		vec3 ratio = pow(texel / mean, vec3(tex_contrast));
 		ALBEDO = clamp(base * mix(vec3(1.0), ratio, detail), 0.0, 1.0);
 		r = clamp(texture(tex_rough, uv).g * (roughness / 0.85), 0.04, 1.0);

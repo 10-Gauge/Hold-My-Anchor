@@ -25,6 +25,28 @@ static func texture(set_name: String, map: String) -> Texture2D:
 		_tex_cache[path] = load(path) if ResourceLoader.exists(path) else null
 	return _tex_cache[path]
 
+
+static var _mean_cache := {}
+
+## A texture's average colour. Not read off its smallest mip: compressed, that's
+## a single block and comes out tinted.
+static func texture_mean(tex: Texture2D) -> Color:
+	if tex == null:
+		return Color(0.5, 0.5, 0.5)
+	if not _mean_cache.has(tex):
+		var sum := Color(0.5, 0.5, 0.5)
+		var img := tex.get_image()
+		if img != null and not img.is_empty() and (not img.is_compressed() or img.decompress() == OK):
+			img.resize(16, 16, Image.INTERPOLATE_TRILINEAR)
+			sum = Color(0, 0, 0)
+			for y in 16:
+				for x in 16:
+					sum += img.get_pixel(x, y) / 256.0
+			sum.a = 1.0
+		_mean_cache[tex] = sum
+	return _mean_cache[tex]
+
+
 ## Surface detail drawn by the toon shader.
 enum Pattern { AUTO = -1, PLAIN = 0, WOOD = 1, RUST = 2, FABRIC = 3, PAINTED_METAL = 4, STONE = 5, SKIN = 6, ROPE = 7, STRIPES = 8 }
 
@@ -83,6 +105,7 @@ static func mat(color: Color, roughness: float = 0.85, metallic: float = 0.0, pa
 			if alb != null:
 				tm.set_shader_parameter("use_tex", true)
 				tm.set_shader_parameter("tex_albedo", alb)
+				tm.set_shader_parameter("tex_mean", texture_mean(alb))
 				tm.set_shader_parameter("tex_normal", texture(ts[0], "normal"))
 				tm.set_shader_parameter("tex_rough", texture(ts[0], "rough"))
 				tm.set_shader_parameter("tex_scale", ts[1])

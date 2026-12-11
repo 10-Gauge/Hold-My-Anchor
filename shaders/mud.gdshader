@@ -18,6 +18,8 @@ uniform sampler2D mud_albedo : source_color, filter_linear_mipmap_anisotropic, r
 uniform sampler2D mud_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D sand_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D sand_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec4 mud_mean : source_color = vec4(0.5, 0.5, 0.5, 1.0);
+uniform vec4 sand_mean : source_color = vec4(0.5, 0.5, 0.5, 1.0);
 uniform float tex_scale = 0.33;
 
 // the diggable patch round the barge is its own mesh (DigField): this flag
@@ -169,9 +171,9 @@ void fragment() {
 		vec2 uv1 = p * tex_scale;
 		vec2 uv2 = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p * tex_scale * 0.37 + 0.31;
 		float sand_k = smoothstep(0.58, 0.8, big + mid * 0.2);
-		vec3 m1 = texture(mud_albedo, uv1).rgb / max(textureLod(mud_albedo, vec2(0.5), 12.0).rgb, vec3(0.02));
-		vec3 m2 = texture(mud_albedo, uv2).rgb / max(textureLod(mud_albedo, vec2(0.5), 12.0).rgb, vec3(0.02));
-		vec3 s1 = texture(sand_albedo, uv1).rgb / max(textureLod(sand_albedo, vec2(0.5), 12.0).rgb, vec3(0.02));
+		vec3 m1 = texture(mud_albedo, uv1).rgb / max(mud_mean.rgb, vec3(0.02));
+		vec3 m2 = texture(mud_albedo, uv2).rgb / max(mud_mean.rgb, vec3(0.02));
+		vec3 s1 = texture(sand_albedo, uv1).rgb / max(sand_mean.rgb, vec3(0.02));
 		vec3 detail_col = mix(m1 * 0.65 + m2 * 0.35, s1, sand_k);
 		col *= clamp(detail_col, vec3(0.3), vec3(1.8));
 		vec3 n1 = texture(mud_normal, uv1).rgb * 2.0 - 1.0;
