@@ -296,8 +296,8 @@ func _build_ground() -> void:
 
 	# solid seabed everywhere but the dig patch, which collides with its own mud
 	var r := DigField.rect()
-	var x0 := -160.0
-	var x1 := 160.0
+	var x0 := -400.0
+	var x1 := 400.0
 	var z0 := -80.0
 	var z1 := 120.0
 	var boxes := [
@@ -311,6 +311,13 @@ func _build_ground() -> void:
 		var hi: Vector2 = b[1]
 		var mid := (lo + hi) * 0.5
 		world_root.add_child(Build.static_collider(Vector3(hi.x - lo.x, 2, hi.y - lo.y), Vector3(mid.x, -1, mid.y), "SeabedCollider"))
+	# and the slope down under the sea and the deep bottom past it, so whoever
+	# follows a whale out into the water walks down it instead of falling through
+	var slope_body := Build.static_collider(Vector3(800, 0.6, 60.5), Vector3.ZERO, "SeabedSlope")
+	slope_body.rotation.x = slope.rotation.x
+	slope_body.position = slope.position - slope_body.basis.y * 0.3
+	world_root.add_child(slope_body)
+	world_root.add_child(Build.static_collider(Vector3(800, 1.0, 400), deep.position - Vector3(0, 0.5, 0), "SeabedDeep"))
 
 
 ## Sets a shader parameter on every copy of the mud.
