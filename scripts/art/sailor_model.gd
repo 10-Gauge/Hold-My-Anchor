@@ -598,8 +598,8 @@ func wear_round_neck(n: Node3D) -> void:
 	if _body == null:
 		torso.add_child(n)
 		return
-	n.scale = Vector3.ONE * 0.5
-	n.position = Vector3(0, -0.06, 0.01)
+	n.scale = Vector3.ONE * 0.95
+	n.position = Vector3(0, -0.17, -0.03)
 	_body.neck_spot().add_child(n)
 
 

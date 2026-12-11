@@ -12,8 +12,8 @@ const OWN_HAT := {"pete": 4, "mags": 3, "bill": 4, "sue": 1, "gus": 1, "ned": 0,
 const HATS := ["beanie", "captain", "souwester", "bandana", "bowler", "cone", "bucket", "tricorn", "bicorne", "diving"]
 ## Height of each hat above the brow, for anything that lands on it.
 const HAT_TOPS := [0.108, 0.082, 0.1, 0.087, 0.114, 0.465, 0.178, 0.095, 0.14, 0.205]
-## Off until the restyled crew models are in; the built sailors are used meanwhile.
-const ENABLED := false
+## Turn off to fall back to the built sailors.
+const ENABLED := true
 const SHOVEL_SCALE := 0.9
 const SHOVEL_REACH := 0.56
 const BLADE_TIP := 0.216
@@ -75,7 +75,7 @@ func _dress(look: Dictionary, first_person: bool) -> void:
 		if _hat == 9:
 			# brass doesn't stretch to fit
 			var k := _hat_mount.transform.basis.get_scale()
-			hat.scale = Vector3.ONE * 1.04 / k
+			hat.scale = Vector3.ONE * maxf(k.x, k.z) * 1.04 / k
 		_hat_mount.add_child(hat)
 	var pet := int(look.get("pet", 0))
 	if pet == 1 or pet == 2:
@@ -97,7 +97,7 @@ func _dress(look: Dictionary, first_person: bool) -> void:
 	_first_person = first_person
 	if first_person:
 		# your own head would fill the view; keep its shadow
-		scale = Vector3.ONE * minf(1.0, 1.43 / (_rest["Neck"] as Transform3D).origin.y)
+		scale = Vector3.ONE * minf(1.3, 1.43 / (_rest["Neck"] as Transform3D).origin.y)
 		for m in find_children("*", "MeshInstance3D", true, false):
 			if not (m.name in ["Arms", "Legs", "Body"]) and not _shovel.is_ancestor_of(m):
 				(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
@@ -233,6 +233,9 @@ func _hold_shovel(delta: float, dig_k: float, seat_k: float) -> void:
 	var up := -grip.basis.y.normalized()
 	var x := (Vector3.RIGHT - up * up.x).normalized()
 	var reach := SHOVEL_REACH
+	if up.y > 0.3:
+		# short arms: choke up on the handle rather than drag the blade
+		reach = minf(reach, maxf((grip.origin.y - 0.02) / up.y - BLADE_TIP, 0.3))
 	if stab > 0.0 and up.y > 0.3:
 		# slide the shaft through the hand until the blade bites
 		reach = lerpf(reach, clampf((grip.origin.y + 0.1) / up.y - BLADE_TIP, 0.5, 0.82), stab)
