@@ -845,12 +845,12 @@ func _finale_play(stats: Array, names: Array) -> void:
 ## The bell any time after the ending: a swing, a bong, a cheer and a few rockets.
 @rpc("authority", "call_local", "reliable")
 func _bell_rung(who: String) -> void:
-	var pivot := scenery.town_bell_pivot()
+	var pivot: Node3D = scenery.town_bell_pivot()
 	var at: Vector3 = scenery.world_root.global_transform * (TownScene.TOWER_POS + Vector3(0, TownScene.BELL_Y, 0))
 	Sfx.play("bell", at, 6.0, 0.0, "SFX", 0.62)
 	hud.toast("%s rang the Saltmere Bell. The whole quay cheers." % who)
 	if pivot != null:
-		var tw := pivot.create_tween()
+		var tw: Tween = pivot.create_tween()
 		for k in 3:
 			tw.tween_property(pivot, "rotation:z", 0.45 - k * 0.12, 0.8).set_trans(Tween.TRANS_SINE)
 			tw.tween_property(pivot, "rotation:z", -0.45 + k * 0.12, 0.8).set_trans(Tween.TRANS_SINE)
@@ -952,7 +952,7 @@ func _update_store() -> void:
 	_log_t -= get_process_delta_time()
 	if _log_t <= 0.0:
 		_log_t = 1.0
-		var chalk := scenery.town_log_label()
+		var chalk: Label3D = scenery.town_log_label()
 		if chalk != null:
 			chalk.text = captains_log()
 	var me := local_player()
