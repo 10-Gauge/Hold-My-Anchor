@@ -1047,14 +1047,6 @@ func _build_deck_clutter(barge: Node3D) -> void:
 		sh.position = Vector3(-0.3 + i * 0.3, 0.2, 0.0)
 		sh.rotation = Vector3(-0.08, 0, 0)
 		rack.add_child(sh)
-	var sign := Label3D.new()
-	sign.text = "SPARE SHOVELS"
-	sign.font_size = 28
-	sign.outline_size = 8
-	sign.pixel_size = 0.004
-	sign.position = Vector3(0, 1.12, 0.1)
-	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	rack.add_child(sign)
 	# stern lamp posts
 	for sx in [-1, 1]:
 		var pole := Build.cylinder_mesh(0.05, 2.4, Color(0.2, 0.2, 0.2), 6)
