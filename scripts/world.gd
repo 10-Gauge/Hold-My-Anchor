@@ -388,11 +388,7 @@ func _ready() -> void:
 	_wheel.name = "ShipsWheel"
 	_wheel.position = WHEEL_POS
 	_wheel.rotation.y = PI
-	# fuel gauges: a big one on the outside of the wheelhouse for the whole
-	# crew, and one on the console in front of the helmsman
-	var house_c: Vector3 = SceneryScript.HOUSE_CENTER
-	var house_h: Vector2 = SceneryScript.HOUSE_HALF
-	_fuel_gauges.append(_build_fuel_gauge(Vector3(house_c.x + house_h.x - 0.25, DECK_Y + 3.05, -2.3), PI / 2, 0.34))
+	# the fuel gauge on the console in front of the helmsman
 	_fuel_gauges.append(_build_fuel_gauge(Vector3(-2.25, DECK_Y + 1.17, -0.62), PI, 0.15))
 	add_child(_wheel)
 	add_child(Build.static_collider(Vector3(0.34, 1.0, 0.34), WHEEL_POS + Vector3(0, 0.5, 0), "WheelCollider"))
