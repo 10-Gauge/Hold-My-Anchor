@@ -128,6 +128,11 @@ var _buried_y := 0.0
 var _rig_points: Array[RigPoint] = []
 ## where each kind's rigging points meet its surface, worked out once
 static var _mounts := {}
+static var _tops := {}
+## how high this one stands all over, for slings to drape on (RigPoint.tops)
+var top_heights := PackedFloat32Array()
+var top_cells := Vector2i.ZERO
+var top_spread := PackedFloat32Array()
 var _drip_t := 0.0
 ## wet mud under and round it, inside its box: what you see between the body
 ## and the trench once the mud's been cleared off the top
@@ -222,7 +227,14 @@ func _build_rig_points() -> void:
 		r.queue_free()
 	_rig_points.clear()
 	if not _mounts.has(kind):
-		_mounts[kind] = RigPoint.mounts(_model, points)
+		var skin := RigPoint.skin(_model)
+		_mounts[kind] = RigPoint.mounts(skin, points)
+		top_cells = Vector2i(clampi(ceili(size.x / 0.12), 4, 40) + 1, clampi(ceili(size.z / 0.12), 4, 80) + 1)
+		var tops := RigPoint.tops(skin, Vector3(0, center_y, 0), size * 0.5, top_cells.x, top_cells.y)
+		_tops[kind] = [tops, top_cells, RigPoint.spread(tops, top_cells.x, top_cells.y)]
+	top_heights = _tops[kind][0]
+	top_cells = _tops[kind][1]
+	top_spread = _tops[kind][2]
 	for m: Array in _mounts[kind]:
 		var r := RigPoint.new()
 		r.transform = m[0]

@@ -33,6 +33,11 @@ var bend := 0.75
 var coil := 0.0
 ## how far it rides up over itself where it's piled, in rope radii
 var stack := 0.5
+## something solid lying between two spots for it to pile up beside, not
+## through: the hook block on its side. No radius, no lump.
+var lump_a := Vector3.ZERO
+var lump_b := Vector3.ZERO
+var lump_r := 0.0
 var taut := true
 ## set to have it laid out afresh on the next step
 var fresh := true
@@ -53,6 +58,11 @@ func setup(points: int) -> void:
 	_floor.fill(-INF)
 	count = 0
 	fresh = true
+
+
+## Lying still: nothing has moved since the last step, or will on the next.
+func asleep() -> bool:
+	return not taut and _still > SLEEP_AFTER
 
 
 func length() -> float:
@@ -248,6 +258,10 @@ func _collide(last: int, rub: bool) -> void:
 	var top := env.ceiling
 	var boxed := env.box_on
 	var slip := 1.0 - friction
+	var lumped := lump_r > 0.0
+	var lump := lump_b - lump_a
+	var lump_sq := maxf(lump.length_squared(), 0.0001)
+	var lump_top := maxf(lump_a.y, lump_b.y) + lump_r
 	for i in range(1, last):
 		var p := pos[i]
 		if p.y > top:
@@ -257,6 +271,16 @@ func _collide(last: int, rub: bool) -> void:
 		if boxed:
 			p = env.push_out(p, radius)
 			touching = env.hit
+		if lumped and i > 1 and p.y < lump_top:
+			# out sideways, the nearest way round
+			var on := lump_a + lump * clampf((p - lump_a).dot(lump) / lump_sq, 0.0, 1.0)
+			var ox := p.x - on.x
+			var oz := p.z - on.z
+			var far := ox * ox + oz * oz
+			if far < lump_r * lump_r and far > 0.000001:
+				far = lump_r / sqrt(far)
+				p.x = on.x + ox * far
+				p.z = on.z + oz * far
 		# rides a little higher here and there, so loops lie over one another
 		var fy := env.floor_y(p) + radius * (1.0 + stack * (0.5 + 0.5 * sin(i * seg * 2.1)))
 		_floor[i] = fy

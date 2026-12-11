@@ -36,6 +36,7 @@ const INPUT_TIMEOUT_MS := 300
 const ROPE_SEG := 0.3     # between points of the hoist rope
 const ROPE_POINTS := 56
 const ROPE_RADIUS := 0.035
+const ROPE_BENDS := 4     # pieces a span is drawn in where it bends
 const HOOK_REST := 0.2    # how high the hook's throat sits when it's let down onto something
 # the hook block's own size, off crane_hook.glb, for sitting it on the ground
 const HOOK_LOW := Vector3(-0.19, -0.085, -0.215)
@@ -209,7 +210,7 @@ func _ready() -> void:
 	var spans := MultiMesh.new()
 	spans.transform_format = MultiMesh.TRANSFORM_3D
 	spans.mesh = strand
-	spans.instance_count = ROPE_POINTS
+	spans.instance_count = ROPE_POINTS * ROPE_BENDS
 	spans.visible_instance_count = 0
 	_rope_draw = MultiMeshInstance3D.new()
 	_rope_draw.multimesh = spans
@@ -278,35 +279,58 @@ func _orient_hook(delta: float, pts: Array, slack: float) -> void:
 		_lie = over.normalized() if over.length_squared() > 0.01 else turret.global_transform.basis.x
 		if attached != null and _lie.dot(at - attached.global_position) < 0.0:
 			_lie = -_lie
+		_lie = _best_lie(at, _lie)
 	# on a single eye the hook's held through it, and stays up
 	var loose := attached == null or slung
 	_tilt = lerpf(_tilt, _tilt_wanted(slack) if loose else 0.0, 1.0 - exp(-5.0 * delta))
 
 	var y := _rope_dir()
-	if _tilt > 0.001:
-		y = (y * cos(_tilt) + _lie * sin(_tilt)).normalized()
 	var x := y.cross(_swivel)
 	if x.length_squared() < 0.0001:
 		x = y.cross(Vector3.UP)
 	x = x.normalized()
 	var b := Basis(x, y, x.cross(y).normalized())
+	if _tilt > 0.001:
+		var hinge := y.cross(_lie)
+		if hinge.length_squared() > 0.0001:
+			b = Basis(hinge.normalized(), _tilt) * b
 	# the body's collision ball is up in the block, not round the hook, so
 	# set down it has to be sat on its own steel: lifted out of whatever a
 	# corner's gone into, and let down as it rolls over
 	var sat := clampf(slack / 0.15, 0.0, 1.0)
 	if loose and sat > 0.0 and at.y + HOOK_LOW.y < _env.ceiling:
 		var room := INF
-		for i in 8:
+		for i in 16:
+			# corners, and a couple of spots along each edge between them
 			var corner := at + b * Vector3(
 				HOOK_LOW.x if (i & 1) == 0 else HOOK_HIGH.x,
-				HOOK_LOW.y if (i & 2) == 0 else HOOK_HIGH.y,
-				HOOK_LOW.z if (i & 4) == 0 else HOOK_HIGH.z)
+				lerpf(HOOK_LOW.y, HOOK_HIGH.y, (i >> 2) / 3.0),
+				HOOK_LOW.z if (i & 2) == 0 else HOOK_HIGH.z)
 			room = minf(room, corner.y - _env.support_y(corner))
 		if room < 0.0:
 			at.y -= room * sat
 		else:
 			at.y -= minf(room, 0.3) * sat * clampf(_tilt / 0.5, 0.0, 1.0)
 	_hook_visual.global_transform = Transform3D(b, at)
+
+
+## Which way to topple: side on if there's something there to lie on, or else
+## whichever way has the most under it, so it doesn't hang out over an edge.
+func _best_lie(at: Vector3, want: Vector3) -> Vector3:
+	var under := _env.support_y(at)
+	if at.y - under > 1.0:
+		return want
+	var best := want
+	var most := -1
+	for dir: Vector3 in [want, -want, want.cross(Vector3.UP), Vector3.UP.cross(want)]:
+		var held := 0
+		for reach: float in [0.35, 0.6, 0.85]:
+			if absf(_env.support_y(at + dir * reach) - under) < 0.3:
+				held += 1
+		if held > most + (1 if dir.dot(want) < 0.5 and most >= 0 else 0):
+			most = held
+			best = dir
+	return best
 
 
 ## How far over the block wants to be lying, in radians from upright.
@@ -859,6 +883,10 @@ func attach(body: RigidBody3D) -> void:
 	_hook_collision_mask = hook.collision_mask
 	hook.collision_layer = 0
 	hook.collision_mask = 0
+	if multiplayer.is_server() and body.has_method("hook_position_global"):
+		# bare, the rope's measured to the top of the block, but rigged it's to
+		# the hook: let out the difference so the load isn't snatched up
+		rope_length = clampf(maxf(rope_length, tip_global().distance_to(body.call("hook_position_global"))), ROPE_MIN, ROPE_MAX)
 
 
 func detach() -> void:
@@ -1000,7 +1028,10 @@ func _update_env() -> void:
 		return
 	var size: Vector3 = attached.get("size")
 	var centre_y: float = attached.get("center_y")
-	_env.set_box(attached.global_transform, Vector3(0, centre_y, 0), size * 0.5)
+	if "top_heights" in attached:
+		_env.set_box(attached.global_transform, Vector3(0, centre_y, 0), size * 0.5, attached.get("top_heights"), attached.get("top_cells"), attached.get("top_spread"))
+	else:
+		_env.set_box(attached.global_transform, Vector3(0, centre_y, 0), size * 0.5)
 	_env.ceiling = maxf(_env.ceiling, attached.global_position.y + size.length() + 1.0)
 
 
@@ -1025,11 +1056,29 @@ func _draw_rope(a: Vector3, b: Vector3) -> void:
 		mm.set_instance_transform(0, _span_xf(a, b))
 		mm.visible_instance_count = 1
 		return
+	if _rope.asleep() and mm.visible_instance_count > 1:
+		return
 	var at := _rope.pos
-	var spans := _rope.count - 1
-	for i in spans:
-		mm.set_instance_transform(i, _span_xf(at[i], at[i + 1]))
-	mm.visible_instance_count = spans
+	var last := _rope.count - 1
+	var n := 0
+	for i in last:
+		var p := at[i]
+		var q := at[i + 1]
+		var before := at[i - 1] if i > 0 else p * 2.0 - q
+		var after := at[i + 2] if i + 1 < last else q * 2.0 - p
+		# how far it'd bow out from a straight span between these two
+		var bow := (p + q - before - after) * 0.0625
+		if bow.length_squared() < 0.00001:
+			mm.set_instance_transform(n, _span_xf(p, q))
+			n += 1
+			continue
+		var from := p
+		for k in range(1, ROPE_BENDS + 1):
+			var to := p.cubic_interpolate(q, before, after, float(k) / ROPE_BENDS)
+			mm.set_instance_transform(n, _span_xf(from, to))
+			from = to
+			n += 1
+	mm.visible_instance_count = n
 
 
 func _apply_turret() -> void:
@@ -1098,6 +1147,10 @@ func _process(delta: float) -> void:
 	_block_set = true
 	var top := _hook_visual.global_transform * Vector3(0, HOOK_TOP, 0)
 	_rope.pay_out(maxf(rope_length - _block_take, 0.1))
+	# the block's something for the slack to land beside
+	_rope.lump_r = 0.27 * clampf((slack - 0.1) / 0.4, 0.0, 1.0)
+	_rope.lump_a = _hook_visual.global_transform * Vector3(0, 0.1, 0)
+	_rope.lump_b = _hook_visual.global_transform * Vector3(0, HOOK_TOP - 0.2, 0)
 	_rope.step(top, tip, clampf(delta, 1.0 / 240.0, 1.0 / 30.0))
 	_draw_rope(top, tip)
 	_animate_cab(delta)

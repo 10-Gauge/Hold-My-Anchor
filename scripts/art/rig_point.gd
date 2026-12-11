@@ -118,10 +118,8 @@ func eye() -> Array:
 	return [x * Transform3D(Basis.IDENTITY, Vector3(0, EYE_UP, 0)), EYE_HOLE]
 
 
-## Finds the nearest good bit of surface to each point and how it faces, so
-## eyes are bolted to something: [where, no room for a plate] for each. The
-## eye's hole runs across the way the slings pull.
-static func mounts(model: Node3D, points: Array) -> Array:
+## A model's own surface, in the space its parent sits in. Null if it's empty.
+static func skin(model: Node3D) -> TriangleMesh:
 	var faces := PackedVector3Array()
 	var todo: Array = [[model, model.transform]]
 	while not todo.is_empty():
@@ -133,7 +131,44 @@ static func mounts(model: Node3D, points: Array) -> Array:
 			if c is Node3D and (c as Node3D).visible:
 				todo.append([c, (n[1] as Transform3D) * (c as Node3D).transform])
 	var mesh := TriangleMesh.new()
-	var solid := not faces.is_empty() and mesh.create_from_faces(faces)
+	return mesh if not faces.is_empty() and mesh.create_from_faces(faces) else null
+
+
+## How high a load stands all over, measured from the middle of its box on a
+## grid of nx by nz spots that reaches its edges, for slings to drape on.
+static func tops(mesh: TriangleMesh, centre: Vector3, half: Vector3, nx: int, nz: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(nx * nz)
+	out.fill(half.y if mesh == null else -half.y)
+	if mesh == null:
+		return out
+	for z in nz:
+		for x in nx:
+			var at := centre + Vector3(lerpf(-half.x, half.x, float(x) / (nx - 1)), half.y + 1.0, lerpf(-half.z, half.z, float(z) / (nz - 1)))
+			var hit := mesh.intersect_ray(at, Vector3.DOWN)
+			if not hit.is_empty():
+				out[z * nx + x] = maxf((hit["position"] as Vector3).y - centre.y, -half.y)
+	return out
+
+
+## The same with every spot as high as the highest next to it.
+static func spread(tops: PackedFloat32Array, nx: int, nz: int) -> PackedFloat32Array:
+	var out := tops.duplicate()
+	for z in nz:
+		for x in nx:
+			for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+				var i := x + d.x
+				var j := z + d.y
+				if i >= 0 and i < nx and j >= 0 and j < nz:
+					out[z * nx + x] = maxf(out[z * nx + x], tops[j * nx + i])
+	return out
+
+
+## Finds the nearest good bit of surface to each point and how it faces, so
+## eyes are bolted to something: [where, no room for a plate] for each. The
+## eye's hole runs across the way the slings pull.
+static func mounts(mesh: TriangleMesh, points: Array) -> Array:
+	var solid := mesh != null
 	var out: Array = []
 	for pt in points:
 		var p: Vector3 = pt[0]

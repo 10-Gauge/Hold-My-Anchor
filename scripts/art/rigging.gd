@@ -82,6 +82,7 @@ var _bar_at := Vector3.ZERO
 var _bar_vel := Vector3.ZERO
 var _bar_drop := 0.5
 var _bar_flip := 1.0
+var _bar_pitch := 0.0
 
 
 func _init() -> void:
@@ -190,6 +191,7 @@ func string_up(hook: Transform3D, eyes: Array, wire: bool, with_bar: bool, apex 
 	if _pass != LOOSE:
 		_hang = Vector3.ZERO
 		_bar_live = false
+		_bar_pitch = 0.0
 	_links.multimesh.visible_instance_count = _link_n
 	_strands.multimesh.visible_instance_count = _strand_n
 
@@ -292,6 +294,7 @@ func _hang_bar(ring: Transform3D, pts: Array, mid: Vector3, tops: Array[Transfor
 	# under the ring, but never down among the load
 	var top := _ring_foot(ring, 0.0).origin - Vector3(0, JOIN_DROP, 0)
 	var bar := top - Vector3(0, clampf((top.y - highest) * 0.55, 0.35, 0.9), 0)
+	var up := Vector3.UP
 	var flip := 1.0 if run.dot(ring.basis.x) >= 0.0 else -1.0
 	if _pass == MEASURE:
 		_bar_drop = top.y - bar.y
@@ -299,19 +302,28 @@ func _hang_bar(ring: Transform3D, pts: Array, mid: Vector3, tops: Array[Transfor
 	elif _pass == LOOSE:
 		flip = _bar_flip
 		bar = _settle_bar(top, pts)
+		# and it lies along whatever it's come down on
+		var ends := PackedFloat32Array([0.0, 0.0])
+		for e in 2:
+			var end := bar + run * half * (1.0 if e == 0 else -1.0)
+			ends[e] = maxf(env.support_y(end) + BAR_REST - end.y, 0.0)
+		var pitch := asin(clampf((ends[0] - ends[1]) / half, -0.6, 0.6))
+		_bar_pitch = lerpf(_bar_pitch, pitch, 1.0 - exp(-10.0 * _dt))
+		run = run.rotated(side, -_bar_pitch)
+		up = run.cross(side)
 	var shown := _pass != MEASURE
 	_bar.visible = shown
-	_bar.global_transform = Transform3D(Basis(-side, Vector3.UP, run * half * 2.0), bar)
+	_bar.global_transform = Transform3D(Basis(-side, up, run * half * 2.0), bar)
 	# a clamp's own axes, and the same turned so an eye's hole runs along z
-	var held := Basis(-side, Vector3.UP, run)
-	var eye := Basis(run, Vector3.UP, side)
+	var held := Basis(-side, up, run)
+	var eye := Basis(run, up, side)
 	for e in 2:
 		var sgn := 1.0 if e == 0 else -1.0
 		var at := bar + run * half * sgn
 		_clamps[e].visible = shown
 		_clamps[e].global_transform = Transform3D(held, at)
 		var foot := _ring_foot(ring, sgn * flip * LEG_GAP * 0.5)
-		_leg(MAX_LEGS + e, foot, Transform3D(eye, at + Vector3(0, BAR_EYE, 0)), BAR_HOLE, true)
+		_leg(MAX_LEGS + e, foot, Transform3D(eye, at + up * BAR_EYE), BAR_HOLE, true)
 	# share the legs out: the ones near an end off that clamp, the rest off the
 	# clamp in the middle
 	var groups := {-1: [], 0: [], 1: []}
@@ -335,12 +347,12 @@ func _hang_bar(ring: Transform3D, pts: Array, mid: Vector3, tops: Array[Transfor
 			hole = MID_HOLE
 			_mid_clamp.visible = shown
 			_mid_clamp.global_transform = Transform3D(held, at)
-		var under := Transform3D(eye, at - Vector3(0, drop, 0))
+		var under := Transform3D(eye, at - up * drop)
 		legs.sort_custom(func(a: int, b: int) -> bool: return (pts[a] - pts[b]).dot(run) < 0.0)
 		for k in legs.size():
 			# two in one eye sit either side of the bottom of it
 			var lean: float = (k - (legs.size() - 1) * 0.5) * 0.036
-			tops[legs[k]] = _bite(under, hole, under.origin + run * lean - Vector3(0, hole, 0), -1.0)
+			tops[legs[k]] = _bite(under, hole, under.origin + run * lean - up * hole, -1.0)
 	if _pass == MEASURE:
 		for i in pts.size():
 			_offs[i] = tops[i].origin - bar

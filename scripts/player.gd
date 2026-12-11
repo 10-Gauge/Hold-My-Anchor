@@ -76,7 +76,7 @@ void fragment() {
 	float d = box(p - vec2(0.0, tail_h * 0.5), body, 0.14);
 	// a little tail pointing down at whoever's talking
 	float ty = (p.y + size.y * 0.5) / tail_h;
-	float c = -size.x * 0.18 - (1.0 - ty) * 0.06;
+	float c = -size.x * 0.12 + (1.0 - ty) * 0.09;
 	float tail = max(abs(p.x - c) - 0.13 * ty, max(-ty, ty - 1.2) * tail_h);
 	d = min(d, tail);
 	float edge = smoothstep(0.0, -0.012, d);
