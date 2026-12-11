@@ -27,6 +27,8 @@ var _tail_s := Vector2.ZERO
 var _fins: Array[Node3D] = []
 var _brows: Array[Node3D] = []
 var _mouth: Node3D
+var _mouth_happy: Node3D     # custom model: two mouths, show one
+var _mouth_glum: Node3D
 var _spout: CPUParticles3D
 var _t := 0.0
 var _moan_cd := 3.0
@@ -222,6 +224,9 @@ func _process(delta: float) -> void:
 		_brows[i].rotation.x = (1 if i == 0 else -1) * lerpf(0.5, -0.1, happy)
 	for seg in _mouth.get_children():
 		seg.position.y = float(seg.get_meta("base_y")) + float(seg.get_meta("lift")) * lerpf(-1.0, 1.0, happy)
+	if _mouth_happy != null:
+		_mouth_happy.visible = happy >= 0.5
+		_mouth_glum.visible = happy < 0.5
 
 	_moan_cd -= delta
 	if _moan_cd <= 0.0 and not leaving:
@@ -383,6 +388,7 @@ func _build_model() -> void:
 	_spout.mesh = drop
 	_spout.emitting = false
 	add_child(_spout)
+	_use_custom_model()
 
 
 # --- Body shape --------------------------------------------------------------------
@@ -394,6 +400,39 @@ const TAIL_Z := 3.0
 
 
 ## Half-width, half-height and centre height of the body at t (0 nose, 1 tail).
+## Swap the built body for the finished model, keeping the spout and wiring
+## its fins, brows, tail and mouths into the same animation.
+func _use_custom_model() -> void:
+	var model := Props.custom_model("whale")
+	if model == null:
+		return
+	var tail := model.find_child("Tail", true, false) as Node3D
+	var fin_l := model.find_child("FinL", true, false) as Node3D
+	var fin_r := model.find_child("FinR", true, false) as Node3D
+	var brow_l := model.find_child("BrowL", true, false) as Node3D
+	var brow_r := model.find_child("BrowR", true, false) as Node3D
+	var happy := model.find_child("MouthHappy", true, false) as Node3D
+	var glum := model.find_child("MouthGlum", true, false) as Node3D
+	if tail == null or fin_l == null or fin_r == null or brow_l == null or brow_r == null or happy == null or glum == null:
+		push_warning("Whale model is missing a moving part")
+		return
+	for c in _model.get_children():
+		_model.remove_child(c)
+		c.queue_free()
+	_model.add_child(model)
+	_tail = tail
+	_fins.clear()
+	_fins.append(fin_l)
+	_fins.append(fin_r)
+	_brows.clear()
+	_brows.append(brow_l)
+	_brows.append(brow_r)
+	_mouth = Node3D.new()
+	_model.add_child(_mouth)
+	_mouth_happy = happy
+	_mouth_glum = glum
+
+
 func _profile(t: float) -> Vector3:
 	var f: float
 	if t < 0.3:

@@ -47,6 +47,8 @@ var hook: RigidBody3D
 var _boom_mesh: MeshInstance3D
 var _boom_tip: Node3D
 var _ram: MeshInstance3D
+var _c_booms: Array[Node3D] = []   # custom model: Boom2..Boom5, then Tip
+var _c_boom_z: Array[float] = []
 var _rope_mesh: MeshInstance3D
 var _hook_visual: Node3D
 var _sticks: Array[Node3D] = []
@@ -149,6 +151,7 @@ func _ready() -> void:
 	turret.add_child(arm)
 
 	_build_cab(steel, dark)
+	_use_custom_model()
 
 	_rope_mesh = Build.cylinder_mesh(0.035, 1.0, Color(0.15, 0.13, 0.1))
 	_rope_mesh.top_level = true
@@ -214,6 +217,10 @@ func _orient_hook() -> void:
 ## pulley, a swivel, and a forged J hook with a safety latch. The origin is
 ## the throat of the hook, where a sling sits.
 func _build_hook_block() -> Node3D:
+	var custom := Props.custom_model("crane_hook")
+	if custom != null:
+		custom.name = "HookVisual"
+		return custom
 	var root := Node3D.new()
 	root.name = "HookVisual"
 	var yellow := Color(1.0, 0.76, 0.08)
@@ -298,6 +305,47 @@ func _seg_xf(a: Vector3, b: Vector3, thickness: float) -> Transform3D:
 	return Transform3D(Basis(x * thickness, y * d.length(), z * thickness), (a + b) * 0.5)
 
 
+## Swap the built base, mast, boom and cab shell for the finished model. The
+## cab's seat, sticks and gauges, the rope and the hook stay as they are.
+func _use_custom_model() -> void:
+	var model := Props.custom_model("crane")
+	if model == null:
+		return
+	var body := model.get_child(0) as Node3D
+	var c_turret := body.find_child("Turret", true, false) as Node3D
+	if c_turret == null:
+		return
+	var names := ["Boom2", "Boom3", "Boom4", "Boom5", "Tip"]
+	for n in names:
+		var b := c_turret.find_child(n, true, false) as Node3D
+		if b == null:
+			return
+		_c_booms.append(b)
+		_c_boom_z.append(b.position.z)
+	# hide what the model replaces
+	for c in get_children():
+		if c is GeometryInstance3D and not (c as Node3D).top_level:
+			(c as GeometryInstance3D).visible = false
+	for c in turret.get_children():
+		if c is GeometryInstance3D:
+			(c as GeometryInstance3D).visible = false
+	for c in _boom_tip.get_children():
+		if c is GeometryInstance3D:
+			(c as GeometryInstance3D).visible = false
+	var cab := turret.get_node_or_null("Cab")
+	if cab != null:
+		for c in cab.get_children():
+			if c.has_meta("shell") and c is GeometryInstance3D:
+				(c as GeometryInstance3D).visible = false
+	# base stays on the deck, the upper works turn with our turret
+	body.remove_child(c_turret)
+	c_turret.position = Vector3.ZERO
+	turret.add_child(c_turret)
+	model.name = "CraneModel"
+	add_child(model)
+	_apply_turret()
+
+
 func _build_cab(steel: Color, dark: Color) -> void:
 	# Open-sided cab: roof, back wall and two front pillars. The pillars and
 	# boom get in the way of the operator's view on purpose, that's the
@@ -308,16 +356,20 @@ func _build_cab(steel: Color, dark: Color) -> void:
 	turret.add_child(cab)
 	var floor_plate := Build.box_mesh(Vector3(1.4, 0.1, 1.6), dark)
 	floor_plate.position = Vector3(0, 0.05, 0)
+	floor_plate.set_meta("shell", true)
 	cab.add_child(floor_plate)
 	var roof := Build.box_mesh(Vector3(1.5, 0.12, 1.7), steel)
 	roof.position = Vector3(0, 2.0, 0)
+	roof.set_meta("shell", true)
 	cab.add_child(roof)
 	var back := Build.box_mesh(Vector3(1.4, 1.9, 0.1), steel.darkened(0.2))
 	back.position = Vector3(0, 1.0, 0.8)
+	back.set_meta("shell", true)
 	cab.add_child(back)
 	for px in [-0.68, 0.68]:
 		var pillar := Build.box_mesh(Vector3(0.12, 1.9, 0.12), steel.darkened(0.2))
 		pillar.position = Vector3(px, 1.0, -0.78)
+		pillar.set_meta("shell", true)
 		cab.add_child(pillar)
 	var pane := MeshInstance3D.new()
 	var pm := BoxMesh.new()
@@ -325,6 +377,7 @@ func _build_cab(steel: Color, dark: Color) -> void:
 	pane.mesh = pm
 	pane.material_override = Build.glass(Color(0.6, 0.8, 0.9, 0.18))
 	pane.position = Vector3(0, 1.35, -0.78)
+	pane.set_meta("shell", true)
 	cab.add_child(pane)
 	_build_cab_interior(cab, steel, dark)
 
@@ -677,6 +730,12 @@ func _update_slings() -> void:
 
 func _apply_turret() -> void:
 	turret.rotation.y = yaw
+	if not _c_booms.is_empty():
+		# telescoping sections: each slides out its share of the extra length
+		var d := maxf(boom_length - 4.0, 0.0)
+		var shares := [0.25, 0.5, 0.75, 1.0, 1.0]
+		for i in _c_booms.size():
+			_c_booms[i].position.z = _c_boom_z[i] - d * float(shares[i])
 	_boom_mesh.scale = Vector3(1, 1, boom_length)
 	_boom_mesh.position = Vector3(0, MAST_HEIGHT, -boom_length * 0.5)
 	_boom_tip.position = Vector3(0, MAST_HEIGHT, -boom_length)

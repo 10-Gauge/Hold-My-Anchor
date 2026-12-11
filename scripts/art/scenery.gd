@@ -283,6 +283,45 @@ func _near_play_area(p: Vector3, margin: float) -> bool:
 
 # --- The barge ------------------------------------------------------------------------
 
+var _custom_barge := false
+
+
+## The finished hull (with its tyres, rails and name) and plank deck panels in
+## place of the built ones. Colliders stay as they are.
+func _use_custom_barge(barge: Node3D, planks: Node3D) -> bool:
+	var hull := Props.custom_model("barge_hull")
+	if hull == null:
+		return false
+	for c in barge.get_children():
+		if c is StaticBody3D or c == planks or c == bow_rail:
+			continue
+		if c is Node3D:
+			(c as Node3D).visible = false
+	for c in bow_rail.get_children():
+		if c is GeometryInstance3D:
+			(c as GeometryInstance3D).visible = false
+	var model := hull.get_child(0) as Node3D
+	var rail := model.find_child("BowRail", true, false) as Node3D
+	if rail != null:
+		rail.get_parent().remove_child(rail)
+		bow_rail.add_child(rail)
+	barge.add_child(hull)
+	var deck := Props.custom_model("barge_deck")
+	if deck != null:
+		for c in planks.get_children():
+			if c is GeometryInstance3D:
+				(c as GeometryInstance3D).visible = false
+		var k := 0
+		for z in [-5.8125, -1.9375, 1.9375, 5.8125]:
+			for x in [-2.375, 2.375]:
+				var panel := deck if k == 0 else Props.custom_model("barge_deck")
+				panel.position = Vector3(x, DECK_Y + 0.02, z)
+				panel.rotation.y = PI if k % 2 == 1 else 0.0
+				planks.add_child(panel)
+				k += 1
+	return true
+
+
 func _build_barge() -> void:
 	var barge := Node3D.new()
 	barge.name = "Barge"
@@ -356,6 +395,8 @@ func _build_barge() -> void:
 	barge.add_child(Build.static_collider(Vector3(0.2, 0.9, 6.3), Vector3(hx - 0.1, DECK_Y + 0.45, -4.85)))
 	barge.add_child(Build.static_collider(Vector3(0.2, 0.9, 6.3), Vector3(hx - 0.1, DECK_Y + 0.45, 4.85)))
 
+	_custom_barge = _use_custom_barge(barge, planks)
+
 	# gangplank ramp on the starboard side, hinged at the deck edge so the
 	# crew can raise it, drop it onto the mud, or lay it flat onto a quay
 	ramp = Node3D.new()
@@ -380,12 +421,20 @@ func _build_barge() -> void:
 		hinge.rotation.x = PI / 2
 		hinge.position = Vector3(-3.25, 0.05, sz)
 		body.add_child(hinge)
+	var plank_model := Props.custom_model("barge_gangplank")
+	if plank_model != null:
+		for c in body.get_children():
+			if c is GeometryInstance3D:
+				(c as GeometryInstance3D).visible = false
+		ramp.add_child(plank_model)
 
 	_build_drop_zone(barge)
 	_build_wheelhouse(barge)
 	_build_bunting(barge)
 	_build_deck_clutter(barge)
 
+	if _custom_barge:
+		return  # the name's painted on the model's stern
 	var name_label := Label3D.new()
 	name_label.text = "THE OPTIMIST"
 	name_label.font_size = 110
@@ -753,6 +802,7 @@ func _build_wheelhouse(barge: Node3D) -> void:
 		leg.position = table.position + Vector3(lx, -0.47, -0.25)
 		house.add_child(leg)
 	barge.add_child(Build.static_collider(Vector3(hx * 2.0 - 0.3, 0.9, 0.45), HOUSE_CENTER + console.position))
+	var shell_count := house.get_child_count()
 	# warm light inside
 	var lamp := OmniLight3D.new()
 	lamp.light_color = Color(1.0, 0.85, 0.6)
@@ -791,6 +841,15 @@ func _build_wheelhouse(barge: Node3D) -> void:
 	lb2.position = Vector3(-hx - 0.08, 0.62, 0.0)
 	lb2.rotation.y = PI / 2
 	house.add_child(lb2)
+	# the finished wheelhouse model replaces walls, roof, floor, console and
+	# chart table; the lamp, funnel, mast, horn and rings stay
+	var custom := Props.custom_model("barge_wheelhouse")
+	if custom != null:
+		for i in shell_count:
+			var c := house.get_child(i)
+			if c is GeometryInstance3D:
+				(c as GeometryInstance3D).visible = false
+		house.add_child(custom)
 
 
 func _smoke(pos: Vector3) -> CPUParticles3D:

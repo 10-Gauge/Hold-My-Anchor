@@ -186,6 +186,10 @@ static func _sonar_buoy() -> Node3D:
 
 
 static func _drone() -> Node3D:
+	var custom := Props.custom_model("drone_orange")
+	if custom != null:
+		(custom.get_child(0) as Node3D).position.y = 0.3
+		return custom
 	var m := Node3D.new()
 	var body := Build.box_mesh(Vector3(0.3, 0.12, 0.3), Color(0.95, 0.7, 0.15))
 	body.position.y = 0.3

@@ -226,7 +226,40 @@ func _process(delta: float) -> void:
 		eye.position.x = clampf(-v.x * 0.004 + sin(_t * 7.0 + i) * 0.004, -0.02, 0.02)
 
 
+## The finished drone model in the crew's four paint jobs, with the moving
+## bits wired up the same as the built one. Null if it isn't there.
+func _build_custom_model(i: int) -> Node3D:
+	var model := Props.custom_model(["drone_orange", "drone_blue", "drone_red", "drone_green"][i % 4])
+	if model == null:
+		return null
+	var rotors: Array = []
+	for k in 4:
+		var r := model.find_child("Rotor%d" % k, true, false)
+		if r != null:
+			rotors.append(r)
+	var claw := model.find_child("Claw", true, false)
+	var loot := model.find_child("Loot", true, false)
+	var light := model.find_child("Light", true, false)
+	var eye := model.find_child("Eye", true, false)
+	if rotors.size() < 4 or claw == null or loot == null or light == null or eye == null:
+		return null
+	var root := Node3D.new()
+	root.name = "Drone%d" % i
+	model.name = "Body"
+	root.add_child(model)
+	(loot as Node3D).visible = false
+	root.set_meta("rotors", rotors)
+	root.set_meta("claw", claw)
+	root.set_meta("loot", loot)
+	root.set_meta("light", light)
+	root.set_meta("eye", eye)
+	return root
+
+
 func _build_model(i: int) -> Node3D:
+	var custom := _build_custom_model(i)
+	if custom != null:
+		return custom
 	var root := Node3D.new()
 	root.name = "Drone%d" % i
 	var body := Node3D.new()
