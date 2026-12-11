@@ -1470,10 +1470,10 @@ func _build_gulls() -> void:
 # --- Salvage spots and sailing ---------------------------------------------------------
 
 ## Tops of dug-out salvage, so the mud isn't drawn over them (see mud.gdshader).
-func set_lids(rects: PackedVector4Array, info: PackedVector2Array) -> void:
+func set_lids(rects: PackedVector4Array, info: PackedVector4Array) -> void:
 	while rects.size() < 4:
 		rects.append(Vector4.ZERO)
-		info.append(Vector2.ZERO)
+		info.append(Vector4.ZERO)
 	if dig_field != null and dig_field.material != null:
 		dig_field.material.set_shader_parameter("lid_rect", rects)
 		dig_field.material.set_shader_parameter("lid_info", info)

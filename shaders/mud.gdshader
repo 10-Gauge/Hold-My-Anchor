@@ -29,14 +29,16 @@ uniform vec2 field_size = vec2(48.0, 40.0);
 uniform vec4 field_cut = vec4(0.0);
 uniform vec2 cut_offset = vec2(0.0);
 // tops of buried salvage that have been dug clear: don't draw mud over them.
-// xz centre and half size, then yaw and the height of the top
+// xz centre and half size, then yaw, the height of the top, and 1 once it's
+// been dug down to (before that the mud over it just shows rust stains)
 uniform vec4 lid_rect[4];
-uniform vec2 lid_info[4];
+uniform vec4 lid_info[4];
 
 varying vec3 world_pos;
 varying vec2 local_xz;
 varying float dug;
 varying vec3 base_n;
+varying vec2 field_uv;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -63,6 +65,7 @@ float fbm(vec2 p) {
 
 void vertex() {
 	dug = 0.0;
+	field_uv = vec2(0.0);
 	vec3 n = vec3(0.0, 1.0, 0.0);
 	if (field_mesh) {
 		vec2 ts = vec2(textureSize(field_height, 0));
@@ -79,6 +82,7 @@ void vertex() {
 		VERTEX.y += h;
 		NORMAL = n;
 		dug = h;
+		field_uv = tuv;
 	}
 	local_xz = VERTEX.xz + cut_offset;
 	base_n = normalize((MODEL_MATRIX * vec4(n, 0.0)).xyz);
@@ -91,22 +95,38 @@ void fragment() {
 			&& local_xz.y > field_cut.y && local_xz.y < field_cut.w) {
 		discard;
 	}
+	float stain = 0.0;
 	if (field_mesh) {
 		for (int l = 0; l < 4; l++) {
-			if (lid_rect[l].z <= 0.0 || world_pos.y > lid_info[l].y + 0.07) {
+			if (lid_rect[l].z <= 0.0) {
 				continue;
 			}
 			vec2 d = p - lid_rect[l].xy;
 			float c = cos(lid_info[l].x);
 			float s = sin(lid_info[l].x);
 			vec2 q = abs(vec2(c * d.x - s * d.y, s * d.x + c * d.y));
-			if (q.x < lid_rect[l].z - 0.03 && q.y < lid_rect[l].w - 0.03) {
+			vec2 out_d = max(q - lid_rect[l].zw, vec2(0.0));
+			// rust bleeding up through the mud over something buried
+			float near_it = 1.0 - smoothstep(0.0, 1.2, length(out_d));
+			stain = max(stain, near_it * (0.55 + 0.45 * fbm(p * 1.7 + float(l) * 7.0)));
+			if (lid_info[l].z > 0.5 && world_pos.y <= lid_info[l].y + 0.07
+					&& q.x < lid_rect[l].z - 0.03 && q.y < lid_rect[l].w - 0.03) {
 				discard;
 			}
 		}
 	}
 	// how far down this bit of mud has been dug (or heaped up), and how steep
-	float below = clamp(-dug / 1.2, 0.0, 1.0);
+	float below = clamp(-dug / 0.6, 0.0, 1.0);
+	// a dark smudge on the flats just round the lip of a hole
+	float lip = 0.0;
+	if (field_mesh && dug > -0.06) {
+		vec2 e = 2.0 / vec2(textureSize(field_height, 0));
+		float lo = min(min(textureLod(field_height, field_uv + vec2(e.x, 0.0), 0.0).r,
+				textureLod(field_height, field_uv - vec2(e.x, 0.0), 0.0).r),
+				min(textureLod(field_height, field_uv + vec2(0.0, e.y), 0.0).r,
+				textureLod(field_height, field_uv - vec2(0.0, e.y), 0.0).r));
+		lip = smoothstep(-0.03, -0.25, lo);
+	}
 	float heaped = clamp(dug / 0.3, 0.0, 1.0);
 	float steep = 1.0 - smoothstep(0.55, 0.95, base_n.y);
 	float rim = clamp(abs(dug) * 12.0, 0.0, 1.0);
@@ -165,11 +185,14 @@ void fragment() {
 	// freshly turned mud is darker; deeper down it's wet, cold grey clay;
 	// thrown-up spoil is lumpier and a touch lighter where it's drying
 	col *= 1.0 - rim * 0.18;
-	col = mix(col, col * vec3(0.62, 0.6, 0.62), below);
+	col = mix(col, col * vec3(0.45, 0.43, 0.45), below);
+	col *= 1.0 - lip * 0.3;
+	col = mix(col, col * vec3(1.15, 0.72, 0.45), stain * 0.55);
 	col *= 1.0 - steep * 0.22;
 	col = mix(col, col * vec3(1.08, 1.04, 1.0), heaped * 0.5);
 	wet = max(wet, max(below * 0.95, rim * 0.5));
 	wet = max(wet, steep * 0.6);
+	wet = max(wet, max(stain * 0.7, lip * 0.5));
 
 	ALBEDO = col;
 	ROUGHNESS = mix(0.95, 0.12, wet);

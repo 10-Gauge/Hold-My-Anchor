@@ -205,13 +205,14 @@ func dig(at: Vector3, radius: float, depth: float) -> Array:
 	var removed := 0.0
 	for z in range(z0, z1 + 1):
 		for x in range(x0, x1 + 1):
-			var d := Vector2(x - g.x, z - g.y).length() / r
+			# a ragged edge, not a perfect bowl
+			var d := Vector2(x - g.x, z - g.y).length() / r * randf_range(0.85, 1.12)
 			if d >= 1.0:
 				continue
 			var w := (1.0 - d * d)
 			w *= w
 			var i := z * NX + x
-			var nh := maxf(_h[i] - depth * w, _floor[i])
+			var nh := maxf(_h[i] - depth * w * randf_range(0.85, 1.1), _floor[i])
 			if nh < _h[i]:
 				removed += _h[i] - nh
 				_h[i] = nh
