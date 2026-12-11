@@ -594,6 +594,10 @@ func _in_drop_zone(p: Vector3) -> bool:
 		return false
 	if absf(p.x) < 3.6 and p.z > DROP_Z - 2.7 and p.z < DROP_Z + 2.7:
 		return true
+	# on a lengthened barge it's one zone from the wheelhouse right up to the bow
+	if _deck_extra > 0.0 and absf(p.x) < 3.6 and p.z > DROP_Z - 2.7 \
+			and p.z < BARGE_SIZE.z * 0.5 + _deck_extra - 0.4:
+		return true
 	# the heavy-lift zone on the bow extension
 	return _deck_extra > 0.0 and absf(p.x) < 4.4 and p.z > BARGE_SIZE.z * 0.5 + 0.4 \
 		and p.z < BARGE_SIZE.z * 0.5 + _deck_extra - 0.4

@@ -657,6 +657,9 @@ func set_extension(extra: float) -> void:
 					if sh is CollisionShape3D:
 						(sh as CollisionShape3D).disabled = extra > 0.0
 	_place_wake(extra)
+	var old_zone := barge.get_node_or_null("DropZone") as Node3D
+	if old_zone != null:
+		old_zone.visible = extra <= 0.0
 	if extra <= 0.0:
 		return
 	var hx := BARGE_SIZE.x * 0.5
@@ -756,6 +759,54 @@ func set_extension(extra: float) -> void:
 			if not c is StaticBody3D:
 				(c as Node3D).visible = false
 		ext.add_child(bow)
+	_one_deck(ext, extra)
+
+
+## The bow section planked over like the rest of the deck, and one drop zone
+## running from the wheelhouse right up to the bow, so it reads as one barge.
+func _one_deck(ext: Node3D, extra: float) -> void:
+	var z0 := BARGE_SIZE.z * 0.5
+	var z1 := z0 + extra
+	var rows := maxi(roundi(extra / 3.875), 1)
+	var deep := extra / rows
+	var k := 0
+	for r in rows:
+		for x in [-2.375, 2.375]:
+			var panel := Props.custom_model("barge_deck")
+			if panel == null:
+				panel = Build.box_mesh(Vector3(4.7, 0.06, deep - 0.04), Color(0.55, 0.4, 0.26))
+				panel = Build.with_pattern(panel, Build.Pattern.WOOD)
+			panel.position = Vector3(x, DECK_Y + 0.05, z0 + deep * (r + 0.5))
+			panel.scale = Vector3(1.0, 1.0, deep / 3.875)
+			panel.rotation.y = PI if k % 2 == 1 else 0.0
+			ext.add_child(panel)
+			k += 1
+	var start := 3.3 - 2.6  # where the old drop zone began, off the wheelhouse front
+	var sx := 7.0
+	var sz := z1 - 0.5 - start
+	var center := Vector3(0, DECK_Y + 0.07, start + sz * 0.5)
+	var zone := Node3D.new()
+	zone.name = "BigDropZone"
+	zone.position = center
+	ext.add_child(zone)
+	for side in 4:
+		var length := sx if side < 2 else sz
+		var at: Vector3
+		match side:
+			0: at = Vector3(0, 0, -sz * 0.5)
+			1: at = Vector3(0, 0, sz * 0.5)
+			2: at = Vector3(-sx * 0.5, 0, 0)
+			_: at = Vector3(sx * 0.5, 0, 0)
+		zone.add_child(_hazard_paint(at + Vector3(0, -0.05, 0), length, 0.3, side >= 2, 0.5))
+	var label := Label3D.new()
+	label.text = "DROP SALVAGE HERE"
+	label.font_size = 80
+	label.outline_size = 0
+	label.pixel_size = 0.008
+	label.rotation_degrees = Vector3(-90, 0, 0)
+	label.position = Vector3(0, 0.1, sz * 0.5 - 1.6)
+	label.modulate = Color(0.98, 0.78, 0.15, 0.85)
+	zone.add_child(label)
 
 
 func _rail_run(parent: Node3D, a: Vector3, b: Vector3, color: Color) -> void:
