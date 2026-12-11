@@ -247,7 +247,7 @@ func radio_tracks() -> Array[String]:
 	if _radio_list.is_empty():
 		if DirAccess.dir_exists_absolute(RADIO_DIR):
 			for name in ResourceLoader.list_directory(RADIO_DIR):
-				if name.get_extension() in ["ogg", "mp3", "wav"]:
+				if name.get_extension() in ["ogg", "mp3", "wav"] and not name.get_basename().ends_with("_clean"):
 					_radio_list.append(RADIO_DIR + name)
 		_radio_list.sort()
 		if _radio_list.is_empty():
@@ -276,7 +276,12 @@ func radio_play(index: int, parent: Node3D) -> void:
 		_radio.stop()
 		return
 	var list := radio_tracks()
-	var st := load(list[index % list.size()]) as AudioStream
+	var path := list[index % list.size()]
+	# the clean take, if there is one and the host's not running a salty ship
+	var clean := path.get_basename() + "_clean." + path.get_extension()
+	if int(Settings.get_value("gameplay", "language")) != Settings.Language.SALTY and ResourceLoader.exists(clean):
+		path = clean
+	var st := load(path) as AudioStream
 	if st == null:
 		return
 	if st is AudioStreamOggVorbis:
