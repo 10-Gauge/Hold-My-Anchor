@@ -68,3 +68,48 @@ face; show the ones being worn and hide the rest.
 Mounts: `HatMount` (scaled to the head, so every hat fits everybody), `PerchL`,
 `PerchR`, and `GripL`, `GripR` in the fists, with y running along the shaft
 towards the thumb.
+
+## Shop display pieces
+
+`shop_TRACK_N` is what stands on the shop's display for tier N of that upgrade,
+counted from 1. All of them rest on y = 0 with the origin at the bottom centre
+and face +z. Nothing on them moves. They're made for a 0.9 x 0.9 m stand top.
+
+| File | What it is | Width x height x depth, m |
+|---|---|---|
+| shop_bag_1 | Duffel bag | 0.82 x 0.45 x 0.46 |
+| shop_bag_2 | Fish crate on a strap | 0.66 x 0.56 x 0.45 |
+| shop_bag_3 | Wheelbarrow | 0.90 x 0.45 x 0.36 |
+| shop_shovel_1 | Sharpened spades, crossed on a rack | 0.55 x 0.86 x 0.20 |
+| shop_shovel_2 | Steel spades, blades up | 0.51 x 0.90 x 0.23 |
+| shop_shovel_3 | Water jet pump with hose and nozzle | 0.78 x 0.63 x 0.77 |
+| shop_winch_1 | Greased gears and a grease pot | 0.72 x 0.48 x 0.33 |
+| shop_winch_2 | Diesel winch | 0.84 x 0.60 x 0.39 |
+| shop_winch_3 | Turbo winch | 0.88 x 0.48 x 0.47 |
+| shop_crane_1 | Steel cable on a spool | 0.46 x 0.59 x 0.70 |
+| shop_crane_2 | Hydraulic boost: ram and hoses | 0.90 x 0.29 x 0.42 |
+| shop_crane_3 | Twin rams | 0.64 x 0.82 x 0.45 |
+| shop_rig_1 | Two-leg sling | 0.50 x 0.80 x 0.46 |
+| shop_rig_2 | Four-leg bridle | 0.57 x 0.84 x 0.57 |
+| shop_rig_3 | Spreader bar | 0.89 x 0.79 x 0.43 |
+| shop_barge_1 | Bow deck extension: plans and a scale model | 0.80 x 0.21 x 0.62 |
+| shop_barge_2 | Heavy-lift deck: plans and a scale model | 0.86 x 0.32 x 0.72 |
+| shop_excavator_1 | Little digger on a plinth | 0.62 x 0.49 x 0.80 |
+| shop_tank_1 | Spare jerrycans | 0.80 x 0.57 x 0.41 |
+| shop_tank_2 | Long-range tank | 0.84 x 0.55 x 0.37 |
+| shop_tank_3 | Ocean bunker | 0.82 x 0.67 x 0.51 |
+| shop_tide_1 | Tide tables | 0.54 x 0.62 x 0.40 |
+| shop_tide_2 | Moon charts | 0.76 x 0.43 x 0.41 |
+| shop_tide_3 | Harbourmaster's favour: sealed letter and rum | 0.62 x 0.48 x 0.62 |
+| shop_magnet_1 | Magnet rake | 0.55 x 0.86 x 0.26 |
+| shop_magnet_2 | Big magnet rake, on wheels | 0.80 x 0.66 x 0.42 |
+| shop_luck_1 | Rabbit's foot | 0.56 x 0.26 x 0.45 |
+| shop_luck_2 | Mermaid's comb | 0.56 x 0.44 x 0.32 |
+| shop_sonar_1 | Sonar buoy | 0.51 x 0.86 x 0.51 |
+| shop_sonar_2 | Metal detector | 0.86 x 0.69 x 0.32 |
+| shop_sonar_3 | Side-scan sonar | 0.88 x 0.43 x 0.55 |
+| shop_drone_1 | Bucket drone | 0.78 x 0.35 x 0.78 |
+| shop_drone_2 | Grabby claw drone | 0.81 x 0.68 x 0.88 |
+| shop_drone_3 | Second drone | 0.88 x 0.36 x 0.75 |
+| shop_drone_4 | Drone swarm | 0.82 x 0.58 x 0.71 |
+| shop_shells_1 | Box of shotgun shells | 0.56 x 0.37 x 0.50 |
