@@ -137,7 +137,8 @@ const BIN_POS := Vector3(-4.3, DECK_Y, 2.6)  # rigging bin, against the port rai
 const BIN_REACH := 1.35
 const CAB_REACH := 2.2
 const BELL_REACH := 2.3
-const SALVAGE_SLOTS := 3
+const SALVAGE_SLOTS := 12  # room for a deck full of haul on top of what's buried
+const SITE_PIECES := 3  # big pieces buried at a spot each tide
 const AUTOSAVE_SECONDS := 120.0
 
 # tide
@@ -341,6 +342,9 @@ var _chatter_t := 45.0
 const BARK_GAP_MS := 3500
 var _last_full_msg_ms: Dictionary = {}
 var _delivering: Dictionary = {}  # salvage index -> true while paying out
+## host: salvage index -> what it'll fetch at the harbour, for each piece
+## that's been landed on deck and not sold yet
+var _cargo: Dictionary = {}
 var _bags: Dictionary = {}  # peer -> [count, worth]
 var _finds_seed := 0
 var _finds_count := 0
@@ -1622,10 +1626,17 @@ func _refresh_salvage() -> void:
 	# never alongside a piece of the old town: there isn't room off the stern for both
 	if landmark == "" and not have_big and barge_lvl >= 1 and _rng.randf() < BIG_CHANCE:
 		big_kind = "bus" if barge_lvl >= 2 and _rng.randf() < 0.5 else "wheelhouse"
+	var out_there := 0
+	for s in salvage:
+		if s.active and not on_deck(s.global_position):
+			out_there += 1
 	for i in salvage.size():
 		var s := salvage[i]
 		if s.active and not _delivering.has(i):
 			continue
+		if out_there >= SITE_PIECES:
+			break
+		out_there += 1
 		_delivering.erase(i)
 		if landmark != "":
 			# a piece of the old town: one per visit, off the stern where the crane reaches
@@ -2028,9 +2039,12 @@ func _server_check_delivery() -> void:
 			continue
 		if s.buried or crane.attached == s:
 			continue
-		if s.linear_velocity.length() > 0.3 or not _in_drop_zone(s.global_position):
+		if not on_deck(s.global_position):
+			# lifted back off the deck and lowered over the side: it's not cargo any more
+			_cargo.erase(i)
 			continue
-		_delivering[i] = true
+		if _cargo.has(i) or s.linear_velocity.length() > 0.3 or not _in_drop_zone(s.global_position):
+			continue
 		var bonus := 0
 		if s.kind == "safe":
 			bonus = _rng.randi_range(600, 4800)
@@ -2040,19 +2054,23 @@ func _server_check_delivery() -> void:
 		var level_pay := 0
 		if s.uprightness() > 0.94:
 			level_pay = int(roundf(worth * LEVEL_BONUS))
-		money += worth + bonus + level_pay
+		# it rides home on deck and is sold at the harbour
+		_cargo[i] = worth + bonus + level_pay
+		s.freeze = true
+		s.linear_velocity = Vector3.ZERO
+		s.angular_velocity = Vector3.ZERO
 		bark(crane.operator_id, "landed", 0.8)
 		hauls += 1
-		var msg := "Hauled the %s aboard! +%s" % [s.item_name, UIKit.cash(worth)]
+		var msg := "Hauled the %s aboard! Worth %s at the harbour." % [s.item_name, UIKit.cash(worth)]
 		if s.kind == "whale":
 			var crew_name := Net.player_name(crane.operator_id) if crane.operator_id != 0 else "Somebody"
 			get_tree().create_timer(1.2).timeout.connect(func() -> void:
 				_banner.rpc("WELL. THAT'S ONE WAY TO DO IT.", "The fish market's going to have a field day. +%s" % UIKit.cash(worth)))
-			msg = "%s landed a WHOLE WHALE on the barge. Nobody tell the harbourmaster. +%s" % [crew_name, UIKit.cash(worth)]
+			msg = "%s landed a WHOLE WHALE on the barge. Nobody tell the harbourmaster. Worth %s at the harbour." % [crew_name, UIKit.cash(worth)]
 		if level_pay > 0:
-			msg += " Set down level, +%s tidy work bonus." % UIKit.cash(level_pay)
+			msg += " Set down level: +%s tidy work bonus." % UIKit.cash(level_pay)
 		if bonus > 0:
-			msg += " ...and %s inside it!" % UIKit.cash(bonus)
+			msg += " ...and %s rattling about inside it!" % UIKit.cash(bonus)
 		_toast.rpc(msg)
 		if not has_shotgun and METAL_KINDS.has(s.kind):
 			_metal_hauls += 1
@@ -2065,7 +2083,6 @@ func _server_check_delivery() -> void:
 					_toast.rpc("Found a rusty old shotgun in the %s! Grab it off the rack and sort those bloody gulls out." % from)
 					_fx.rpc("clunk", RACK_POS))
 		_fx.rpc("confetti", s.global_position + Vector3(0, 1.0, 0))
-		_cash_pop.rpc(s.global_position + Vector3(0, 2.0, 0), worth + bonus + level_pay)
 		get_tree().create_timer(4.0).timeout.connect(_check_new_spots)
 		if SalvageScript.KINDS[s.kind].has("landmark") and not landmarks_landed.has(s.kind):
 			var done_before := town_done_ids()
@@ -2079,8 +2096,40 @@ func _server_check_delivery() -> void:
 		if page > 0:
 			var at := s.global_position + Vector3(0, 1.0, 0)
 			get_tree().create_timer(3.2).timeout.connect(_award_page.bind(page, at))
-		get_tree().create_timer(2.5).timeout.connect(_stow_delivered.bind(i))
 		save_now(false)
+
+
+## Host: tied up at the harbour, the yard buys everything on deck.
+func _sell_cargo() -> void:
+	var total := 0
+	var names: Array = []
+	for i in _cargo.keys():
+		var s := salvage[i]
+		if not s.active or not on_deck(s.global_position) or crane.attached == s:
+			_cargo.erase(i)
+			continue
+		total += int(_cargo[i])
+		names.append(s.item_name)
+		_fx.rpc("confetti", s.global_position + Vector3(0, 1.0, 0))
+		_cash_pop.rpc(s.global_position + Vector3(0, 2.0, 0), int(_cargo[i]))
+		_cargo.erase(i)
+		_delivering[i] = true
+		get_tree().create_timer(1.5 + names.size() * 0.4).timeout.connect(_stow_delivered.bind(i))
+	if total <= 0:
+		return
+	money += total
+	var what := str(names[0]) if names.size() == 1 else "%d pieces of salvage" % names.size()
+	_banner.rpc("SOLD AT THE HARBOUR!", "The yard took %s for %s" % [what, UIKit.cash(total)])
+	_toast.rpc("Sold: %s. +%s" % [", ".join(PackedStringArray(names)), UIKit.cash(total)])
+	save_now(false)
+
+
+## What's riding on deck waiting to be sold.
+func cargo_value() -> int:
+	var total := 0
+	for v in _cargo.values():
+		total += int(v)
+	return total
 
 
 func _stow_delivered(i: int) -> void:
@@ -4079,6 +4128,8 @@ func request_tow() -> void:
 
 func _arrive_at(id: int) -> void:
 	sea_anchored = false
+	if Sites.is_dock(id):
+		_sell_cargo.call_deferred()
 	if crane.cable_gone and Sites.is_dock(id):
 		var fee := _charge(_repair_fee("crane", CABLE_REPAIR_FRAC, CABLE_REPAIR_MIN))
 		_spare_reel_due = false
@@ -4340,7 +4391,10 @@ func get_save_data() -> Dictionary:
 		if not s.active or _delivering.has(i):
 			items.append({})
 			continue
-		items.append(_salvage_to_dict(s))
+		var d := _salvage_to_dict(s)
+		if _cargo.has(i):
+			d["cargo"] = int(_cargo[i])
+		items.append(d)
 	return {
 		"money": money,
 		"prices": PRICE_ERA,
@@ -4464,6 +4518,9 @@ func _load_from_save() -> bool:
 		if d.is_empty() or not d.has("pos"):
 			continue
 		_salvage_from_dict(salvage[i], d)
+		if d.has("cargo"):
+			_cargo[i] = int(d["cargo"])
+			salvage[i].freeze = true
 	_refresh_salvage()
 	hud.toast("Welcome back to %s." % str(meta.get("name", "the barge")))
 	return true
@@ -4617,6 +4674,8 @@ func _process(delta: float) -> void:
 	var lid_info := PackedVector4Array()
 	for sv in salvage:
 		var l := sv.lid()
+		if (l[0] as Vector4).z <= 0.0 or rects.size() >= 4:
+			continue
 		rects.append(l[0])
 		lid_info.append(l[1])
 	scenery.set_lids(rects, lid_info)
@@ -4641,6 +4700,10 @@ func _process(delta: float) -> void:
 
 
 func _update_heap() -> void:
+	# the haul stays on deck as it really is now, so no stand-in pile
+	heap.visible = false
+	return
+	@warning_ignore("unreachable_code")
 	var target := hauls * HEAP_PER_HAUL
 	if not _heap_ready:
 		if multiplayer.is_server() or _has_snapshot:

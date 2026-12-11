@@ -220,9 +220,17 @@ func _physics_process(delta: float) -> void:
 
 		"deliver":
 			crane.set_operator_input(Vector3(0, 0, 1))
-			if world.money - _money_before >= car.value:
-				if world.money - _money_before < int(car.value * (1.0 + world.LEVEL_BONUS)):
-					_finish(false, "no level-landing bonus (paid $%d, %.0f%% level)" % [world.money - _money_before, car.uprightness() * 100.0])
+			if world.cargo_value() >= car.value:
+				if world.money != _money_before:
+					_finish(false, "landed salvage paid out on the spot instead of riding home as cargo")
+					return
+				if world.cargo_value() < int(car.value * (1.0 + world.LEVEL_BONUS)):
+					_finish(false, "no level-landing bonus (worth $%d, %.0f%% level)" % [world.cargo_value(), car.uprightness() * 100.0])
+					return
+				# sold when she ties up at the harbour
+				world._sell_cargo()
+				if world.money - _money_before < car.value or world.cargo_value() != 0:
+					_finish(false, "cargo didn't sell at the harbour (paid $%d)" % [world.money - _money_before])
 					return
 				if car.slop_kg > 0.0:
 					_finish(false, "mud never drained out of the car (%.0f kg)" % car.slop_kg)
@@ -231,7 +239,7 @@ func _physics_process(delta: float) -> void:
 				crane.operator_id = 0
 				_goto("find")
 			elif _phase_t > 10.0:
-				_finish(false, "no payout; car at %s, buried=%s" % [str(car.global_position), car.buried])
+				_finish(false, "car never counted as cargo; at %s, buried=%s" % [str(car.global_position), car.buried])
 
 		"find":
 			if world.finds.remaining() <= 0:
@@ -407,9 +415,6 @@ func _physics_process(delta: float) -> void:
 
 		"flood":
 			if world.tide_state == "high":
-				if world.heap.count() != world.hauls * world.HEAP_PER_HAUL:
-					_finish(false, "junk heap has %d pieces for %d hauls" % [world.heap.count(), world.hauls])
-					return
 				if world.finds.remaining() != 0:
 					_finish(false, "finds left on the mud after the tide came in")
 					return
