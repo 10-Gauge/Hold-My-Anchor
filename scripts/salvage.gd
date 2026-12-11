@@ -137,6 +137,7 @@ const POKE_OUT := -0.08
 ## the mud has to be at least this dug before the crane can tear it out,
 ## however strong the winch
 const FREE_AT := 0.35
+var _tell: Node3D  # the bit poking out of the mud while it's buried
 var _ghost := false  # just pulled free: no collision until it's clear of the ground
 var _buried_y := 0.0
 var _rig_points: Array[RigPoint] = []
@@ -567,6 +568,15 @@ func break_free() -> void:
 func refresh_visuals() -> void:
 	if _bed != null:
 		_bed.visible = buried and kind != "whale"
+	# a rusty bar sticking up out of the mud says where it is, until someone
+	# starts digging there
+	var want_tell := active and buried and kind != "whale" and dig < 0.05
+	if want_tell and _tell == null:
+		_tell = _make_tell()
+		add_child(_tell)
+	if _tell != null:
+		_tell.visible = want_tell
+		_tell.position = Vector3(size.x * 0.18, center_y + size.y * 0.5 - 0.1, -size.z * 0.12)
 	for i in _rig_points.size():
 		_rig_points[i].show_as(point_exposed(i), rigged.has(i))
 
@@ -580,6 +590,25 @@ func lid() -> Array:
 		return [Vector4.ZERO, Vector4.ZERO]
 	var yaw := global_transform.basis.get_euler().y
 	return [Vector4(global_position.x, global_position.z, size.x * 0.5, size.z * 0.5), Vector4(yaw, top_y(), 1.0 if dig > 0.0 else 0.0, 0.0)]
+
+
+## A bent rusty bar, a bit of the wreck poking up through the mud.
+func _make_tell() -> Node3D:
+	var n := Node3D.new()
+	n.name = "Tell"
+	var rust := Color(0.66, 0.3, 0.12)
+	var shaft := Build.box_mesh(Vector3(0.12, 1.4, 0.12), rust)
+	shaft.position = Vector3(0.0, 0.7, 0.0)
+	n.add_child(shaft)
+	var bend := Build.box_mesh(Vector3(0.12, 0.55, 0.12), rust.darkened(0.25))
+	bend.position = Vector3(0.2, 1.5, 0.0)
+	bend.rotation.z = -1.0
+	n.add_child(bend)
+	var weed := Build.box_mesh(Vector3(0.18, 0.2, 0.18), Color(0.22, 0.36, 0.16))
+	weed.position = Vector3(0.0, 0.4, 0.0)
+	n.add_child(weed)
+	n.rotation = Vector3(0.18, 0.7, -0.22)
+	return n
 
 
 # --- Models -------------------------------------------------------------------------
