@@ -11,6 +11,13 @@ const MAX_HEIGHT := 2.1
 var _count := 0
 var _pieces: Array[Node3D] = []
 var _drops: Array = []  # [node, from_y, to_y, t]
+# how high the pile already reaches over each little square of deck, so every
+# new piece lands on the deck or on top of what's under it, never in mid-air
+const CELL := 0.1
+const MARGIN := 0.9
+var _gx := int(ceil((HALF.x + MARGIN) * 2.0 / CELL))
+var _gz := int(ceil((HALF.y + MARGIN) * 2.0 / CELL))
+var _top := PackedFloat32Array()
 
 
 ## Snap to a piece count with no animation (loading, late joiners).
@@ -69,7 +76,8 @@ func _make_piece(i: int) -> Node3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7001 + i * 131
 	var piece: Node3D
-	match rng.randi() % 9:
+	var kind := rng.randi() % 9
+	match kind:
 		0: piece = Props.tire(rng.randf_range(0.32, 0.45))
 		1: piece = Props.barrel([Color(0.2, 0.42, 0.55), Color(0.6, 0.2, 0.15), Color(0.3, 0.45, 0.25), Color(0.5, 0.45, 0.4)][rng.randi() % 4])
 		2: piece = Props.crate(rng.randf_range(0.45, 0.7))
@@ -79,20 +87,110 @@ func _make_piece(i: int) -> Node3D:
 		6: piece = Props.anchor()
 		7: piece = _scrap_panel(rng)
 		_: piece = _pipe(rng)
-	# spiral outward and upward so early pieces form the base
-	var a := i * 2.399 + rng.randf_range(-0.4, 0.4)
-	var r := sqrt(fmod(i * 0.618, 1.0)) * 0.95
-	var x := cos(a) * r * HALF.x
-	var z := sin(a) * r * HALF.y
-	var fill := float(i) / MAX_PIECES
-	var dome := (1.0 - r * r) * MAX_HEIGHT * clampf(0.25 + fill * 1.1, 0.25, 1.0)
-	piece.position = Vector3(x, dome * rng.randf_range(0.6, 1.0), z)
-	piece.rotation = Vector3(rng.randf_range(-0.6, 0.6), rng.randf_range(-PI, PI), rng.randf_range(-0.6, 0.6))
+	if kind == 5 or kind == 6:
+		# the anchor and the lifebuoy stand up as models; in a pile they lie down
+		var flat := Node3D.new()
+		piece.rotation.x = PI / 2
+		flat.add_child(piece)
+		piece = flat
+	# a few spots round the spiral; it lands on whichever has least under it,
+	# so the pile spreads out over the deck and builds up into a mound
+	var spots: Array[Vector3] = []
+	for k in 6:
+		var a := i * 2.399 + k * 2.1 + rng.randf_range(-0.4, 0.4)
+		var r := sqrt(fmod(i * 0.618 + k * 0.37, 1.0)) * 0.95
+		spots.append(Vector3(cos(a) * r * HALF.x, 0.0, sin(a) * r * HALF.y))
+	var tilt := Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5))
+	var yaw := rng.randf_range(-PI, PI)
 	var base := rng.randf_range(0.75, 1.0)
 	piece.scale = Vector3.ONE * base
 	piece.set_meta("base_scale", base)
+	piece.rotation = Vector3(0.0, yaw, 0.0)
+	var best := 0
+	var best_rest := INF
+	for k in spots.size():
+		piece.position = spots[k]
+		var h := _rest_height(_bounds(piece))
+		if h < best_rest - 0.01:
+			best_rest = h
+			best = k
+	piece.position = spots[best]
+	# lying on the bare deck it sits nearly flat; up on the pile it can lean
+	var lean := 1.0 if best_rest > 0.15 else 0.1
+	piece.rotation = Vector3(tilt.x * lean, yaw, tilt.y * lean)
+	var box := _bounds(piece)
+	var rest := _rest_height(box)
+	# junk nestles into the junk under it; on the deck it just sits there
+	var sink := minf(box.size.y * 0.35, 0.22) if rest > 0.05 else 0.0
+	# past the heap's dome it pushes down into the pile rather than stacking up
+	var c := box.get_center()
+	var dome := MAX_HEIGHT * maxf(1.0 - pow(c.x / (HALF.x + 0.4), 2.0) - pow(c.z / (HALF.y + 0.4), 2.0), 0.0)
+	rest = minf(rest, maxf(dome - box.size.y * 0.5, 0.0) + sink)
+	piece.position.y = maxf(rest - sink, 0.0) - box.position.y
+	_raise(box, piece.position.y + box.end.y - sink * 0.5)
 	add_child(piece)
 	return piece
+
+
+## The piece's box in heap space, at y = 0.
+func _bounds(piece: Node3D) -> AABB:
+	var out := AABB()
+	var first := true
+	var parts := _meshes(piece, Transform3D.IDENTITY)
+	if piece is MeshInstance3D:
+		parts.append([piece, Transform3D.IDENTITY])
+	for m in parts:
+		var xf: Transform3D = piece.transform * m[1]
+		var b: AABB = xf * (m[0] as MeshInstance3D).get_aabb()
+		out = b if first else out.merge(b)
+		first = false
+	return out
+
+
+func _meshes(n: Node, xf: Transform3D) -> Array:
+	var out := []
+	for c in n.get_children():
+		if not c is Node3D:
+			continue
+		var cx: Transform3D = xf * (c as Node3D).transform
+		if c is MeshInstance3D and (c as MeshInstance3D).mesh != null:
+			out.append([c, cx])
+		out.append_array(_meshes(c, cx))
+	return out
+
+
+func _cells(box: AABB, keep := 1.0) -> Rect2i:
+	box = box.grow(0.0)
+	var c := box.get_center()
+	box.position.x = c.x - box.size.x * 0.5 * keep
+	box.position.z = c.z - box.size.z * 0.5 * keep
+	box.size.x *= keep
+	box.size.z *= keep
+	var x0 := clampi(int(floor((box.position.x + HALF.x + MARGIN) / CELL)), 0, _gx - 1)
+	var x1 := clampi(int(floor((box.end.x + HALF.x + MARGIN) / CELL)), 0, _gx - 1)
+	var z0 := clampi(int(floor((box.position.z + HALF.y + MARGIN) / CELL)), 0, _gz - 1)
+	var z1 := clampi(int(floor((box.end.z + HALF.y + MARGIN) / CELL)), 0, _gz - 1)
+	return Rect2i(x0, z0, x1 - x0 + 1, z1 - z0 + 1)
+
+
+## The highest point of the pile under a footprint (0 is the deck).
+func _rest_height(box: AABB) -> float:
+	if _top.size() != _gx * _gz:
+		_top.resize(_gx * _gz)
+		_top.fill(0.0)
+	var c := _cells(box, 0.5)
+	var h := 0.0
+	for z in range(c.position.y, c.end.y):
+		for x in range(c.position.x, c.end.x):
+			h = maxf(h, _top[z * _gx + x])
+	return h
+
+
+func _raise(box: AABB, top: float) -> void:
+	var c := _cells(box, 0.8)
+	for z in range(c.position.y, c.end.y):
+		for x in range(c.position.x, c.end.x):
+			_top[z * _gx + x] = maxf(_top[z * _gx + x], top)
 
 
 func _scrap_panel(rng: RandomNumberGenerator) -> Node3D:
