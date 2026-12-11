@@ -25,7 +25,7 @@ const CENTRE := Vector2(0.0, -10.0)
 const FLOOR := -3.4       # bedrock: nobody digs deeper than this
 const REPOSE := 0.24      # steepest step between neighbouring samples (~44 degrees)
 const HEAP_MAX := 0.6     # spoil heaps don't pile higher than this
-const CHUNK := 32         # cells per collision chunk (2^n so Jolt keeps a real heightfield)
+const CHUNK := 32         # cells per collision chunk
 ## how far round a buried piece counts as "its sides" when working out how dug it is
 const RING := 0.6
 ## mud left on top of a piece when it's buried
@@ -78,14 +78,10 @@ func _init() -> void:
 	add_child(_body)
 	for cz in D / CHUNK:
 		for cx in W / CHUNK:
-			var shape := HeightMapShape3D.new()
-			shape.map_width = CHUNK + 1
-			shape.map_depth = CHUNK + 1
 			var cs := CollisionShape3D.new()
+			var shape := ConcavePolygonShape3D.new()
+			shape.backface_collision = true
 			cs.shape = shape
-			# a height map is centred on its node with 1 m spacing, so scale it down to cells
-			cs.scale = Vector3.ONE * CELL
-			cs.position = Vector3(-HALF.x + (cx + 0.5) * CHUNK * CELL, 0.0, -HALF.y + (cz + 0.5) * CHUNK * CELL)
 			_body.add_child(cs)
 			_chunks.append(cs)
 	_mark_all()
@@ -121,18 +117,33 @@ func _flush() -> void:
 	changed.emit()
 
 
+## Collision for one chunk: a plain triangle mesh of the mud (a scaled height
+## map isn't reliable under every physics engine).
 func _rebuild_chunk(c: int) -> void:
 	var cx := c % (W / CHUNK)
 	var cz := c / (W / CHUNK)
-	var data := PackedFloat32Array()
-	data.resize((CHUNK + 1) * (CHUNK + 1))
+	var faces := PackedVector3Array()
+	faces.resize(CHUNK * CHUNK * 6)
 	var k := 0
-	for z in CHUNK + 1:
-		var row := (cz * CHUNK + z) * NX + cx * CHUNK
-		for x in CHUNK + 1:
-			data[k] = _h[row + x] / CELL
-			k += 1
-	(_chunks[c].shape as HeightMapShape3D).map_data = data
+	for z in range(cz * CHUNK, cz * CHUNK + CHUNK):
+		var z0 := z * CELL - HALF.y
+		var z1 := z0 + CELL
+		for x in range(cx * CHUNK, cx * CHUNK + CHUNK):
+			var i := z * NX + x
+			var x0 := x * CELL - HALF.x
+			var x1 := x0 + CELL
+			var a := Vector3(x0, _h[i], z0)
+			var b := Vector3(x1, _h[i + 1], z0)
+			var d := Vector3(x0, _h[i + NX], z1)
+			var e := Vector3(x1, _h[i + NX + 1], z1)
+			faces[k] = a
+			faces[k + 1] = b
+			faces[k + 2] = d
+			faces[k + 3] = b
+			faces[k + 4] = e
+			faces[k + 5] = d
+			k += 6
+	(_chunks[c].shape as ConcavePolygonShape3D).set_faces(faces)
 
 
 func _mark(x0: int, z0: int, x1: int, z1: int) -> void:

@@ -138,6 +138,7 @@ func _run() -> void:
 		var stand: Vector3 = dcar.to_global(Vector3(2.4, 0.0, -2.6))
 		stand.y = world.dig_field().height_at(stand) + 0.05
 		digger.global_position = stand
+		digger.velocity = Vector3.ZERO
 		var target: Vector3 = dcar.to_global(Vector3(1.2, 0.0, -1.2))
 		digger.look_at(Vector3(target.x, digger.global_position.y, target.z), Vector3.UP)
 		digger.camera.rotation.x = -0.55
