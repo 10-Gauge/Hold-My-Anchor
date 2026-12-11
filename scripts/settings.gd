@@ -149,9 +149,9 @@ func _apply_graphics() -> void:
 			# fullscreen always runs at the screen's own size; a lower
 			# resolution renders the 3D smaller and stretches it up
 			fill_scale = clampf(float(res.y) / float(screen.y), 0.25, 1.0)
-	get_tree().root.content_scale_factor = clampf(float(g["ui_scale"]), 0.6, 2.0)
 		DisplayServer.window_set_vsync_mode(
 			DisplayServer.VSYNC_ENABLED if g["vsync"] else DisplayServer.VSYNC_DISABLED)
+	get_tree().root.content_scale_factor = clampf(float(g["ui_scale"]), 0.6, 2.0)
 	Engine.max_fps = int(g["max_fps"])
 
 	var vp := get_viewport()

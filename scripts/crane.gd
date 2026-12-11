@@ -553,14 +553,6 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 	cab_light.omni_range = 2.2
 	cab_light.position = Vector3(0, 1.85, 0)
 	cab.add_child(cab_light)
-
-
-var _last_yaw := 0.0
-var _last_boom := 8.0
-var _last_rope_len := 5.0
-
-
-## Joysticks lean with what the crane's doing, gauges follow the load.
 	_use_custom_cab(cab, first, [lamp, go_lamp])
 
 
@@ -586,6 +578,12 @@ func _use_custom_cab(cab: Node3D, first: int, keep: Array) -> void:
 		_sticks = sticks
 
 
+var _last_yaw := 0.0
+var _last_boom := 8.0
+var _last_rope_len := 5.0
+
+
+## Joysticks lean with what the crane's doing, gauges follow the load.
 func _animate_cab(delta: float) -> void:
 	if _sticks.is_empty():
 		return
