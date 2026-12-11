@@ -162,19 +162,30 @@ func _build_sky_and_light() -> void:
 
 
 func _apply_quality() -> void:
-	var high := int(Settings.get_value("graphics", "effects")) >= 1
-	environment.ssao_enabled = high
+	var fx := Settings.effects_level()
+	environment.ssao_enabled = fx >= 1
 	environment.ssao_radius = 1.2
 	environment.ssao_intensity = 1.1
-	environment.ssil_enabled = high
+	environment.ssil_enabled = fx >= 2
 	environment.ssil_intensity = 0.6
-	environment.volumetric_fog_enabled = high
+	environment.glow_enabled = fx >= 1
+	# ultra: reflections off the wet mud and water, and real bounce light
+	environment.ssr_enabled = fx >= 4
+	environment.ssr_max_steps = 48
+	environment.sdfgi_enabled = fx >= 4
+	environment.sdfgi_use_occlusion = true
+	environment.sdfgi_cascades = 4
+	environment.sdfgi_energy = 0.6
+	environment.volumetric_fog_enabled = fx >= 3
 	environment.volumetric_fog_density = 0.0025
 	environment.volumetric_fog_albedo = Color(0.9, 0.95, 1.0)
 	environment.volumetric_fog_anisotropy = 0.6
 	environment.volumetric_fog_length = 80.0
 	environment.volumetric_fog_sky_affect = 0.0
 	sun.shadow_enabled = Settings.shadows_enabled()
+	var shadows := int(Settings.get_value("graphics", "shadows"))
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if shadows <= 1 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_max_distance = [0.0, 50.0, 90.0, 140.0][clampi(shadows, 0, 3)]
 	Build.set_outlines(bool(Settings.get_value("graphics", "ink_outlines")))
 
 

@@ -7,7 +7,8 @@ signal changed
 const PATH := "user://settings.cfg"
 
 enum WindowMode { WINDOWED, BORDERLESS, FULLSCREEN }
-enum Shadows { OFF, LOW, HIGH }
+enum Shadows { OFF, LOW, HIGH, ULTRA }
+enum Preset { POTATO, LOW, MEDIUM, HIGH, ULTRA, CUSTOM }
 enum Language { SALTY, BLEEPED, CLEAN }
 
 const DEFAULTS := {
@@ -19,8 +20,9 @@ const DEFAULTS := {
 		"max_fps": 0,          # 0 = unlimited
 		"render_scale": 1.0,
 		"msaa": 2,             # 0 off, 1 2x, 2 4x, 3 8x
+		"preset": Preset.HIGH,
 		"shadows": Shadows.HIGH,
-		"effects": 1,          # 0 low (no AO / volumetric fog), 1 high
+		"effects": 3,          # 0 off .. 4 ultra (AO, bounce light, fog, reflections, GI)
 		"ink_outlines": false, # cartoon ink lines around the sailors
 		"fov": 75.0,
 	},
@@ -41,6 +43,16 @@ const DEFAULTS := {
 		"slack_tide": false,   # host only: doubles the low tide window
 		"look": {},            # what you last wore from the sea chest
 	},
+}
+
+## What each quality preset sets. Potato is for integrated graphics on old
+## laptops; Ultra turns on everything the renderer has.
+const PRESETS := {
+	Preset.POTATO: {"render_scale": 0.5, "msaa": 0, "shadows": Shadows.OFF, "effects": 0},
+	Preset.LOW: {"render_scale": 0.7, "msaa": 0, "shadows": Shadows.LOW, "effects": 0},
+	Preset.MEDIUM: {"render_scale": 0.85, "msaa": 1, "shadows": Shadows.LOW, "effects": 1},
+	Preset.HIGH: {"render_scale": 1.0, "msaa": 2, "shadows": Shadows.HIGH, "effects": 3},
+	Preset.ULTRA: {"render_scale": 1.0, "msaa": 3, "shadows": Shadows.ULTRA, "effects": 4},
 }
 
 ## Offered in the resolution list when they fit on the screen.
@@ -80,8 +92,18 @@ func set_value(section: String, key: String, value: Variant) -> void:
 	if _values[section][key] == value:
 		return
 	_values[section][key] = value
+	if section == "graphics" and key == "preset" and PRESETS.has(int(value)):
+		for k in PRESETS[int(value)]:
+			_values["graphics"][k] = PRESETS[int(value)][k]
+	elif section == "graphics" and PRESETS[Preset.HIGH].has(key):
+		# touching one of the settings a preset controls makes it custom
+		_values["graphics"]["preset"] = Preset.CUSTOM
 	apply_all()
 	changed.emit()
+
+
+func effects_level() -> int:
+	return clampi(int(_values["graphics"]["effects"]), 0, 4)
 
 
 func load_settings() -> void:
@@ -96,6 +118,9 @@ func load_settings() -> void:
 				# ignore junk of the wrong type rather than crashing on it
 				if typeof(v) == typeof(DEFAULTS[section][key]) or (typeof(v) in [TYPE_INT, TYPE_FLOAT] and typeof(DEFAULTS[section][key]) in [TYPE_INT, TYPE_FLOAT]):
 					_values[section][key] = v
+	if not cfg.has_section_key("graphics", "preset"):
+		# from before presets: effects was 0 low / 1 high
+		_values["graphics"]["effects"] = 3 if int(cfg.get_value("graphics", "effects", 1)) >= 1 else 0
 	if not cfg.has_section_key("graphics", "resolution"):
 		# settings from before the display options: start fullscreen like a new install
 		_values["graphics"]["window_mode"] = WindowMode.FULLSCREEN
@@ -155,15 +180,39 @@ func _apply_graphics() -> void:
 	Engine.max_fps = int(g["max_fps"])
 
 	var vp := get_viewport()
-	vp.scaling_3d_scale = clampf(float(g["render_scale"]) * fill_scale, 0.25, 1.0)
+	var scale_3d := clampf(float(g["render_scale"]) * fill_scale, 0.25, 1.0)
+	vp.scaling_3d_scale = scale_3d
+	# FSR sharpens the upscale when rendering below native
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if scale_3d < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
 	var msaa_levels := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
 	vp.msaa_3d = msaa_levels[clampi(int(g["msaa"]), 0, 3)]
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if int(g["msaa"]) == 0 else Viewport.SCREEN_SPACE_AA_DISABLED
+	var fx := effects_level()
+	vp.use_debanding = fx >= 3
+	vp.mesh_lod_threshold = [4.0, 2.0, 1.0, 1.0, 0.5][fx]
+	vp.anisotropic_filtering_level = [Viewport.ANISOTROPY_2X, Viewport.ANISOTROPY_4X, Viewport.ANISOTROPY_8X, Viewport.ANISOTROPY_16X, Viewport.ANISOTROPY_16X][fx]
+	RenderingServer.environment_set_ssao_quality(
+		[RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, RenderingServer.ENV_SSAO_QUALITY_LOW, RenderingServer.ENV_SSAO_QUALITY_MEDIUM, RenderingServer.ENV_SSAO_QUALITY_HIGH, RenderingServer.ENV_SSAO_QUALITY_ULTRA][fx],
+		fx <= 2, 0.5, 2, 50.0, 300.0)
+	RenderingServer.environment_set_ssil_quality(
+		[RenderingServer.ENV_SSIL_QUALITY_VERY_LOW, RenderingServer.ENV_SSIL_QUALITY_LOW, RenderingServer.ENV_SSIL_QUALITY_MEDIUM, RenderingServer.ENV_SSIL_QUALITY_HIGH, RenderingServer.ENV_SSIL_QUALITY_ULTRA][fx],
+		fx <= 2, 0.5, 4, 50.0, 300.0)
+	RenderingServer.environment_set_volumetric_fog_volume_size(64 if fx <= 2 else 128, 64 if fx <= 2 else 128)
+	RenderingServer.environment_set_ssr_roughness_quality(RenderingServer.ENV_SSR_ROUGHNESS_QUALITY_HIGH if fx >= 4 else RenderingServer.ENV_SSR_ROUGHNESS_QUALITY_LOW)
 
 	match int(g["shadows"]):
 		Shadows.LOW:
 			RenderingServer.directional_shadow_atlas_set_size(2048, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
+			RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
 		Shadows.HIGH:
 			RenderingServer.directional_shadow_atlas_set_size(4096, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
+			RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
+		Shadows.ULTRA:
+			RenderingServer.directional_shadow_atlas_set_size(8192, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_ULTRA)
+			RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_ULTRA)
 
 
 ## Screen shots and test runs keep the window size they were started with.

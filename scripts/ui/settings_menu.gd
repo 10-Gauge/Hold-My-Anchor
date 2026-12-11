@@ -9,6 +9,10 @@ var _refreshers: Array[Callable] = []
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# a preset changes several controls at once
+	Settings.changed.connect(func() -> void:
+		for r in _refreshers:
+			r.call())
 	theme = UIKit.theme()
 	add_child(UIKit.backdrop(Color(0, 0, 0, 0.55)))
 
@@ -70,6 +74,8 @@ func _tab(tab_name: String) -> VBoxContainer:
 
 func _graphics_tab() -> Control:
 	var box := _tab("Graphics")
+	box.add_child(UIKit.row("Quality preset", _option("graphics", "preset",
+		["Potato (very old PCs)", "Low", "Medium", "High", "Ultra (best looking)", "Custom"])))
 	box.add_child(UIKit.row("Display mode", _option("graphics", "window_mode",
 		["Windowed", "Borderless fullscreen", "Fullscreen"])))
 	box.add_child(UIKit.row("Resolution", _resolution_option()))
@@ -79,8 +85,9 @@ func _graphics_tab() -> Control:
 		["Unlimited", "30", "60", "120", "144", "240"], [0, 30, 60, 120, 144, 240])))
 	box.add_child(UIKit.row("Render scale", _slider("graphics", "render_scale", 0.5, 1.0, 0.05, "%d%%", 100.0)))
 	box.add_child(UIKit.row("Anti-aliasing", _option("graphics", "msaa", ["Off", "2x MSAA", "4x MSAA", "8x MSAA"])))
-	box.add_child(UIKit.row("Shadows", _option("graphics", "shadows", ["Off", "Low", "High"])))
-	box.add_child(UIKit.row("Effects", _option("graphics", "effects", ["Low (faster)", "High (ambient occlusion, light fog)"])))
+	box.add_child(UIKit.row("Shadows", _option("graphics", "shadows", ["Off", "Low", "High", "Ultra"])))
+	box.add_child(UIKit.row("Effects", _option("graphics", "effects",
+		["Off", "Low (ambient occlusion)", "Medium (+ bounce light)", "High (+ light fog)", "Ultra (+ reflections, global illumination)"])))
 	box.add_child(UIKit.row("Sailor outlines", _check("graphics", "ink_outlines")))
 	box.add_child(UIKit.row("Field of view", _slider("graphics", "fov", 60.0, 100.0, 1.0, "%d", 1.0)))
 	return box.get_parent()
