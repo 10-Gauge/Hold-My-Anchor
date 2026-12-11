@@ -76,6 +76,22 @@ const SALTY_WORDS := {
 	"crap": "crud",
 	"bastard": "rascal",
 	"god help us": "heaven help us",
+	"arses": "behinds",
+	"bastards": "rascals",
+	"shit": "shoot",
+	"shite": "shoot",
+	"piss": "pee",
+	"pissed": "peeved",
+	"bugger": "blighter",
+	"buggered": "banjaxed",
+	"sod": "swab",
+	"sods": "swabs",
+	"son of a bitch": "son of a gun",
+	"bitch": "beast",
+	"fuck": "fudge",
+	"fucking": "flippin'",
+	"knackered": "tuckered",
+	"cack-handed": "butter-fingered",
 }
 
 var _values: Dictionary = {}
@@ -407,6 +423,10 @@ func invert_y() -> bool:
 
 func show_hints() -> bool:
 	return bool(_values["gameplay"]["show_hints"])
+
+
+func is_salty() -> bool:
+	return int(_values["gameplay"]["language"]) == Language.SALTY
 
 
 ## Runs sailor chatter through the language setting.

@@ -52,6 +52,39 @@ const DIG_ANIM_TIME := 0.8  # one full shovelful: stab, lever, lift, toss
 const SHOT_COOLDOWN := 0.75
 
 var knocked := false  # flat out, seeing stars, until the host revives us
+var _bubble: Node3D
+var _bubble_label: Label3D
+var _bubble_back: MeshInstance3D
+var _bubble_t := 0.0
+var _voice: AudioStreamPlayer3D
+const BUBBLE_SHADER := """shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled, depth_draw_never;
+uniform vec2 size = vec2(2.0, 0.5);
+uniform float fade = 1.0;
+float box(vec2 p, vec2 b, float r) {
+	vec2 q = abs(p) - b + r;
+	return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+void vertex() {
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+}
+void fragment() {
+	vec2 p = (UV - 0.5) * size;
+	p.y = -p.y;
+	float tail_h = 0.18;
+	vec2 body = vec2(size.x * 0.5, size.y * 0.5 - tail_h * 0.5);
+	float d = box(p - vec2(0.0, tail_h * 0.5), body, 0.14);
+	// a little tail pointing down at whoever's talking
+	float ty = (p.y + size.y * 0.5) / tail_h;
+	float c = -size.x * 0.18 - (1.0 - ty) * 0.06;
+	float tail = max(abs(p.x - c) - 0.13 * ty, max(-ty, ty - 1.2) * tail_h);
+	d = min(d, tail);
+	float edge = smoothstep(0.0, -0.012, d);
+	float rim = smoothstep(-0.035, -0.022, d);
+	ALBEDO = mix(vec3(0.98, 0.95, 0.86), vec3(0.18, 0.12, 0.08), rim);
+	ALPHA = edge * fade;
+}"""
+static var _bubble_mat_shader: Shader
 var _knock_k := 0.0
 var _stars: Node3D
 var _gun: Node3D
@@ -159,6 +192,13 @@ func _process(delta: float) -> void:
 		mat.albedo_color = Color(0.3, 0.85, 0.35).lerp(Color(0.9, 0.2, 0.15), 1.0 - _hp_shown) if _hp_shown > 0.35 \
 			else Color(0.9, 0.2, 0.15).lerp(Color(1.0, 0.8, 0.2), 0.5 + sin(_t * 8.0) * 0.5)
 		_hp_root.visible = not knocked
+	if _bubble != null and _bubble.visible:
+		_bubble_t -= delta
+		var fade := clampf(_bubble_t / 0.3, 0.0, 1.0)
+		_bubble_label.modulate.a = fade
+		(_bubble_back.material_override as ShaderMaterial).set_shader_parameter("fade", fade)
+		if _bubble_t <= 0.0:
+			_bubble.visible = false
 	if _splat != null:
 		_splat_t -= delta
 		if _splat_t <= 0.0:
@@ -650,6 +690,10 @@ func _try_dig() -> void:
 		if now - _hard_ground_ms > 8000:
 			_hard_ground_ms = now
 			world.hud.toast("It's packed solid out here. The mud's only soft inside the red flags.")
+			if multiplayer.is_server():
+				world.bark(peer_id, "packed", 0.5)
+			else:
+				world.rpc_id(1, "ask_bark", "packed")
 		return
 	_dig_aim = at
 	play_dig.rpc(at)
@@ -801,3 +845,64 @@ func _animate_view(delta: float) -> void:
 		_view.set_tier(world.tool_tiers().x)
 		var sprint := clampf((_walk_amount - 0.85) * 6.0, 0.0, 1.0) if Input.is_action_pressed("sprint") else 0.0
 		_view.animate(delta, _walk_amount, _walk_phase, sprint)
+
+
+## Shouts a line in a speech bubble over our head, with the recorded take if
+## there is one. We read our own lines at the bottom of the screen instead.
+func say(text: String, voice := "") -> void:
+	if text.is_empty():
+		return
+	if not voice.is_empty():
+		if _voice == null:
+			_voice = AudioStreamPlayer3D.new()
+			_voice.position = Vector3(0, 1.6, 0)
+			_voice.bus = "SFX"
+			_voice.unit_size = 6.0
+			add_child(_voice)
+		_voice.stream = load(voice)
+		_voice.play()
+	if is_multiplayer_authority():
+		if world != null and world.hud != null:
+			world.hud.toast("You: \"%s\"" % text)
+		return
+	if _bubble == null:
+		_build_bubble()
+	_bubble_label.text = text
+	_bubble_t = Barks.duration(text)
+	var font := _bubble_label.font if _bubble_label.font != null else ThemeDB.fallback_font
+	var w := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, _bubble_label.width, _bubble_label.font_size).x
+	var lines := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, _bubble_label.width, _bubble_label.font_size).y / float(font.get_height(_bubble_label.font_size))
+	var size := Vector2(minf(w, _bubble_label.width) * _bubble_label.pixel_size + 0.3, maxf(lines, 1.0) * _bubble_label.font_size * _bubble_label.pixel_size * 1.2 + 0.4)
+	(_bubble_back.mesh as QuadMesh).size = size
+	(_bubble_back.material_override as ShaderMaterial).set_shader_parameter("size", size)
+	_bubble.position.y = 2.75 + size.y * 0.5
+	_bubble.visible = true
+
+
+func _build_bubble() -> void:
+	if _bubble_mat_shader == null:
+		_bubble_mat_shader = Shader.new()
+		_bubble_mat_shader.code = BUBBLE_SHADER
+	_bubble = Node3D.new()
+	add_child(_bubble)
+	_bubble_back = MeshInstance3D.new()
+	_bubble_back.mesh = QuadMesh.new()
+	var mat := ShaderMaterial.new()
+	mat.shader = _bubble_mat_shader
+	mat.render_priority = 0
+	_bubble_back.material_override = mat
+	_bubble_back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_bubble_back.custom_aabb = AABB(Vector3(-3, -2, -3), Vector3(6, 4, 6))
+	_bubble.add_child(_bubble_back)
+	_bubble_label = Label3D.new()
+	_bubble_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_bubble_label.font_size = 40
+	_bubble_label.pixel_size = 0.0045
+	_bubble_label.outline_size = 0
+	_bubble_label.modulate = Color(0.16, 0.1, 0.06)
+	_bubble_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_bubble_label.width = 420.0
+	_bubble_label.render_priority = 1
+	_bubble_label.position.y = 0.09  # sits in the body, above the tail
+	_bubble.add_child(_bubble_label)
+	_bubble.visible = false

@@ -272,6 +272,9 @@ var _last_dig_ms: Dictionary = {}
 var rig_slip := true
 var _slip_t := 0.0
 var _last_stall_bark_ms := 0
+var _said_ms: Dictionary = {}  # host: peer -> when they last shouted something
+var _chatter_t := 45.0
+const BARK_GAP_MS := 3500
 var _last_full_msg_ms: Dictionary = {}
 var _delivering: Dictionary = {}  # salvage index -> true while paying out
 var _bags: Dictionary = {}  # peer -> [count, worth]
@@ -1254,6 +1257,7 @@ func _physics_process(delta: float) -> void:
 	_server_check_slip(delta)
 	drones.server_step(delta)
 	_server_gulls(delta)
+	_server_chatter(delta)
 	if whale.server_step(delta, _player_nodes()):
 		_whale_saved()
 	_check_accum += delta
@@ -1299,6 +1303,7 @@ func _server_tide(delta: float) -> void:
 			_toast.rpc("Here comes the sea! Everyone back aboard!")
 			_fx.rpc("whistle", Vector3.ZERO)
 			_banner.rpc("HERE COMES THE SEA!", "Everyone back aboard")
+			bark(0, "tide_in")
 		"flooding":
 			_end_tide()
 
@@ -1325,6 +1330,7 @@ func _begin_low_tide() -> void:
 	_finds_count = int(Upgrades.value("sonar", int(upgrades.get("sonar", 0))) * Sites.finds_mult(site))
 	_spawn_finds.rpc(_finds_seed, _finds_count)
 	_toast.rpc(BARKS_TIDE_OUT.pick_random())
+	bark(0, "tide_out")
 	_fx.rpc("horn", Vector3.ZERO)
 	weather.roll(tide_number, _rng, forecast, storm_season)
 	forecast = -1
@@ -1334,6 +1340,7 @@ func _begin_low_tide() -> void:
 		var spot := Vector3(_rng.randf_range(-22.0, 22.0), 0, _rng.randf_range(-52.0, -44.0))
 		whale.spawn(spot)
 		_banner.rpc("A WHALE IS STRANDED!", "Push it back to the sea, and keep it wet")
+		bark(0, "whale", 1.0, true)
 		_toast.rpc("There's a whale beached out past the dig site! All hands, push it back to sea!")
 	else:
 		_banner.rpc("LOW TIDE!", "Dig, haul, grab everything")
@@ -1549,6 +1556,7 @@ func _server_check_break_free() -> void:
 		_last_stall_bark_ms = Time.get_ticks_msec()
 		var why: String = crane.lift_status()["fix"]
 		_toast.rpc("The %s won't budge. %s" % [s.item_name, why.replace("\n", " ")] if not why.is_empty() else BARKS_STALL.pick_random())
+		bark(crane.operator_id, "stall", 0.6)
 
 
 func _sling_limit() -> float:
@@ -1571,6 +1579,7 @@ func _server_check_slip(delta: float) -> void:
 	_slip_t += delta
 	if _slip_t == delta:
 		_toast.rpc("She's tipping up on end! Hook the other end, quick!")
+		bark(crane.operator_id, "tipping")
 	if _slip_t < SLIP_SECONDS:
 		return
 	_slip_t = 0.0
@@ -1579,6 +1588,7 @@ func _server_check_slip(delta: float) -> void:
 	s.apply_central_impulse(Vector3.DOWN * s.mass * 0.5)
 	_fx.rpc("clunk", at)
 	_toast.rpc("The %s tipped and slid right out of the sling! Long loads need hooking at both ends." % s.item_name)
+	bark(0, "slid", 1.0, true)
 
 
 func _server_check_delivery() -> void:
@@ -1604,6 +1614,7 @@ func _server_check_delivery() -> void:
 		if s.uprightness() > 0.94:
 			level_pay = int(roundf(worth * LEVEL_BONUS))
 		money += worth + bonus + level_pay
+		bark(crane.operator_id, "landed", 0.8)
 		hauls += 1
 		var msg := "Hauled the %s aboard! +%s" % [s.item_name, UIKit.cash(worth)]
 		if s.kind == "whale":
@@ -1680,6 +1691,7 @@ func _on_salvage_broke_free(i: int) -> void:
 		dig_field().vacate(s)
 		_field_dirty = true
 	_toast.rpc(BARKS_FREE.pick_random())
+	bark(0, "free", 0.8)
 	_fx.rpc("splash", s.global_position + Vector3(0, -0.3, 0))
 	if s.max_slop > 0.0:
 		get_tree().create_timer(1.6).timeout.connect(func() -> void:
@@ -1882,6 +1894,7 @@ func request_interact() -> void:
 			crane.attach(s)
 			s.refresh_visuals()
 			_toast.rpc("%s: %s" % [who, BARKS_HOOKED.pick_random()])
+			bark(id, "hooked", 0.6)
 			_fx.rpc("clunk", crane.hook.global_position)
 			if crane.max_slings > 1 and s.exposed_count() > 1:
 				_private_toast.rpc_id(id, "Walk to another hook point and press E to rig a sling to it (%d slings max)." % crane.max_slings)
@@ -2119,6 +2132,50 @@ func _send_field_patch(area: Rect2i) -> void:
 	_field_patch.rpc(area, f.patch(area))
 
 
+## Host: has a sailor shout something about what just happened. id 0 picks
+## someone at random. chance lets common events only sometimes get a line.
+func bark(id: int, event: String, chance := 1.0, force := false) -> void:
+	if not multiplayer.is_server() or Barks.count(event) == 0 or randf() > chance:
+		return
+	if id == 0:
+		var crew: Array = Net.roster.keys().filter(func(k: int) -> bool: return not knocked.has(k))
+		if crew.is_empty():
+			return
+		id = crew.pick_random()
+	var now := Time.get_ticks_msec()
+	if not force and now - int(_said_ms.get(id, -100000)) < BARK_GAP_MS:
+		return
+	_said_ms[id] = now
+	_say.rpc(id, event, _rng.randi_range(0, Barks.count(event) - 1))
+
+
+## A client asking to shout about something only it noticed.
+@rpc("any_peer", "call_remote", "reliable")
+func ask_bark(event: String) -> void:
+	if multiplayer.is_server() and event in ["packed"]:
+		bark(_sender(), event, 0.5)
+
+
+@rpc("authority", "call_local", "reliable")
+func _say(id: int, event: String, index: int) -> void:
+	var p := player_node(id)
+	if p == null:
+		return
+	var sailor := ""
+	if p.character >= 0 and p.character < Crew.CHARACTERS.size():
+		sailor = str(Crew.CHARACTERS[p.character]["name"]).to_lower().replace(" ", "_")
+	p.say(Settings.filter_salty(Barks.line(event, index)), Barks.voice_path(sailor, event, index, Settings.is_salty()))
+
+
+func _server_chatter(delta: float) -> void:
+	_chatter_t -= delta
+	if _chatter_t > 0.0:
+		return
+	_chatter_t = _rng.randf_range(50.0, 110.0)
+	if Net.roster.size() > 1 or tide_state == "low":
+		bark(0, "idle")
+
+
 @rpc("authority", "call_remote", "reliable")
 func _barge_name_is(n: String) -> void:
 	barge_name = n.left(32)
@@ -2195,9 +2252,11 @@ func request_pick(index: int) -> void:
 			_fx.rpc("sparkle", where)
 		2:
 			_toast.rpc("%s found %s! A rare one! (%s)" % [who, finds.find_name(index), UIKit.cash(v)])
+			bark(id, "rare", 0.7)
 			_fx.rpc("rare", where)
 		3:
 			_banner.rpc("LEGENDARY FIND!", "%s dug up %s! (%s)" % [who, finds.find_name(index), UIKit.cash(v)])
+			bark(id, "legendary", 1.0, true)
 			_fx.rpc("legendary", where)
 	var kid := finds.kind_id(index)
 	if not curios.has(kid):
@@ -2451,8 +2510,10 @@ func _hurt(id: int, amount: int, pos: Vector3, kind: String) -> void:
 		_knock_out(id)
 	elif kind == "peck":
 		_toast.rpc(BARKS_PECKED.pick_random() % who)
+		bark(id, "peck", 0.7)
 	elif kind == "poop":
 		_toast.rpc(BARKS_POOPED.pick_random() % who)
+		bark(id, "poop", 0.9)
 
 
 func _knock_out(id: int) -> void:
@@ -2461,12 +2522,14 @@ func _knock_out(id: int) -> void:
 		hook_holder = 0
 	_knocked.rpc(id, true)
 	_toast.rpc(BARKS_KO.pick_random() % Net.player_name(id))
+	bark(id, "ko", 1.0, true)
 	get_tree().create_timer(KO_SECONDS).timeout.connect(func() -> void:
 		knocked.erase(id)
 		health[id] = MAX_HEALTH
 		_knocked.rpc(id, false)
 		if Net.roster.has(id):
-			_revived.rpc_id(id))
+			_revived.rpc_id(id)
+			bark(id, "up_again", 0.6, true))
 
 
 func _use_medkit(id: int) -> void:
@@ -3374,6 +3437,7 @@ func _check_fuel_warnings() -> void:
 		_fuel_warned = 3
 		_banner.rpc("OUT OF FUEL", "Tarp sail's up. Crawl home, or radio the tug [R] for %s" % UIKit.cash(tow_fee()))
 		_toast.rpc("The engine coughs and dies. Somebody rigged a tarp on the boom: we're sailing at a walking pace now.")
+		bark(0, "no_fuel", 1.0, true)
 		_fx.rpc("sputter", WHEEL_POS)
 	elif frac < 0.1 and _fuel_warned < 2:
 		_fuel_warned = 2
