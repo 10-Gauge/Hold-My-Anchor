@@ -57,6 +57,10 @@ var _sticks: Array[Node3D] = []
 var _needles: Array[Node3D] = []
 var _stall_lamp_mat: StandardMaterial3D
 var _freshener: Node3D
+var _go_lamp_mat: StandardMaterial3D
+var _dial_tags: Array[Label3D] = []
+var _screen: Label3D
+var _screen_text := ""
 var _slings: Array[MeshInstance3D] = []
 var _spreader: MeshInstance3D
 var _cab_seat: Marker3D
@@ -467,7 +471,10 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 	desk_front.position = Vector3(0, 0.55, -0.72)
 	desk_front.set_meta("shell", true)
 	cab.add_child(desk_front)
-	var dials := [[-0.38, "LOAD"], [0.0, "BOOM"], [0.38, "WINCH"]]
+	# LOAD: pull on the rope against what the crane and slings can take.
+	# STUCK: what it'll take to pull it free, same scale. SLINGS: rigged
+	# against how many it needs.
+	var dials := [[-0.38, "LOAD"], [0.0, "STUCK"], [0.38, "SLINGS"]]
 	for d in dials:
 		var face := Build.cylinder_mesh(0.085, 0.02, Color(0.95, 0.92, 0.82), 20)
 		face.position = Vector3(d[0], 1.0, -0.57)
@@ -492,9 +499,11 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 		tag.font_size = 22
 		tag.outline_size = 4
 		tag.pixel_size = 0.0022
-		tag.position = face.position + Vector3(0, -0.04, 0.1)
-		tag.rotation.x = -PI / 2 + 0.45
+		tag.position = face.position + Vector3(0, 0.1, -0.05)
+		tag.rotation.x = -0.45
+		tag.modulate = Color(1.0, 0.95, 0.8)
 		cab.add_child(tag)
+		_dial_tags.append(tag)
 	# red STALL lamp, lights up when the winch can't take any more
 	_stall_lamp_mat = StandardMaterial3D.new()
 	_stall_lamp_mat.albedo_color = Color(0.35, 0.05, 0.03)
@@ -510,9 +519,29 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 	lamp.position = Vector3(0.56, 1.04, -0.52)
 	cab.add_child(lamp)
 	var go_lamp := Build.sphere_mesh(0.025, Color(0.2, 0.9, 0.3), 8)
-	go_lamp.material_override = Build.emissive(Color(0.2, 0.9, 0.3), 1.2)
+	_go_lamp_mat = StandardMaterial3D.new()
+	_go_lamp_mat.albedo_color = Color(0.1, 0.3, 0.12)
+	_go_lamp_mat.emission_enabled = true
+	_go_lamp_mat.emission = Color(0.2, 0.9, 0.3)
+	_go_lamp_mat.emission_energy_multiplier = 0.0
+	go_lamp.material_override = _go_lamp_mat
 	go_lamp.position = Vector3(-0.56, 1.04, -0.52)
 	cab.add_child(go_lamp)
+	# little green screen above the dials saying what's going on with the lift
+	var bezel_box := Build.box_mesh(Vector3(0.56, 0.16, 0.03), Color(0.08, 0.08, 0.08))
+	bezel_box.position = Vector3(0, 1.22, -0.66)
+	bezel_box.rotation.x = -0.25
+	cab.add_child(bezel_box)
+	_screen = Label3D.new()
+	_screen.font_size = 30
+	_screen.outline_size = 0
+	_screen.pixel_size = 0.0016
+	_screen.modulate = Color(0.45, 1.0, 0.5)
+	_screen.shaded = false
+	_screen.position = bezel_box.position + Vector3(0, 0, 0.018)
+	_screen.rotation.x = -0.25
+	_screen.text = "NO LOAD"
+	cab.add_child(_screen)
 	# a mug of something, and a sign nobody obeys
 	var mug := Build.cylinder_mesh(0.04, 0.09, Color(0.85, 0.85, 0.8), 10)
 	mug.position = Vector3(0.52, 1.07, -0.45)
@@ -553,7 +582,9 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 	cab_light.omni_range = 2.2
 	cab_light.position = Vector3(0, 1.85, 0)
 	cab.add_child(cab_light)
-	_use_custom_cab(cab, first, [lamp, go_lamp])
+	var keep: Array = [lamp, go_lamp, bezel_box, _screen]
+	keep.append_array(_dial_tags)
+	_use_custom_cab(cab, first, keep)
 
 
 ## Swaps the built seat, desk, dials and clutter for the modelled cab, keeping
@@ -598,12 +629,62 @@ func _animate_cab(delta: float) -> void:
 	_sticks[0].rotation.z = lerpf(_sticks[0].rotation.z, swing * 0.4, t)
 	_sticks[0].rotation.x = lerpf(_sticks[0].rotation.x, -boom * 0.4, t)
 	_sticks[1].rotation.x = lerpf(_sticks[1].rotation.x, -reel * 0.4, t)
-	var load_k := clampf(tension_kg / maxf(capacity_kg, 1.0), 0.0, 1.2)
-	_needles[0].rotation.y = lerpf(_needles[0].rotation.y, 2.2 - load_k * 3.6, t)
-	_needles[1].rotation.y = 2.2 - (boom_length - BOOM_MIN) / (boom_max - BOOM_MIN) * 4.4
-	_needles[2].rotation.y = 2.2 - (rope_length - ROPE_MIN) / (ROPE_MAX - ROPE_MIN) * 4.4
-	_stall_lamp_mat.emission_energy_multiplier = 3.0 if stalled and fmod(Time.get_ticks_msec() / 250.0, 2.0) < 1.0 else 0.0
+	var st := lift_status()
+	var gauge := func(k: float) -> float: return 2.2 - clampf(k, 0.0, 1.2) * 3.6
+	_needles[0].rotation.y = lerpf(_needles[0].rotation.y, gauge.call(st["load_k"]), t)
+	_needles[1].rotation.y = lerpf(_needles[1].rotation.y, gauge.call(st["stuck_k"]), t)
+	_needles[2].rotation.y = lerpf(_needles[2].rotation.y, gauge.call(st["sling_k"]), t)
+	var blink := fmod(Time.get_ticks_msec() / 250.0, 2.0) < 1.0
+	var level: int = st["level"]
+	_stall_lamp_mat.emission_energy_multiplier = 3.0 if (level == 2 and blink) or (stalled and blink) else 0.0
+	_go_lamp_mat.emission = Color(0.2, 0.9, 0.3) if level == 0 else Color(1.0, 0.65, 0.1)
+	_go_lamp_mat.emission_energy_multiplier = 0.0 if attached == null else (2.0 if level == 0 else (2.5 if blink else 0.3))
+	if _screen != null and st["text"] != _screen_text:
+		_screen_text = st["text"]
+		_screen.text = _screen_text
+		_screen.modulate = [Color(0.45, 1.0, 0.5), Color(1.0, 0.75, 0.25), Color(1.0, 0.35, 0.3)][level]
 	_freshener.rotation.z = sin(Time.get_ticks_msec() / 700.0) * 0.15 - swing * 0.3
+
+
+## What the dashboard shows about the load on the hook: gauge readings
+## (0..1, past 1 means over the limit), a lamp level (0 fine, 1 needs
+## something doing, 2 can't lift) and a short message for the screen.
+func lift_status() -> Dictionary:
+	var out := {"load_k": 0.0, "stuck_k": 0.0, "sling_k": 0.0, "level": 0, "text": "NO LOAD\nclip the hook on"}
+	var s := attached
+	if s == null or not s.has_method("required_pull_kg"):
+		return out
+	var slings: int = maxi(s.get("rigged").size(), 1)
+	var sling_cap: float = s.call("sling_limit_kg", slings)
+	var limit := minf(capacity_kg, sling_cap)
+	var need: float = s.call("required_pull_kg")
+	var wll: float = s.get_script().get_script_constant_map().get("SLING_WLL_KG", 1400.0)
+	var needed := 1 if is_inf(sling_cap) else maxi(int(ceilf(need / wll)), 1)
+	out["load_k"] = tension_kg / maxf(limit, 1.0)
+	out["stuck_k"] = need / maxf(limit, 1.0)
+	out["sling_k"] = float(slings) / float(needed) if needed > 0 else 1.0
+	var buried: bool = s.get("buried")
+	var dry: float = s.get("dry_mass")
+	if dry > capacity_kg:
+		out["level"] = 2
+		out["text"] = "TOO HEAVY\n%.1f t, crane takes %.1f t" % [dry / 1000.0, capacity_kg / 1000.0]
+	elif buried and need > capacity_kg:
+		out["level"] = 2
+		out["text"] = "TOO STUCK\nneeds %.1f t: dig more" % (need / 1000.0)
+	elif need > sling_cap and needed > max_slings:
+		out["level"] = 2
+		out["text"] = "NEEDS %d SLINGS\nbuy better rigging" % needed
+	elif need > sling_cap:
+		out["level"] = 1
+		out["text"] = "RIG %d MORE SLING%s\n%.1f t on %d" % [needed - slings, "" if needed - slings == 1 else "S", need / 1000.0, slings]
+	elif not s.call("ends_rigged"):
+		out["level"] = 1
+		out["text"] = "HOOK BOTH ENDS\nlong load will slip"
+	elif buried:
+		out["text"] = "READY\nhold R to pull free"
+	else:
+		out["text"] = "LIFTING %.1f t\n%s" % [tension_kg / 1000.0, "mud draining" if float(s.get("slop_kg")) > 1.0 else "steady"]
+	return out
 
 
 ## Puts the turret and hook where the current yaw/boom/rope say (after a load).

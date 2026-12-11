@@ -437,7 +437,48 @@ func _run() -> void:
 	await _wait(0.5)
 	await _capture("%02d_chart_under_way" % i)
 	i += 1
+	if world.get("_chart") != null:
+		world.get("_chart").queue_free()
+		world.set("_chart", null)
+	await _walkaround(world, sea_cam)
 	get_tree().quit(0)
+
+
+## Eye-height looks all over the deck, inside the wheelhouse and from the
+## crane seat, four ways from each spot, for hunting rendering faults.
+func _walkaround(world: Node, cam: Camera3D) -> void:
+	world.boat_speed = 0.0
+	world.throttle = 0
+	var eye: float = world.DECK_Y + 1.6
+	var spots := [
+		["stern_port", Vector3(-3.2, eye, -7.0)], ["stern_stbd", Vector3(3.2, eye, -7.0)],
+		["crane_side", Vector3(2.5, eye, -3.0)], ["house_door", Vector3(0.2, eye, -0.9)],
+		["mid_port", Vector3(-3.6, eye, 2.0)], ["mid_stbd", Vector3(3.6, eye, 2.0)],
+		["drop_zone", Vector3(0.0, eye, 3.5)], ["bow_port", Vector3(-3.4, eye, 7.2)],
+		["bow_stbd", Vector3(3.4, eye, 7.2)], ["big_deck", Vector3(0.0, eye, 12.0)],
+		["house_inside", Vector3(-2.4, eye, -1.9)],
+	]
+	var dirs := [["fwd", Vector3(0, 0, 1)], ["stbd", Vector3(1, 0, 0)], ["aft", Vector3(0, 0, -1)], ["port", Vector3(-1, 0, 0)]]
+	var n := 0
+	for sp in spots:
+		for d in dirs:
+			cam.global_position = sp[1]
+			cam.look_at(cam.global_position + (d[1] as Vector3) + Vector3(0, -0.25, 0), Vector3.UP)
+			await _wait(0.25)
+			await _capture("w%02d_%s_%s" % [n, sp[0], d[0]])
+			n += 1
+	# from the crane seat, and looking up at the cab from the deck
+	var seat: Vector3 = world.crane.cab_seat_global() + Vector3(0, 1.2, 0)
+	for k in 3:
+		cam.global_position = seat
+		cam.look_at(seat + Vector3(sin(world.crane.yaw + PI + (k - 1) * 0.9), -0.35, cos(world.crane.yaw + PI + (k - 1) * 0.9)), Vector3.UP)
+		await _wait(0.25)
+		await _capture("w%02d_crane_seat_%d" % [n, k])
+		n += 1
+	cam.global_position = world.crane.cab_seat_global() + Vector3(2.5, -1.0, 2.5)
+	cam.look_at(world.crane.cab_seat_global() + Vector3(0, 0.8, 0), Vector3.UP)
+	await _wait(0.25)
+	await _capture("w%02d_crane_cab_outside" % n)
 
 
 ## Sets up something worth looking at: low tide, a half-dug car, a piano and
