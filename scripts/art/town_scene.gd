@@ -203,11 +203,7 @@ static func _building(root: Node3D, at: Vector3, w: float, d: float, h: float, w
 			lamp.omni_range = 8.0
 			lamp.position = Vector3(-d * 0.5 - 1.5, 2.5, 0)
 			n.add_child(lamp)
-		else:
-			var closed := _label("CLOSED\nsee the Town Projects board", 40, Color(0.95, 0.93, 0.88), 0.004)
-			closed.position = Vector3(-d * 0.5 - 0.12, 1.3, 0)
-			closed.rotation.y = -PI / 2
-			n.add_child(closed)
+		# a closed one has its own CLOSED notice pinned to the door
 		return
 	var wall_mat := Build.mat(wall if open else wall.darkened(0.25), 0.9)
 	var body := Build.box_mesh(Vector3(d, h, w), wall)
