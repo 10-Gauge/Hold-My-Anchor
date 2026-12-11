@@ -46,6 +46,8 @@ var _splats: _Splats
 var _ko: Control
 var _ko_label: Label
 var _feed: VBoxContainer
+var _left: Label
+var _left_was := Vector2i(-1, -1)
 var _feed_rows := {}  # item name -> [row, count, time left]
 var _full_bar: PanelContainer
 var _full_was := false
@@ -64,6 +66,8 @@ func _ready() -> void:
 	tl.add_child(_money)
 	_hauls = _label(16, UIKit.TEXT)
 	tl.add_child(_hauls)
+	_left = _label(16, Color(0.75, 0.9, 1.0))
+	tl.add_child(_left)
 	_crew = _label(14, UIKit.MUTED)
 	tl.add_child(_crew)
 	# health: a little red bar under the crew list
@@ -329,6 +333,8 @@ func _process(delta: float) -> void:
 				_tick_t = 0.06
 				Sfx.play("coin", null, -18.0, 0.0, "SFX", 1.6 + randf() * 0.2)
 	_money.scale = _money.scale.lerp(Vector2.ONE, 1.0 - exp(-10.0 * delta))
+	_left.scale = _left.scale.lerp(Vector2.ONE, 1.0 - exp(-8.0 * delta))
+	_left.modulate = _left.modulate.lerp(Color.WHITE, 1.0 - exp(-4.0 * delta))
 	_money.modulate = _money.modulate.lerp(Color.WHITE, 1.0 - exp(-4.0 * delta))
 	_flash.color.a = move_toward(_flash.color.a, 0.0, delta * 1.2)
 	_update_feed(delta)
@@ -419,14 +425,28 @@ func set_info(money: int, hauls: int, tide_number: int, crew: PackedStringArray)
 	if _target_money == 0 and _shown_money == 0.0:
 		_shown_money = money  # don't roll up from zero when loading a save
 		_money.text = "$%d" % money
+	if money - _target_money >= 50 and _target_money > 0:
+		_fly_coins(clampi((money - _target_money) / 60, 4, 16))
 	_target_money = money
 	if money < _shown_money:
 		_shown_money = money  # spending is instant
 		_money.text = "$%d" % money
-	elif money - _target_money >= 50 and _target_money > 0:
-		_fly_coins(clampi((money - _target_money) / 60, 4, 16))
 	_hauls.text = "Hauls: %d   ·   Tide %d" % [hauls, tide_number]
 	_crew.text = "Crew: " + ", ".join(crew)
+
+
+## What's still out on the flats here, counting down as the crew clears it.
+func set_left(finds_left: int, big_left: int, low_tide: bool) -> void:
+	_left.visible = low_tide
+	var now := Vector2i(finds_left, big_left)
+	if now == _left_was:
+		return
+	if _left_was.x >= 0 and (now.x < _left_was.x or now.y < _left_was.y):
+		_left.pivot_offset = Vector2(0, _left.size.y * 0.5)
+		_left.scale = Vector2(1.15, 1.15)
+		_left.modulate = Color(1.5, 1.5, 1.5)
+	_left_was = now
+	_left.text = "Out here: %d finds   ·   %d big %s" % [finds_left, big_left, "lift" if big_left == 1 else "lifts"]
 
 
 func set_tide(state: String, time_left: float, total: float) -> void:

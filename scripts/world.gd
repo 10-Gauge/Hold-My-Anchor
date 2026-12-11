@@ -3479,6 +3479,11 @@ func _update_hud() -> void:
 		_shop.refresh(money, upgrades)
 	hud.set_tide(tide_state, tide_time_left, tide_total)
 	hud.set_bag(my_bag_count, bag_capacity(), my_bag_worth)
+	var big := 0
+	for sv in salvage:
+		if sv.active:
+			big += 1
+	hud.set_left(finds.remaining(), big, tide_state == "low")
 	hud.set_health(int(health.get(multiplayer.get_unique_id(), MAX_HEALTH)), MAX_HEALTH)
 
 	var me := local_player()
