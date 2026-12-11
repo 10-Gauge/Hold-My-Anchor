@@ -35,7 +35,11 @@ var _skip_hint: Label
 
 
 func _ready() -> void:
-	add_child(SceneryScript.new())
+	var scenery := SceneryScript.new()
+	add_child(scenery)
+	# nothing has placed the channel markers here, so they'd all stand on deck
+	for m in scenery._marks:
+		m.visible = false
 
 	var crane: Node3D = CraneScript.new()
 	crane.position = Vector3(0, 2.0, -5.0)
@@ -77,6 +81,9 @@ func _ready() -> void:
 		p.rotation.y = c[3]
 		add_child(p)
 		_crew.append(p)
+		# no health bars in the opening shot
+		for bar in p._hp_root.get_children():
+			bar.visible = false
 
 	_cam = Camera3D.new()
 	_cam.fov = 55
@@ -118,6 +125,7 @@ func play_intro() -> void:
 	_caption.modulate.a = 0.0
 	_overlay.add_child(_caption)
 	_skip_hint = UIKit.label("Press any key to skip", 14, Color(1, 1, 1, 0.55))
+	_skip_hint.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_skip_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_skip_hint.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_skip_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
