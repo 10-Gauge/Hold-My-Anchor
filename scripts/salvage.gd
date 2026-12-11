@@ -1,12 +1,13 @@
 extends RigidBody3D
 ## A big buried salvage item: car, piano, safe, vending machine or rowboat.
 ##
-## It starts properly buried, with just a corner poking out of the flats.
-## Digging opens a hole in the ground and lowers the mud inside it, so the
-## thing comes into view a shovelful at a time. While buried it's frozen in
-## place and the mud adds "suction" on top of its real weight. Digging lowers
-## the suction and uncovers its rigging points one by one. The crane can only rip it free once suction + weight is under what
-## the winch can pull.
+## It starts properly buried just under the flats, under a low mound of mud.
+## The mud round it is real (DigField): the crew has to clear the top and dig
+## a trench down its sides, and how much of that is done is `dig`. While
+## buried it's frozen in place and the mud adds "suction" on top of its real
+## weight. Digging lowers the suction, and each rigging point turns up once
+## the mud round that point is gone. The crane can only rip it free once
+## suction + weight is under what the winch can pull.
 ##
 ## Rigging: the hook clips onto one point, and with better slings the crew can
 ## rig more points to the same hook. More slings spread the pull so the mud
@@ -77,6 +78,11 @@ var rigged: Array = []
 var slop_kg := 0.0
 var max_slop := 0.0
 var dig := 0.0
+## which rigging points the mud's been cleared from (host works it out)
+var exposed_mask := 0
+## host: set when `dig` was handed in (a save, a test) rather than dug, so the
+## mud round it gets carved to match
+var needs_carve := false
 var buried := true
 ## false = not in play right now (delivered and waiting for the next tide)
 var active := true
@@ -91,14 +97,11 @@ var _model: Node3D
 ## the whale's own model, copied when one ends up as cargo (set by the world)
 static var carcass_source: Node3D
 var _shape: CollisionShape3D
-## how far above the flats the top of a buried item pokes out
-const POKE_OUT := 0.12
-const PIT_MARGIN := 0.4
-
-var _pit: Node3D
-var _pit_walls: MeshInstance3D
-var _pit_fill: MeshInstance3D
-var _spoil: Array[Node3D] = []    # heaps of dug-out mud round the hole
+## where the top of a buried item sits relative to the flats (just under)
+const POKE_OUT := -0.08
+## the mud has to be at least this dug before the crane can tear it out,
+## however strong the winch
+const FREE_AT := 0.35
 var _ghost := false  # just pulled free: no collision until it's clear of the ground
 var _buried_y := 0.0
 var _rings: Array[MeshInstance3D] = []
@@ -116,7 +119,6 @@ func _init() -> void:
 	_ring_mat = Build.mat(Color(1.0, 0.85, 0.2), 0.4)
 	_ring_rigged_mat = Build.mat(Color(1.0, 0.45, 0.1), 0.4)
 
-	_build_pit()
 	set_kind("car")
 
 
@@ -200,6 +202,8 @@ func bottom_offset() -> float:
 func bury_at(ground_pos: Vector3, yaw: float) -> void:
 	buried = true
 	dig = 0.0
+	exposed_mask = 0
+	needs_carve = true
 	rigged = []
 	slop_kg = 0.0
 	mass = dry_mass
@@ -214,7 +218,48 @@ func bury_at(ground_pos: Vector3, yaw: float) -> void:
 
 
 func point_exposed(i: int) -> bool:
-	return not buried or dig >= float(points[i][1])
+	return not buried or kind == "whale" or (exposed_mask & (1 << i)) != 0
+
+
+## Height of the top of the collider, in world space.
+func top_y() -> float:
+	return global_position.y + center_y + size.y * 0.5
+
+
+## Sets how dug it is without anyone digging (loading a save, tests). The
+## hook points show by the old rule of thumb until the mud's measured again.
+func preset_dig(d: float, mask: int = -1) -> void:
+	dig = clampf(d, 0.0, 1.0)
+	if mask < 0:
+		mask = 0
+		for i in points.size():
+			if dig >= float(points[i][1]):
+				mask |= 1 << i
+	exposed_mask = mask
+	needs_carve = true
+	refresh_visuals()
+
+
+func can_break_free() -> bool:
+	return not buried or kind == "whale" or dig >= FREE_AT
+
+
+## Host only: works out how dug out it is from the mud round it. Returns true
+## if anything changed.
+func measure(field: DigField) -> bool:
+	if not buried or not active or kind == "whale":
+		return false
+	var d := field.exposure(self)
+	var mask := 0
+	for i in points.size():
+		if field.point_clear(self, point_global(i)):
+			mask |= 1 << i
+	if is_equal_approx(d, dig) and mask == exposed_mask:
+		return false
+	dig = d
+	exposed_mask = mask
+	refresh_visuals()
+	return true
 
 
 func tow_ring_exposed() -> bool:
@@ -377,8 +422,6 @@ func server_step(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if buried and _pit != null:
-		_place_pit()
 	# mud pouring out of it while it hangs
 	if not active or buried or slop_kg <= 1.0 or not is_inside_tree():
 		return
@@ -388,15 +431,6 @@ func _process(delta: float) -> void:
 	_drip_t = lerpf(0.35, 0.08, slop_kg / maxf(max_slop, 1.0))
 	var local := Vector3(randf_range(-0.4, 0.4) * size.x, -bottom_offset() + 0.05, randf_range(-0.4, 0.4) * size.z)
 	Fx.drip(get_parent(), to_global(local))
-
-
-## Host only. Returns true if this shovelful did anything.
-func add_dig(amount: float) -> bool:
-	if not buried or dig >= 1.0:
-		return false
-	dig = minf(dig + amount, 1.0)
-	refresh_visuals()
-	return true
 
 
 ## Host only.
@@ -422,158 +456,15 @@ func refresh_visuals() -> void:
 		# no shackles on a whale until someone's actually slung a strop round it
 		_rings[i].visible = point_exposed(i) and (kind != "whale" or rigged.has(i))
 		_rings[i].material_override = _ring_rigged_mat if rigged.has(i) else _ring_mat
-	_refresh_pit()
 
 
-# --- The hole -----------------------------------------------------------------------
-
-func _build_pit() -> void:
-	_pit = Node3D.new()
-	_pit.name = "Pit"
-	_pit.top_level = true
-	add_child(_pit)
-	var wet := StandardMaterial3D.new()
-	wet.albedo_color = Color(0.5, 0.42, 0.34)
-	var tex := Build.texture("mud", "albedo")
-	if tex != null:
-		wet.albedo_texture = tex
-		wet.normal_enabled = true
-		wet.normal_texture = Build.texture("mud", "normal")
-		wet.uv1_triplanar = true
-		wet.uv1_scale = Vector3.ONE * 0.6
-	else:
-		wet.albedo_color = Color(0.27, 0.2, 0.13)
-	wet.roughness = 0.45
-	wet.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var walls_mesh := CylinderMesh.new()
-	walls_mesh.top_radius = 1.0
-	walls_mesh.bottom_radius = 0.92
-	walls_mesh.height = 1.0
-	walls_mesh.radial_segments = 28
-	walls_mesh.cap_top = false
-	walls_mesh.cap_bottom = false
-	_pit_walls = MeshInstance3D.new()
-	_pit_walls.mesh = walls_mesh
-	_pit_walls.material_override = wet
-	_pit.add_child(_pit_walls)
-	# the mud still in the hole: drops as the crew digs
-	var fill_mesh := CylinderMesh.new()
-	fill_mesh.top_radius = 1.0
-	fill_mesh.bottom_radius = 1.0
-	fill_mesh.height = 0.04
-	fill_mesh.radial_segments = 28
-	_pit_fill = MeshInstance3D.new()
-	_pit_fill.mesh = fill_mesh
-	var fill_mat := wet.duplicate() as StandardMaterial3D
-	fill_mat.albedo_color = Color(0.42, 0.34, 0.27)
-	fill_mat.roughness = 0.25
-	fill_mat.cull_mode = BaseMaterial3D.CULL_BACK
-	_pit_fill.material_override = fill_mat
-	_pit.add_child(_pit_fill)
-	# shovelled-out mud: a few lumpy heaps where the crew chucked it, plus
-	# loose clods, different round every hole
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(str(name)) + hash(kind)
-	var spoil_mat := StandardMaterial3D.new()
-	spoil_mat.albedo_texture = Build.texture("mud", "albedo")
-	spoil_mat.normal_enabled = true
-	spoil_mat.normal_texture = Build.texture("mud", "normal")
-	spoil_mat.uv1_triplanar = true
-	spoil_mat.uv1_scale = Vector3.ONE * 0.6
-	spoil_mat.albedo_color = Color(0.72, 0.64, 0.56)
-	spoil_mat.roughness = 0.8
-	var heaps := rng.randi_range(3, 5)
-	var start := rng.randf() * TAU
-	for i in heaps:
-		var heap := Node3D.new()
-		heap.set_meta("angle", start + TAU * i / heaps + rng.randf_range(-0.5, 0.5))
-		heap.set_meta("gap", rng.randf_range(0.25, 0.7))
-		heap.set_meta("size", rng.randf_range(0.8, 1.35))
-		heap.rotation.y = rng.randf() * TAU
-		var sculpted := Props.custom_model("mud_heap_" + ["a", "b", "c", "d"][rng.randi() % 4])
-		if sculpted != null:
-			heap.add_child(sculpted)
-			_pit.add_child(heap)
-			_spoil.append(heap)
-			continue
-		for b in rng.randi_range(4, 7):
-			var blob := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 1.0
-			sm.height = 2.0
-			sm.radial_segments = 9
-			sm.rings = 5
-			blob.mesh = sm
-			blob.material_override = spoil_mat
-			var r := rng.randf_range(0.28, 0.62)
-			blob.position = Vector3(rng.randf_range(-0.55, 0.55), 0.0, rng.randf_range(-0.4, 0.4))
-			blob.scale = Vector3(r * rng.randf_range(0.9, 1.5), r * rng.randf_range(0.55, 0.9), r)
-			blob.rotation.y = rng.randf() * TAU
-			heap.add_child(blob)
-		for c in rng.randi_range(3, 7):
-			var clod := Build.sphere_mesh(1.0, Color.WHITE, 6)
-			clod.material_override = spoil_mat
-			var cr := rng.randf_range(0.05, 0.11)
-			clod.scale = Vector3(cr * 1.3, cr * 0.8, cr)
-			var ca := rng.randf() * TAU
-			clod.position = Vector3(cos(ca), 0.02, sin(ca)) * rng.randf_range(0.8, 1.4)
-			heap.add_child(clod)
-		_pit.add_child(heap)
-		_spoil.append(heap)
-
-
-## While it's buried the hole sits where the item is (clients get the item's
-## position from the host, so follow it rather than set it once).
-func _place_pit() -> void:
-	if not is_inside_tree() or not _pit.is_inside_tree():
-		return
+## For the mud shader: the item's top, so dug-clear mud isn't drawn over it.
+## Centre xz and half size, then yaw and top height. Zero if nothing to hide.
+func lid() -> Array:
+	if not active or not buried or kind == "whale" or dig <= 0.0:
+		return [Vector4.ZERO, Vector2.ZERO]
 	var yaw := global_transform.basis.get_euler().y
-	_pit.global_transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(global_position.x, 0.0, global_position.z))
-
-
-func pit_depth() -> float:
-	return size.y - POKE_OUT + 0.12
-
-
-func hole_open() -> bool:
-	return active and dig > 0.0
-
-
-## For the ground shader: centre xz and half-size of the hole, or zero.
-func hole_rect() -> Vector4:
-	if not hole_open():
-		return Vector4.ZERO
-	return Vector4(_pit.global_position.x, _pit.global_position.z, size.x * 0.5 + PIT_MARGIN, size.z * 0.5 + PIT_MARGIN)
-
-
-func hole_yaw() -> float:
-	return _pit.global_transform.basis.get_euler().y
-
-
-func _refresh_pit() -> void:
-	if _pit == null:
-		return
-	if buried:
-		_place_pit()
-	_pit.visible = hole_open()
-	if not _pit.visible:
-		return
-	var rx := size.x * 0.5 + PIT_MARGIN
-	var rz := size.z * 0.5 + PIT_MARGIN
-	var depth := pit_depth()
-	_pit_walls.scale = Vector3(rx, depth + 0.02, rz)
-	_pit_walls.position.y = -depth * 0.5 + 0.005
-	var level := -depth * dig
-	_pit_fill.scale = Vector3(rx * lerpf(1.0, 0.92, dig), 1.0, rz * lerpf(1.0, 0.92, dig))
-	_pit_fill.position.y = level - 0.02
-	# heaps grow as the hole gets deeper
-	var grow := 0.35 + dig * 0.65
-	for heap in _spoil:
-		var a: float = heap.get_meta("angle")
-		var gap: float = heap.get_meta("gap")
-		var sz: float = heap.get_meta("size")
-		heap.position = Vector3(cos(a) * (rx + gap + 0.5), 0.0, sin(a) * (rz + gap + 0.5))
-		heap.scale = Vector3(sz * (0.6 + grow * 0.4), sz * (0.6 + dig * 0.5), sz * (0.6 + grow * 0.4))
+	return [Vector4(global_position.x, global_position.z, size.x * 0.5, size.z * 0.5), Vector2(yaw, top_y())]
 
 
 # --- Models -------------------------------------------------------------------------

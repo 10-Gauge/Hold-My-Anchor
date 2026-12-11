@@ -373,6 +373,8 @@ func _ready() -> void:
 
 	Net.roster_changed.connect(_sync_players)
 	Net.voyage_started.connect(_on_voyage_started)
+	if dig_field() != null:
+		dig_field().reset_done.connect(_on_field_reset)
 	if multiplayer.is_server():
 		Net.unlock_stats = cosmetic_stats
 		_earned_seen = _earned_cosmetics()
@@ -876,6 +878,8 @@ func _sync_players() -> void:
 			_upgrades_state.rpc_id(id, upgrades)
 			_finds_state.rpc_id(id, _finds_seed, _finds_count, finds.taken_indices())
 			_bag_update.rpc_id(id, 0, 0)
+			if dig_field() != null:
+				_field_full.rpc_id(id, dig_field().pack())
 
 
 func player_node(id: int) -> PlayerScript:
@@ -906,6 +910,7 @@ func _physics_process(delta: float) -> void:
 	crane.sling_limit_kg = _sling_limit()
 	crane.server_step(delta)
 	_server_excavator(delta)
+	_server_field()
 	_server_hook_guiding()
 	_server_check_break_free()
 	_server_check_slip(delta)
@@ -1015,6 +1020,7 @@ func _end_tide() -> void:
 		whale.release()
 		_toast.rpc("The tide floated the whale off. Push it out yourselves next time for a reward!")
 	gulls.clear()
+	_silt_up_field()
 	var left := finds.remaining()
 	_clear_finds.rpc()
 	var earned := money - _tide_start_money
@@ -1128,7 +1134,7 @@ func _server_check_break_free() -> void:
 	if s == null or not s.buried:
 		return
 	var pull := minf(crane.tension_kg, minf(crane.capacity_kg, crane.sling_limit_kg))
-	if pull >= s.required_pull_kg():
+	if pull >= s.required_pull_kg() and s.can_break_free():
 		s.break_free()
 	elif crane.stalled and Time.get_ticks_msec() - _last_stall_bark_ms > 5000:
 		_last_stall_bark_ms = Time.get_ticks_msec()
@@ -1256,6 +1262,10 @@ func _server_check_stash() -> void:
 
 func _on_salvage_broke_free(i: int) -> void:
 	var s := salvage[i]
+	if dig_field() != null and s.kind != "whale":
+		# where it lay is a hole now
+		dig_field().vacate(s)
+		_field_dirty = true
 	_toast.rpc(BARKS_FREE.pick_random())
 	_fx.rpc("splash", s.global_position + Vector3(0, -0.3, 0))
 	if s.max_slop > 0.0:
@@ -1500,8 +1510,9 @@ func request_let_go() -> void:
 		_fx.rpc("clunk", crane.hook.global_position)
 
 
+## A shovelful at `at` (where the blade hit the mud, from the digger's view).
 @rpc("any_peer", "call_local", "reliable")
-func request_dig() -> void:
+func request_dig(at: Vector3) -> void:
 	if not multiplayer.is_server() or not dig_allowed():
 		return
 	var id := _sender()
@@ -1510,37 +1521,186 @@ func request_dig() -> void:
 		return
 	_last_dig_ms[id] = now
 	var p := player_node(id)
-	if p == null:
+	var f := dig_field()
+	if p == null or f == null or on_deck(p.global_position):
 		return
-	var idx := nearest_buried(p.global_position, DIG_REACH)
+	var flat := at - p.global_position
+	flat.y = 0.0
+	if flat.length() > DIG_REACH or not f.contains(at):
+		return
 	var who := Net.player_name(id)
-	var spot := p.global_position - p.global_transform.basis.z * 0.9 + Vector3(0, 0.2, 0)
-	if idx < 0:
-		if on_deck(p.global_position):
-			return
-		# loose mud: once in a while there's something buried in it
-		var roll := _rng.randf()
-		if roll < 0.06 + Upgrades.value("luck", int(upgrades.get("luck", 0))) / 200.0:
-			var find: Array = DIG_FINDS[_rng.randi() % DIG_FINDS.size()]
-			money += int(find[1])
-			_dig_reward.rpc(spot, int(find[1]), 0, 0, str(find[0]), who)
+	var bite := shovel_bite()
+	var res := f.dig(at, bite.x, bite.y)
+	var taken: float = res[0]
+	if taken < 0.003:
+		# the blade's hit something solid under the mud
+		if nearest_buried(at, 0.6) >= 0:
+			_fx.rpc("clunk", at)
 		return
-	var s := salvage[idx]
-	var was_exposed := s.exposed_count()
-	var amount := Upgrades.value("shovel", int(upgrades.get("shovel", 0))) / 100.0
-	if not s.add_dig(amount):
-		return
-	var now_exposed := s.exposed_count()
-	if was_exposed == 0 and now_exposed > 0:
-		_toast.rpc("%s found a hook point on the %s! Get the crane over!" % [who, s.item_name])
-	elif now_exposed > was_exposed:
-		_toast.rpc("%s dug out another hook point on the %s (%d of %d)." % [who, s.item_name, now_exposed, s.points.size()])
-	var luck := Upgrades.value("luck", int(upgrades.get("luck", 0))) / 100.0
-	if _rng.randf() < luck:
+	_send_field_patch(res[1])
+	_send_field_patch(f.dump(_spoil_spot(p, at), taken * 0.85))
+	var spot := at + Vector3(0, 0.25, 0)
+	_measure_salvage_near(at, who)
+	# loose mud: once in a while there's something buried in it
+	var roll := _rng.randf()
+	if roll < 0.06 + Upgrades.value("luck", int(upgrades.get("luck", 0))) / 200.0:
 		var find: Array = DIG_FINDS[_rng.randi() % DIG_FINDS.size()]
 		money += int(find[1])
-		_toast.rpc("%s dug up %s (+$%d)" % [who, find[0], find[1]])
-		_fx.rpc("sparkle", p.global_position - p.global_transform.basis.z * 0.9 + Vector3(0, 0.3, 0))
+		_dig_reward.rpc(spot, int(find[1]), 0, 0, str(find[0]), who)
+
+
+## How wide and deep one shovelful is with the crew's spades: [radius, depth].
+func shovel_bite() -> Vector2:
+	var k := Upgrades.value("shovel", int(upgrades.get("shovel", 0))) / 3.5
+	return Vector2(0.55 * pow(k, 0.35), 0.3 * pow(k, 0.3))
+
+
+## Where a shovelful gets slung: behind the digger and a bit to the left,
+## and never back onto something that's being dug out.
+func _spoil_spot(p: Node3D, at: Vector3) -> Vector3:
+	var back := p.global_position - at
+	back.y = 0.0
+	back = back.normalized() if back.length() > 0.1 else p.global_transform.basis.z
+	var left := Vector3(-back.z, 0.0, back.x)
+	var spot := p.global_position + back * 1.2 + left * 0.6
+	for s in salvage:
+		if not s.active or not s.buried:
+			continue
+		var reach := Vector2(s.size.x, s.size.z).length() * 0.5 + 2.2
+		var away := Vector3(spot.x - s.global_position.x, 0.0, spot.z - s.global_position.z)
+		if away.length() < reach:
+			spot = s.global_position + away.normalized() * reach
+			spot.y = 0.0
+	return spot
+
+
+## Host: re-reads how dug out anything near a dig is and calls out new hook points.
+func _measure_salvage_near(at: Vector3, who: String, machine := false) -> void:
+	var f := dig_field()
+	for s in salvage:
+		if not s.active or not s.buried:
+			continue
+		var reach := Vector2(s.size.x, s.size.z).length() * 0.5 + 3.0
+		if Vector2(s.global_position.x - at.x, s.global_position.z - at.z).length() > reach:
+			continue
+		var was := s.exposed_count()
+		if not s.measure(f):
+			continue
+		var now_exposed := s.exposed_count()
+		if now_exposed <= was:
+			continue
+		if machine:
+			_toast.rpc("The excavator's uncovered a hook point on the %s (%d of %d)!" % [s.item_name, now_exposed, s.points.size()])
+		elif was == 0:
+			_toast.rpc("%s found a hook point on the %s! Get the crane over!" % [who, s.item_name])
+		else:
+			_toast.rpc("%s dug out another hook point on the %s (%d of %d)." % [who, s.item_name, now_exposed, s.points.size()])
+
+
+# --- The diggable mud -------------------------------------------------------------------
+
+var _field_marks := PackedStringArray()
+var _field_gen := -1
+var _field_dirty := false
+
+
+func dig_field() -> DigField:
+	return scenery.dig_field if scenery != null else null
+
+
+## Host, every tick: shapes the mud round anything newly buried and keeps the
+## clients' copy of the field in step.
+func _server_field() -> void:
+	var f := dig_field()
+	if f == null:
+		return
+	var regen := f.generation != _field_gen
+	_field_gen = f.generation
+	if _field_marks.size() != salvage.size():
+		_field_marks.resize(salvage.size())
+		regen = true
+	var fresh: Array[SalvageScript] = []
+	var changed := regen
+	for i in salvage.size():
+		var s := salvage[i]
+		var mark := ""
+		if s.active and s.buried and s.kind != "whale":
+			var at := s.global_position
+			mark = "%s|%.2f|%.2f|%.2f" % [s.kind, at.x, at.y, at.z]
+		if mark == _field_marks[i] and not regen and not s.needs_carve:
+			continue
+		s.needs_carve = false
+		_field_marks[i] = mark
+		changed = true
+		if mark != "":
+			fresh.append(s)
+	if changed:
+		f.set_floors(_buried_salvage())
+		for s in fresh:
+			f.bury(s)
+			# something just buried gets measured; a half-dug one keeps its
+			# progress until somebody digs next to it
+			if s.dig <= 0.0:
+				s.measure(f)
+		_field_dirty = true
+	if _field_dirty:
+		_field_dirty = false
+		_field_full.rpc(f.pack())
+
+
+func _buried_salvage() -> Array[SalvageScript]:
+	var out: Array[SalvageScript] = []
+	for s in salvage:
+		if s.active and s.buried and s.kind != "whale":
+			out.append(s)
+	return out
+
+
+func _send_field_patch(area: Rect2i) -> void:
+	var f := dig_field()
+	area = f.clip(area)
+	if area.size.x <= 0 or area.size.y <= 0:
+		return
+	_field_patch.rpc(area, f.patch(area))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _field_patch(area: Rect2i, heights: PackedFloat32Array) -> void:
+	var f := dig_field()
+	if f != null:
+		f.apply_patch(area, heights)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _field_full(data: PackedByteArray) -> void:
+	var f := dig_field()
+	if f != null:
+		f.unpack(data)
+
+
+## A client's field was just wiped (new spot): ask the host for the real one.
+@rpc("any_peer", "call_remote", "reliable")
+func request_field() -> void:
+	if multiplayer.is_server() and dig_field() != null:
+		_field_full.rpc_id(_sender(), dig_field().pack())
+
+
+func _on_field_reset() -> void:
+	if not multiplayer.is_server():
+		request_field.rpc_id(1)
+
+
+## Host: the sea's been in. Holes fill up, apart from round things still buried.
+func _silt_up_field() -> void:
+	var f := dig_field()
+	if f == null:
+		return
+	var keep: Array = []
+	for s in _buried_salvage():
+		keep.append([s.global_position, s.global_transform.basis.get_euler().y, Vector2(s.size.x * 0.5, s.size.z * 0.5), 3.0])
+	f.silt_up(keep)
+	f.set_floors(_buried_salvage())
+	_field_dirty = true
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -2259,34 +2419,23 @@ func _server_excavator(delta: float) -> void:
 	if not excavator.scoop_bites():
 		return
 	var who := Net.player_name(excavator.operator_id)
+	var f := dig_field()
 	var at := excavator.dig_point()
-	var best := -1
-	var best_d := ExcavatorScript.REACH
-	for i in salvage.size():
-		var sv := salvage[i]
-		if not sv.active or not sv.buried:
-			continue
-		var d := Vector2(sv.global_position.x - at.x, sv.global_position.z - at.z).length() - maxf(sv.size.x, sv.size.z) * 0.4
-		if d < best_d:
-			best_d = d
-			best = i
 	_fx.rpc("dig_big", at)
-	if best < 0:
-		# a bucket of plain mud: a few coins and the odd trinket in it
-		var loose := 2 + _rng.randi_range(0, 3)
-		money += loose
-		_dig_reward.rpc(at + Vector3(0, 0.6, 0), loose, 0, 0, "", who)
+	if f == null or not f.contains(at):
 		return
-	var s := salvage[best]
-	var was_exposed := s.exposed_count()
-	if not s.add_dig(ExcavatorScript.SCOOP_DIG):
+	var res := f.dig(at, ExcavatorScript.SCOOP_RADIUS, ExcavatorScript.SCOOP_DEPTH)
+	var taken: float = res[0]
+	if taken < 0.01:
 		return
-	var coins := 4 + _rng.randi_range(0, 4)
-	money += coins
-	_dig_reward.rpc(at + Vector3(0, 0.6, 0), coins, 0, 0, "", who)
-	var now_exposed := s.exposed_count()
-	if now_exposed > was_exposed:
-		_toast.rpc("The excavator's uncovered a hook point on the %s (%d of %d)!" % [s.item_name, now_exposed, s.points.size()])
+	_send_field_patch(res[1])
+	# the bucket swings round and drops it off to the side
+	_send_field_patch(f.dump(excavator.dump_point(), taken * 0.9, 1.3))
+	_measure_salvage_near(at, who, true)
+	if _rng.randf() < 0.08:
+		var find: Array = DIG_FINDS[_rng.randi() % DIG_FINDS.size()]
+		money += int(find[1])
+		_dig_reward.rpc(at + Vector3(0, 0.6, 0), int(find[1]), 0, 0, str(find[0]), who)
 
 
 ## Host: puts the excavator back on its deck spot (tide's turning, or we're off).
@@ -2929,6 +3078,7 @@ func _salvage_to_dict(s: SalvageScript) -> Dictionary:
 		"pos": [xf.origin.x, xf.origin.y, xf.origin.z],
 		"rot": [q.x, q.y, q.z, q.w],
 		"dig": s.dig,
+		"mask": s.exposed_mask,
 		"buried": s.buried,
 		"slop": s.slop_kg,
 	}
@@ -2943,7 +3093,7 @@ func _salvage_from_dict(s: SalvageScript, d: Dictionary) -> void:
 		Basis(Quaternion(float(r[0]), float(r[1]), float(r[2]), float(r[3])).normalized()),
 		Vector3(float(p[0]), float(p[1]), float(p[2])))
 	s.buried = bool(d.get("buried", true))
-	s.dig = float(d.get("dig", 0.0))
+	s.preset_dig(float(d.get("dig", 0.0)), int(d.get("mask", -1)))
 	s.slop_kg = 0.0 if s.buried else float(d.get("slop", 0.0))
 	s.mass = s.dry_mass + s.slop_kg
 	s.freeze = s.buried
@@ -3048,7 +3198,7 @@ func _load_from_save() -> bool:
 func _send_snapshot() -> void:
 	var items: Array = []
 	for s in salvage:
-		items.append([s.kind, s.global_transform, s.dig, s.buried, s.active, s.rigged, s.slop_kg])
+		items.append([s.kind, s.global_transform, s.dig, s.buried, s.active, s.rigged, s.slop_kg, s.exposed_mask])
 	var attached_index := -1
 	if crane.attached != null:
 		attached_index = salvage.find(crane.attached as SalvageScript)
@@ -3083,6 +3233,7 @@ func _snapshot(s: Array) -> void:
 		sv.buried = e[3]
 		sv.rigged = e[5]
 		sv.slop_kg = e[6]
+		sv.exposed_mask = e[7]
 		var is_active: bool = e[4]
 		if is_active != sv.active:
 			sv.set_active(is_active)
@@ -3174,11 +3325,12 @@ func _process(delta: float) -> void:
 	_animate_ramp(delta)
 	_update_store()
 	var rects := PackedVector4Array()
-	var yaws := PackedFloat32Array()
+	var lid_info := PackedVector2Array()
 	for sv in salvage:
-		rects.append(sv.hole_rect())
-		yaws.append(sv.hole_yaw())
-	scenery.set_holes(rects, yaws)
+		var l := sv.lid()
+		rects.append(l[0])
+		lid_info.append(l[1])
+	scenery.set_lids(rects, lid_info)
 	_board_t -= delta
 	if _board_t <= 0.0:
 		_board_t = 1.0

@@ -11,7 +11,8 @@ const SPEED := 2.4          # m/s on the tracks
 const TURN := 1.0           # rad/s, spinning on the spot
 const REACH := 4.6          # how far from the bucket tip it can dig into salvage
 const SCOOP_TIME := 1.2     # one full scoop: reach, curl, lift, dump
-const SCOOP_DIG := 0.16     # dig progress per scoop (a steel spade does 0.07)
+const SCOOP_RADIUS := 1.15  # one bucketful out of the mud: a bowl this wide...
+const SCOOP_DEPTH := 0.55   # ...and this deep in the middle (a spade's about 0.55 x 0.3)
 const RAMP_X := 3.0         # the bow ramp sits off to starboard, clear of the drop zone
 const RAMP_LEN := 6.2
 const RAMP_HALF_W := 1.45
@@ -422,6 +423,13 @@ func dig_point() -> Vector3:
 	return global_position + fwd * 3.4 + Vector3(0, -0.2, 0)
 
 
+## Where the bucket drops its load: swung round to the left of the cab.
+func dump_point() -> Vector3:
+	var fwd := Vector3(sin(yaw), 0, cos(yaw))
+	var left := Vector3(fwd.z, 0, -fwd.x)
+	return global_position + left * 3.0 + fwd * 0.8
+
+
 func near(p: Vector3) -> bool:
 	return owned and p.distance_to(global_position + Vector3(0, 1.0, 0)) < 2.6
 
@@ -457,7 +465,20 @@ func ground_at(p: Vector3, from: Vector3, low_tide: bool) -> float:
 		return NAN
 	if from.y > 0.3 and not (dz > RAMP_LEN - 0.6 and on_ramp_lane):
 		return NAN  # stepping sideways off the ramp
-	return 0.0
+	return mud_height(p)
+
+
+## The tracks sit on the mud: average it under the four corners.
+func mud_height(p: Vector3) -> float:
+	var field: DigField = world.dig_field() if world != null else null
+	if field == null:
+		return 0.0
+	var fwd := Vector3(sin(yaw), 0, cos(yaw))
+	var side := Vector3(fwd.z, 0, -fwd.x)
+	var sum := 0.0
+	for c in [fwd * 1.0 + side * 0.75, fwd * 1.0 - side * 0.75, -fwd * 1.0 + side * 0.75, -fwd * 1.0 - side * 0.75]:
+		sum += field.height_at(p + c)
+	return sum * 0.25
 
 
 func server_step(delta: float, low_tide: bool) -> void:

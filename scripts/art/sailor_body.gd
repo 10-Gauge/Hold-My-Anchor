@@ -98,8 +98,9 @@ func _dress(look: Dictionary, first_person: bool) -> void:
 	if first_person:
 		# your own head would fill the view; keep its shadow
 		scale = Vector3.ONE * minf(1.3, 1.43 / (_rest["Neck"] as Transform3D).origin.y)
+		# and the arms and spade are drawn on the camera instead (ShovelView)
 		for m in find_children("*", "MeshInstance3D", true, false):
-			if not (m.name in ["Arms", "Legs", "Body"]) and not _shovel.is_ancestor_of(m):
+			if not (m.name in ["Legs", "Body"]):
 				(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
 

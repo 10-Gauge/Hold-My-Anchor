@@ -16,6 +16,7 @@ var _rest_t := 0.0
 var _money_before := 0
 var _find_index := -1
 var _step := 0
+var _digs := 0
 
 
 func _log(msg: String) -> void:
@@ -26,6 +27,34 @@ func _finish(ok: bool, msg: String) -> void:
 	_log(("PASS: " if ok else "FAIL: ") + msg)
 	set_physics_process(false)
 	get_tree().quit(0 if ok else 1)
+
+
+## Works round a buried piece: first over its top, then laps of the trench
+## round it, a little further out each lap.
+func _next_dig_spot(s) -> Vector3:
+	var hx: float = s.size.x * 0.5
+	var hz: float = s.size.z * 0.5
+	if _digs < 30:
+		var u := float(_digs % 6) / 5.0 - 0.5
+		var v := float(_digs / 6) / 4.0 - 0.5
+		return s.to_global(Vector3(u * hx * 1.6, 0, v * hz * 1.6)) * Vector3(1, 0, 1)
+	var lap := ((_digs - 30) / 40) % 3
+	var out := 0.25 + lap * 0.35
+	var k := float((_digs - 30) % 40) / 40.0
+	var perim := 4.0 * (hx + hz + 2.0 * out)
+	var d := k * perim
+	var w := 2.0 * (hx + out)
+	var h := 2.0 * (hz + out)
+	var p := Vector3.ZERO
+	if d < w:
+		p = Vector3(-hx - out + d, 0, -hz - out)
+	elif d < w + h:
+		p = Vector3(hx + out, 0, -hz - out + (d - w))
+	elif d < 2.0 * w + h:
+		p = Vector3(hx + out - (d - w - h), 0, hz + out)
+	else:
+		p = Vector3(-hx - out, 0, hz + out - (d - 2.0 * w - h))
+	return s.to_global(p) * Vector3(1, 0, 1)
 
 
 func _goto(phase: String) -> void:
@@ -78,17 +107,31 @@ func _physics_process(delta: float) -> void:
 				_finish(false, "tide never went out (state %s)" % world.tide_state)
 
 		"dig":
-			# two sailors' worth of shovelling
-			world.request_dig()
-			if not car.buried:
-				_finish(false, "car came loose from digging alone")
-			elif car.dig >= 0.9:
-				if not car.tow_ring_exposed():
-					_finish(false, "tow ring still hidden at 90% dug")
-					return
-				_goto("clip")
+			# dig the car out for real: clear the mud off the top, then work
+			# round it taking the trench down its sides
+			var spot := _next_dig_spot(car)
+			world.player_node(1).global_position = spot + (spot - car.global_position).normalized() * 1.2 + Vector3(0, 0.6, 0)
+			world.request_dig(spot)
+			_digs += 1
 			# bypass the per-player cooldown so the test doesn't take forever
 			world._last_dig_ms.clear()
+			if not car.buried:
+				_finish(false, "car came loose from digging alone")
+			elif _digs == 1 and car.exposed_count() > 0:
+				_finish(false, "hook points showing before anyone dug")
+			elif car.dig >= 0.85:
+				if not car.tow_ring_exposed():
+					_finish(false, "tow ring still hidden at 85%% dug")
+					return
+				var f = world.dig_field()
+				var beside: Vector3 = car.global_position + Vector3(car.size.x * 0.5 + 0.2, 0, 0)
+				if f.height_at(beside) > car.top_y() - 0.3:
+					_finish(false, "car counted as dug out but the mud beside it is still at %.2f" % f.height_at(beside))
+					return
+				_log("dug the car out in %d shovelfuls (%.0f%%, %d of %d hook points)" % [_digs, car.dig * 100.0, car.exposed_count(), car.points.size()])
+				_goto("clip")
+			elif _digs > 4000:
+				_finish(false, "4000 shovelfuls and the car's only %.0f%% dug" % (car.dig * 100.0))
 
 		"clip":
 			# clip onto the front tow ring first: hung off one end, it's lopsided
@@ -381,7 +424,7 @@ func _sail_phase() -> void:
 			var s0 = world.salvage[0]
 			s0.set_kind("piano")
 			s0.bury_at(Vector3(-9.0, 0, -3.5), 0.4)
-			s0.add_dig(0.33)
+			s0.preset_dig(0.33)
 			if world.sail_block_reason() != "":
 				_finish(false, "can't sail at high tide: %s" % world.sail_block_reason())
 				return

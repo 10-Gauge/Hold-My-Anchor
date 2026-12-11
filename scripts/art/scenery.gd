@@ -24,6 +24,10 @@ var _t := 0.0
 var _rng := RandomNumberGenerator.new()
 var _sea_mat: ShaderMaterial
 var _mud_mat: ShaderMaterial
+## every copy of the flats material (open flats, the dig patch, the slope)
+var _mud_mats: Array[ShaderMaterial] = []
+## the diggable mud round the barge
+var dig_field: DigField
 ## everything that belongs to the salvage spot rather than the barge: the
 ## shore, the dressing on the flats, the seabed junk. Rebuilt when the barge
 ## sails somewhere else, and slid past during the trip.
@@ -201,14 +205,28 @@ func _build_ground() -> void:
 		mud_mat.set_shader_parameter("mud_normal", Build.texture("mud", "normal"))
 		mud_mat.set_shader_parameter("sand_albedo", Build.texture("sand", "albedo"))
 		mud_mat.set_shader_parameter("sand_normal", Build.texture("sand", "normal"))
+	_mud_mats.append(mud_mat)
+	# the open flats leave a hole for the diggable patch, which has its own mesh
+	var flats_mat := mud_mat.duplicate() as ShaderMaterial
+	var cut := DigField.rect()
+	flats_mat.set_shader_parameter("field_cut", Vector4(cut.position.x + 0.05, cut.position.y + 0.05, cut.end.x - 0.05, cut.end.y - 0.05))
+	flats_mat.set_shader_parameter("cut_offset", Vector2(0, 20))
+	_mud_mats.append(flats_mat)
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(800, 200)
+	plane.subdivide_width = 80
+	plane.subdivide_depth = 20
 	var ground := MeshInstance3D.new()
 	ground.name = "Mudflats"
 	ground.mesh = plane
-	ground.material_override = mud_mat
+	ground.material_override = flats_mat
 	ground.position = Vector3(0, 0, 20)
 	world_root.add_child(ground)
+	dig_field = DigField.new()
+	var field_mat := mud_mat.duplicate() as ShaderMaterial
+	_mud_mats.append(field_mat)
+	dig_field.set_material(field_mat)
+	world_root.add_child(dig_field)
 
 	# slope down under the sea so the water has depth (and foam) at its edge
 	var slope := MeshInstance3D.new()
@@ -227,7 +245,29 @@ func _build_ground() -> void:
 	deep.position = Vector3(0, -5.8, -340)
 	world_root.add_child(deep)
 
-	world_root.add_child(Build.static_collider(Vector3(320, 2, 200), Vector3(0, -1, 20), "SeabedCollider"))
+	# solid seabed everywhere but the dig patch, which collides with its own mud
+	var r := DigField.rect()
+	var x0 := -160.0
+	var x1 := 160.0
+	var z0 := -80.0
+	var z1 := 120.0
+	var boxes := [
+		[Vector2(x0, z0), Vector2(r.position.x, z1)],
+		[Vector2(r.end.x, z0), Vector2(x1, z1)],
+		[Vector2(r.position.x, z0), Vector2(r.end.x, r.position.y)],
+		[Vector2(r.position.x, r.end.y), Vector2(r.end.x, z1)],
+	]
+	for b in boxes:
+		var lo: Vector2 = b[0]
+		var hi: Vector2 = b[1]
+		var mid := (lo + hi) * 0.5
+		world_root.add_child(Build.static_collider(Vector3(hi.x - lo.x, 2, hi.y - lo.y), Vector3(mid.x, -1, mid.y), "SeabedCollider"))
+
+
+## Sets a shader parameter on every copy of the mud.
+func set_mud_param(param: String, value: Variant) -> void:
+	for m in _mud_mats:
+		m.set_shader_parameter(param, value)
 
 
 func _build_sea() -> void:
@@ -1397,15 +1437,14 @@ func _build_gulls() -> void:
 
 # --- Salvage spots and sailing ---------------------------------------------------------
 
-## Holes dug in the flats (see mud.gdshader), up to three.
-func set_holes(rects: PackedVector4Array, yaws: PackedFloat32Array) -> void:
-	if _mud_mat == null:
-		return
-	while rects.size() < 3:
+## Tops of dug-out salvage, so the mud isn't drawn over them (see mud.gdshader).
+func set_lids(rects: PackedVector4Array, info: PackedVector2Array) -> void:
+	while rects.size() < 4:
 		rects.append(Vector4.ZERO)
-		yaws.append(0.0)
-	_mud_mat.set_shader_parameter("holes", rects)
-	_mud_mat.set_shader_parameter("hole_yaw", yaws)
+		info.append(Vector2.ZERO)
+	if dig_field != null and dig_field.material != null:
+		dig_field.material.set_shader_parameter("lid_rect", rects)
+		dig_field.material.set_shader_parameter("lid_info", info)
 
 
 ## Tears down the old spot and builds the shore and flats for another one.
@@ -1423,8 +1462,10 @@ func build_site(id: int) -> void:
 	if _mud_mat != null:
 		# warm the mud up so the flats read as sunny, not grim
 		var warm := Color(0.78, 0.6, 0.4)
-		_mud_mat.set_shader_parameter("mud_dark", (info["mud_dark"] as Color).lerp(warm, 0.2))
-		_mud_mat.set_shader_parameter("mud_light", (info["mud_light"] as Color).lerp(warm.lightened(0.15), 0.3))
+		set_mud_param("mud_dark", (info["mud_dark"] as Color).lerp(warm, 0.2))
+		set_mud_param("mud_light", (info["mud_light"] as Color).lerp(warm.lightened(0.15), 0.3))
+	if dig_field != null:
+		dig_field.reset()
 	if Sites.is_dock(id):
 		_build_dock()
 		_build_harbour()

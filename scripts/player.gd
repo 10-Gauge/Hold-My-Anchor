@@ -37,6 +37,7 @@ var _walk_phase := 0.0
 var _walk_amount := 0.0
 var _last_anim_pos := Vector3.ZERO
 var _dig_t := 0.0
+var _dig_aim := Vector3.ZERO
 var _pick_t := 0.0
 var _cheer_t := 0.0
 const CHEER_TIME := 1.8
@@ -52,6 +53,8 @@ var knocked := false  # flat out, seeing stars, until the host revives us
 var _knock_k := 0.0
 var _stars: Node3D
 var _gun: Node3D
+## the spade in our own hands (first person only)
+var _view: ShovelView
 var _gun_kick := 0.0
 var _shot_cd := 0.0
 var _splat: Node3D
@@ -106,13 +109,28 @@ func _ready() -> void:
 		camera.make_current()
 		Settings.changed.connect(func() -> void: camera.fov = Settings.fov())
 		_name_label.visible = false
+		_build_view()
 	_target_pos = global_position
 	_last_anim_pos = global_position
+
+
+func _build_view() -> void:
+	if camera == null:
+		return
+	if _view != null:
+		_view.queue_free()
+	_view = ShovelView.new()
+	_view.name = "ShovelView"
+	camera.add_child(_view)
+	_view.build(_model.skin_color if _model != null else Color(0.9, 0.7, 0.55), _model.sleeve_color if _model != null else crew_color)
+	_view.bit.connect(_on_blade_bit)
+	_view.tossed.connect(_on_clod_tossed)
 
 
 func _process(delta: float) -> void:
 	_t += delta
 	_animate(delta)
+	_animate_view(delta)
 	_footsteps()
 	_shot_cd -= delta
 	# knocked flat: tip over backwards with stars going round
@@ -338,6 +356,8 @@ func apply_character(idx: int, new_look: Dictionary = {}) -> void:
 	_build_body()
 	if necklace:
 		add_necklace()
+	if is_multiplayer_authority():
+		_build_view()
 	if is_inside_tree():
 		Fx.confetti(get_parent(), global_position + Vector3(0, 1.2, 0))
 
@@ -588,13 +608,32 @@ func _try_shoot() -> void:
 
 
 func _try_dig() -> void:
-	if not world.dig_allowed():
+	if not world.dig_allowed() or world.on_deck(global_position) or world.dig_field() == null:
 		return
-	# dig into salvage if there's some in reach, otherwise just turn over
-	# the mud for whatever's lying in it
-	if world.nearest_buried(global_position, DIG_REACH) >= 0 or not world.on_deck(global_position):
-		world.rpc_id(1, "request_dig")
-		play_dig.rpc()
+	var at := _dig_target()
+	if not world.dig_field().contains(at):
+		return
+	_dig_aim = at
+	play_dig.rpc(at)
+
+
+## Where the blade goes in: wherever we're looking on the mud within reach,
+## or just in front of our boots if we're looking at the sky.
+func _dig_target() -> Vector3:
+	var from := camera.global_position
+	var to := from + look_direction() * 3.0
+	var q := PhysicsRayQueryParameters3D.create(from, to)
+	q.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		var p: Vector3 = hit["position"]
+		var flat := p - global_position
+		flat.y = 0.0
+		if p.y < global_position.y + 0.6 and flat.length() > 0.45:
+			return p
+	var front := global_position - global_transform.basis.z * 1.15
+	front.y = world.dig_field().height_at(front)
+	return front
 
 
 func _smooth_remote(delta: float) -> void:
@@ -652,21 +691,52 @@ func play_pick_up() -> void:
 	Sfx.play("pop", global_position, -6.0, 0.15)
 
 
+## One shovelful at `at`. Everyone sees the swing and the mud fly; our own
+## machine also asks the host to take the mud out as the blade bites.
 @rpc("authority", "call_local", "unreliable")
-func play_dig() -> void:
+func play_dig(at: Vector3) -> void:
 	_dig_t = DIG_ANIM_TIME
-	var spot := global_position - global_transform.basis.z * 0.9 + Vector3(0, 0.15, 0)
-	# blade bites into the mud...
-	get_tree().create_timer(DIG_ANIM_TIME * 0.3).timeout.connect(func() -> void:
+	_dig_aim = at
+	if is_multiplayer_authority() and _view != null:
+		_view.swing(at)
+		return  # the spade's own timing drives the rest (_on_blade_bit, _on_clod_tossed)
+	get_tree().create_timer(DIG_ANIM_TIME * ShovelView.BITE_AT).timeout.connect(func() -> void:
 		if is_inside_tree():
-			Fx.mud_chunks(get_parent(), spot)
-			Sfx.play("dig", spot, 0.0, 0.12)
-			if is_multiplayer_authority():
-				add_shake(0.1))
-	# ...then the shovelful gets slung off to the left
-	get_tree().create_timer(DIG_ANIM_TIME * 0.7).timeout.connect(func() -> void:
+			Fx.mud_chunks(get_parent(), at + Vector3(0, 0.1, 0))
+			Sfx.play("dig", at, 0.0, 0.12))
+	get_tree().create_timer(DIG_ANIM_TIME * ShovelView.TOSS_AT).timeout.connect(func() -> void:
 		if is_inside_tree():
-			var toss := global_position - global_transform.basis.z * 0.5 - global_transform.basis.x * 1.1 + Vector3(0, 0.9, 0)
-			Fx.mud(get_parent(), toss)
+			Fx.mud(get_parent(), _toss_spot())
 			if randf() < 0.3:
 				Sfx.play("grunt", global_position + Vector3(0, 1.5, 0), -4.0, 0.2, "Voice"))
+
+
+func _on_blade_bit() -> void:
+	if not is_inside_tree():
+		return
+	world.rpc_id(1, "request_dig", _dig_aim)
+	Fx.mud_chunks(get_parent(), _dig_aim + Vector3(0, 0.1, 0))
+	Sfx.play("dig", _dig_aim, 0.0, 0.12)
+	add_shake(0.12)
+
+
+func _on_clod_tossed() -> void:
+	if not is_inside_tree():
+		return
+	Fx.mud(get_parent(), _view.clod_global() if _view != null else _toss_spot())
+	if randf() < 0.3:
+		Sfx.play("grunt", global_position + Vector3(0, 1.5, 0), -4.0, 0.2, "Voice")
+
+
+## Over the left shoulder, which is where the host drops the spoil too.
+func _toss_spot() -> Vector3:
+	return global_position + global_transform.basis.z * 0.6 - global_transform.basis.x * 0.6 + Vector3(0, 1.2, 0)
+
+
+func _animate_view(delta: float) -> void:
+	if _view == null:
+		return
+	_view.visible = not (has_gun() or knocked or is_seated() or is_at_helm() or is_in_excavator())
+	if _view.visible:
+		var sprint := clampf((_walk_amount - 0.85) * 6.0, 0.0, 1.0) if Input.is_action_pressed("sprint") else 0.0
+		_view.animate(delta, _walk_amount, _walk_phase, sprint)

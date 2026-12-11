@@ -180,9 +180,8 @@ func _apply_look() -> void:
 	if sky_mat2 != null:
 		sky_mat2.sky_top_color = (_base["top"] as Color).lerp(Color(0.3, 0.33, 0.38), g)
 		sky_mat2.sky_horizon_color = (_base["hor"] as Color).lerp(Color(0.52, 0.55, 0.58), g)
-	var mud = scenery.get("_mud_mat")
-	if mud != null:
-		(mud as ShaderMaterial).set_shader_parameter("wetness", lerpf(0.6, 1.4, k))
+	if scenery.has_method("set_mud_param"):
+		scenery.set_mud_param("wetness", lerpf(0.6, 1.4, k))
 
 
 func _build_rain() -> void:

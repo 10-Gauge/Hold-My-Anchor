@@ -20,12 +20,23 @@ uniform sampler2D sand_albedo : source_color, filter_linear_mipmap_anisotropic, 
 uniform sampler2D sand_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tex_scale = 0.33;
 
-// dig holes cut through the flats where big salvage is being dug out:
-// xz centre, half-size along the item's own x and z, and its yaw
-uniform vec4 holes[3];
-uniform float hole_yaw[3];
+// the diggable patch round the barge is its own mesh (DigField): this flag
+// turns that mesh's vertices into the dug heights, and the flat ground leaves
+// a rectangle out for it (in the spot's own space)
+uniform bool field_mesh = false;
+uniform sampler2D field_height : filter_linear, repeat_disable;
+uniform vec2 field_size = vec2(48.0, 40.0);
+uniform vec4 field_cut = vec4(0.0);
+uniform vec2 cut_offset = vec2(0.0);
+// tops of buried salvage that have been dug clear: don't draw mud over them.
+// xz centre and half size, then yaw and the height of the top
+uniform vec4 lid_rect[4];
+uniform vec2 lid_info[4];
 
 varying vec3 world_pos;
+varying vec2 local_xz;
+varying float dug;
+varying vec3 base_n;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -51,27 +62,54 @@ float fbm(vec2 p) {
 }
 
 void vertex() {
+	dug = 0.0;
+	vec3 n = vec3(0.0, 1.0, 0.0);
+	if (field_mesh) {
+		vec2 ts = vec2(textureSize(field_height, 0));
+		vec2 uv = VERTEX.xz / field_size + 0.5;
+		vec2 tuv = (uv * (ts - 1.0) + 0.5) / ts;
+		vec2 e = 1.0 / ts;
+		float h = textureLod(field_height, tuv, 0.0).r;
+		float hl = textureLod(field_height, tuv - vec2(e.x, 0.0), 0.0).r;
+		float hr = textureLod(field_height, tuv + vec2(e.x, 0.0), 0.0).r;
+		float hd = textureLod(field_height, tuv - vec2(0.0, e.y), 0.0).r;
+		float hu = textureLod(field_height, tuv + vec2(0.0, e.y), 0.0).r;
+		vec2 cell = field_size / (ts - 1.0);
+		n = normalize(vec3((hl - hr) / (2.0 * cell.x), 1.0, (hd - hu) / (2.0 * cell.y)));
+		VERTEX.y += h;
+		NORMAL = n;
+		dug = h;
+	}
+	local_xz = VERTEX.xz + cut_offset;
+	base_n = normalize((MODEL_MATRIX * vec4(n, 0.0)).xyz);
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
 	vec2 p = world_pos.xz;
-	// open holes where the crew is digging, with a dark wet ring round each
-	float rim = 0.0;
-	for (int h = 0; h < 3; h++) {
-		if (holes[h].z <= 0.0) {
-			continue;
-		}
-		vec2 d = p - holes[h].xy;
-		float c = cos(hole_yaw[h]);
-		float s = sin(hole_yaw[h]);
-		vec2 l = vec2(c * d.x - s * d.y, s * d.x + c * d.y);
-		float e = length(l / holes[h].zw);
-		if (e < 1.0) {
-			discard;
-		}
-		rim = max(rim, 1.0 - smoothstep(1.0, 1.35, e));
+	if (field_cut.z > field_cut.x && local_xz.x > field_cut.x && local_xz.x < field_cut.z
+			&& local_xz.y > field_cut.y && local_xz.y < field_cut.w) {
+		discard;
 	}
+	if (field_mesh) {
+		for (int l = 0; l < 4; l++) {
+			if (lid_rect[l].z <= 0.0 || world_pos.y > lid_info[l].y + 0.07) {
+				continue;
+			}
+			vec2 d = p - lid_rect[l].xy;
+			float c = cos(lid_info[l].x);
+			float s = sin(lid_info[l].x);
+			vec2 q = abs(vec2(c * d.x - s * d.y, s * d.x + c * d.y));
+			if (q.x < lid_rect[l].z - 0.03 && q.y < lid_rect[l].w - 0.03) {
+				discard;
+			}
+		}
+	}
+	// how far down this bit of mud has been dug (or heaped up), and how steep
+	float below = clamp(-dug / 1.2, 0.0, 1.0);
+	float heaped = clamp(dug / 0.3, 0.0, 1.0);
+	float steep = 1.0 - smoothstep(0.55, 0.95, base_n.y);
+	float rim = clamp(abs(dug) * 12.0, 0.0, 1.0);
 	float big = fbm(p * 0.04);
 	float mid = fbm(p * 0.25 + 3.0);
 	float fine = noise(p * 4.0);
@@ -124,9 +162,14 @@ void fragment() {
 	float near_barge = 1.0 - smoothstep(6.0, 14.0, length((p - barge_center.xz) * vec2(1.0, 0.7)));
 	col *= 1.0 - near_barge * 0.15;
 
-	// freshly dug mud round a hole: darker and wetter
-	col *= 1.0 - rim * 0.4;
-	wet = max(wet, rim * 0.9);
+	// freshly turned mud is darker; deeper down it's wet, cold grey clay;
+	// thrown-up spoil is lumpier and a touch lighter where it's drying
+	col *= 1.0 - rim * 0.18;
+	col = mix(col, col * vec3(0.62, 0.6, 0.62), below);
+	col *= 1.0 - steep * 0.22;
+	col = mix(col, col * vec3(1.08, 1.04, 1.0), heaped * 0.5);
+	wet = max(wet, max(below * 0.95, rim * 0.5));
+	wet = max(wet, steep * 0.6);
 
 	ALBEDO = col;
 	ROUGHNESS = mix(0.95, 0.12, wet);
@@ -135,7 +178,8 @@ void fragment() {
 	// fake ripple normal from the same pattern
 	float d = 0.05;
 	float r_x = sin((ripple_dir + d) * 4.0 + mid * 6.0) - sin((ripple_dir - d) * 4.0 + mid * 6.0);
-	vec3 n = normalize(vec3(r_x * ripple_strength * 0.3 + tex_n.x, 1.0, r_x * ripple_strength - tex_n.y));
+	float flat_k = 1.0 - rim;
+	vec3 n = normalize(base_n + vec3((r_x * ripple_strength * 0.3 * flat_k + tex_n.x) * base_n.y, 0.0, (r_x * ripple_strength * flat_k - tex_n.y) * base_n.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 }
 

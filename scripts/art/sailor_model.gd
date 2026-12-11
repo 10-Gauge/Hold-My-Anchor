@@ -58,6 +58,9 @@ var _fidget_k := -1.0
 var _fidget_wait := 8.0
 var _peg_leg := false
 var _body: SailorBody
+## for the first-person hands
+var skin_color := Color(0.9, 0.7, 0.55)
+var sleeve_color := Color.WHITE
 
 
 ## peg: 1 forces a peg leg, 0 forbids one, -1 leaves it to chance.
@@ -71,6 +74,8 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 	rng.seed = seed_value * 7919 + 13
 	var traits := Crew.face_for_seed(seed_value)
 	var skin: Color = SKINS[rng.randi() % SKINS.size()]
+	skin_color = skin
+	sleeve_color = crew_color.darkened(0.08)
 	var hair: Color = HAIR[rng.randi() % HAIR.size()]
 	var overalls := rng.randf() < 0.3
 	var trousers: Color = OILSKIN if overalls else TROUSERS[rng.randi() % TROUSERS.size()]
@@ -562,6 +567,9 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 		# your own head and belly would fill the view; keep their shadows
 		_shadow_only(head)
 		_shadow_only(_belly)
+		# the hands on the spade are drawn on the camera instead (ShovelView)
+		_shadow_only(arm_l)
+		_shadow_only(arm_r)
 		for child in torso.get_children():
 			if child is GeometryInstance3D:
 				(child as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
