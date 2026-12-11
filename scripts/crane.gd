@@ -42,6 +42,26 @@ const HOOK_REST := 0.2    # how high the hook's throat sits when it's let down o
 const HOOK_LOW := Vector3(-0.19, -0.085, -0.215)
 const HOOK_HIGH := Vector3(0.23, 0.95, 0.215)
 
+# Overloading. The winch stalls at the working load, but hold it in and it
+# keeps grinding: the pull creeps up toward what the gear breaks at and the
+# strain builds until something lets go.
+const CABLE_BREAK_FACTOR := 1.5    # hoist cable parts at this many times the crane's capacity
+const STRAIN_CLIMB_SECONDS := 6.0  # winch held in: working load to breaking load on a stuck load
+const STRAIN_RATE_LOW := 0.07      # strain per second just over the working load
+const STRAIN_RATE_HIGH := 0.5      # and right up at the breaking load
+const STRAIN_SNAP_SECONDS := 0.35  # past the breaking load it goes almost at once
+const STRAIN_DRAIN := 0.25         # per second, once it's eased off
+const STRAIN_WARN := 0.6           # the dash starts shouting from here
+const STRAIN_FEEL := 0.15          # seconds the pull is averaged over, so a jolt isn't an overload
+const STRAIN_KEPT := 0.3           # what's left on the meter after a sling goes
+const SNAP_TRIP_SECONDS := 1.5     # winch cuts out after a sling goes
+const BREAK_FREE_GRACE := 1.5      # the lurch as a load comes out of the mud doesn't count
+const CABLE_OUT_SECONDS := 6.0     # crane's out of action while a new hook is reeved
+const RESPOOL_ROPE := 2.5          # rope out once it's back
+const CABLE_STUB := 1.8            # what's left dangling off the boom
+const WHIP_POINTS := 8
+const WHIP_SECONDS := 2.5
+
 var yaw := 0.0
 var boom_length := 8.0
 var rope_length := 5.0
@@ -52,6 +72,13 @@ var winch_speed := WINCH_SPEED
 var attached: RigidBody3D = null  # salvage body clipped to the hook, if any
 var tension_kg := 0.0
 var stalled := false
+## overloading can break things (the world turns this off for the old behaviour)
+var snap_enabled := true
+## 0..1: how close the overloaded gear is to letting go. Host works it out,
+## everyone else gets it in the snapshot.
+var strain := 0.0
+## seconds until the parted cable's been replaced
+var cable_out := 0.0
 ## how many points can be rigged to the hook at once (Rigging upgrades)
 var max_slings := 1
 ## what the slings on the current load can hold (set by the world each tick)
@@ -104,6 +131,15 @@ var _input := Vector3.ZERO
 var _input_time := 0
 var _hook_collision_layer := 1
 var _hook_collision_mask := 1
+var _snapped := ""
+var _felt_kg := 0.0
+var _trip_t := 0.0
+var _grace_t := 0.0
+var _whip_pos := PackedVector3Array()
+var _whip_prev := PackedVector3Array()
+var _whip_seg := 0.3
+var _whip_t := 0.0
+var _whip_draw: MultiMeshInstance3D
 
 
 func _ready() -> void:
@@ -219,6 +255,7 @@ func _ready() -> void:
 	_rope_draw.top_level = true
 	add_child(_rope_draw)
 	_rope_draw.global_transform = Transform3D.IDENTITY
+	_build_whip()
 	_rigging = Rigging.new()
 	_rigging.use_env(_env)
 	add_child(_rigging)
@@ -261,7 +298,7 @@ func _rope_dir() -> Vector3:
 ## Lines the hook block up with the rope so it leans as it swings, turns it
 ## on its swivel so the slings fan out square to it, and with the rope slack
 ## lets it fall over and lie on whatever it's been set down on.
-func _orient_hook(delta: float, pts: Array, slack: float) -> void:
+func _orient_hook(delta: float, pts: Array, eyes: Array, slack: float) -> void:
 	var facing := turret.global_transform.basis.z
 	var slung := attached != null and pts.size() >= 2
 	if slung:
@@ -279,10 +316,18 @@ func _orient_hook(delta: float, pts: Array, slack: float) -> void:
 		_lie = over.normalized() if over.length_squared() > 0.01 else turret.global_transform.basis.x
 		if attached != null and _lie.dot(at - attached.global_position) < 0.0:
 			_lie = -_lie
-		_lie = _best_lie(at, _lie)
+		_lie = _best_lie(at, _lie, eyes)
 	# on a single eye the hook's held through it, and stays up
 	var loose := attached == null or slung
-	_tilt = lerpf(_tilt, _tilt_wanted(slack) if loose else 0.0, 1.0 - exp(-5.0 * delta))
+	var over_by := _tilt_wanted(slack) if loose else 0.0
+	if over_by > 0.0:
+		# with an eye in the way it only goes as far as leaning on that
+		for e: Array in eyes:
+			var eye: Vector3 = (e[0] as Transform3D).origin
+			if _in_the_way(eye - at, _lie):
+				var rise := eye.y + 0.07 + HOOK_HIGH.z - _env.support_y(at) - HOOK_REST
+				over_by = minf(over_by, atan2((eye - at).dot(_lie), maxf(rise, 0.0)))
+	_tilt = lerpf(_tilt, over_by, 1.0 - exp(-5.0 * delta))
 
 	var y := _rope_dir()
 	var x := y.cross(_swivel)
@@ -315,22 +360,33 @@ func _orient_hook(delta: float, pts: Array, slack: float) -> void:
 
 
 ## Which way to topple: side on if there's something there to lie on, or else
-## whichever way has the most under it, so it doesn't hang out over an edge.
-func _best_lie(at: Vector3, want: Vector3) -> Vector3:
+## whichever way has the most under it, so it doesn't hang out over an edge,
+## and not on top of a lifting eye if there's anywhere else.
+func _best_lie(at: Vector3, want: Vector3, eyes: Array) -> Vector3:
 	var under := _env.support_y(at)
 	if at.y - under > 1.0:
 		return want
 	var best := want
-	var most := -1
-	for dir: Vector3 in [want, -want, want.cross(Vector3.UP), Vector3.UP.cross(want)]:
+	var most := -100
+	for k: int in [0, 4, 2, 6, 1, 7, 3, 5]:
+		var dir := want.rotated(Vector3.UP, k * PI * 0.25)
 		var held := 0
 		for reach: float in [0.35, 0.6, 0.85]:
 			if absf(_env.support_y(at + dir * reach) - under) < 0.3:
-				held += 1
-		if held > most + (1 if dir.dot(want) < 0.5 and most >= 0 else 0):
+				held += 3
+		for e: Array in eyes:
+			if _in_the_way((e[0] as Transform3D).origin - at, dir):
+				held -= 1
+		if held > most:
 			most = held
 			best = dir
 	return best
+
+
+## Whether something this far off would be under the block if it fell along `dir`.
+func _in_the_way(off: Vector3, dir: Vector3) -> bool:
+	var along := off.dot(dir)
+	return along > 0.3 and along < 1.0 and absf(off.dot(dir.cross(Vector3.UP))) < 0.3
 
 
 ## How far over the block wants to be lying, in radians from upright.
@@ -769,16 +825,22 @@ func _animate_cab(delta: float) -> void:
 		_screen_text = st["text"]
 		_screen.text = _screen_text
 		_screen.modulate = [Color(0.45, 1.0, 0.5), Color(1.0, 0.75, 0.25), Color(1.0, 0.35, 0.3)][level]
+	if _screen != null:
+		_screen.visible = blink or strain < STRAIN_WARN
 	_freshener.rotation.z = sin(Time.get_ticks_msec() / 700.0) * 0.15 - swing * 0.3
 
 
 ## What the dashboard shows about the load on the hook: gauge readings
 ## (0..1, past 1 means over the limit), a lamp level (0 fine, 1 needs
 ## something doing, 2 can't lift), a short message for the screen and "fix",
-## the same thing in full: what's wrong and what to do about it.
+## the same thing in full: what's wrong and what to do about it. "strain" is
+## how close overloaded gear is to breaking.
 func lift_status() -> Dictionary:
-	var out := {"load_k": 0.0, "stuck_k": 0.0, "sling_k": 0.0, "level": 0, "text": "NO LOAD\nclip the hook on", "fix": ""}
+	var out := {"load_k": 0.0, "stuck_k": 0.0, "sling_k": 0.0, "level": 0, "text": "NO LOAD\nclip the hook on", "fix": "", "strain": 0.0}
 	var s := attached
+	if cable_out > 0.0:
+		_say(out, 2, "CABLE PARTED\nreeving a new hook", "")
+		return out
 	if s == null or not s.has_method("required_pull_kg"):
 		return out
 	var consts: Dictionary = s.get_script().get_script_constant_map()
@@ -837,6 +899,18 @@ func lift_status() -> Dictionary:
 		out["text"] = "READY\nhold R to pull free"
 	else:
 		out["text"] = "LIFTING %.1f t\n%s" % [tension_kg / 1000.0, "mud draining" if float(s.get("slop_kg")) > 1.0 else "steady"]
+	out["strain"] = strain
+	if strain > 0.03:
+		var sling := weak_link() == "sling"
+		var was: String = out["fix"]
+		if strain >= STRAIN_WARN:
+			_say(out, 2, "ABOUT TO GO\nEASE OFF!",
+				"The %s about to go! Ease off the winch!" % ("sling's" if sling else "cable's"))
+		else:
+			_say(out, maxi(int(out["level"]), 1), "STRAINED\n%s" % ("ease off or rig another sling" if sling else "ease off the winch"),
+				"The %s past %s safe load. Ease off%s." % ["slings are" if sling else "cable's", "their" if sling else "its", " or rig another sling" if sling else ""])
+		if not was.is_empty():
+			out["fix"] = "%s\n%s" % [out["fix"], was]
 	return out
 
 
@@ -896,6 +970,8 @@ func detach() -> void:
 		attached.set("rigged", [])
 		attached.call("refresh_visuals")
 	attached = null
+	strain = 0.0
+	_felt_kg = 0.0
 	hook.collision_layer = _hook_collision_layer
 	hook.collision_mask = _hook_collision_mask
 	if multiplayer.is_server():
@@ -909,18 +985,228 @@ func server_step(delta: float) -> void:
 	if operator_id != 0 and Time.get_ticks_msec() - _input_time < INPUT_TIMEOUT_MS:
 		inp = _input
 
+	if cable_out > 0.0:
+		# no cable: the block lies where it fell until the new one's on
+		cable_out -= delta
+		stalled = false
+		tension_kg = 0.0
+		strain = 0.0
+		_apply_turret()
+		_update_env()
+		if cable_out <= 0.0:
+			cable_out = 0.0
+			rope_length = clampf(RESPOOL_ROPE, ROPE_MIN, ROPE_MAX)
+			reset_hook()
+		return
+
 	yaw = wrapf(yaw + inp.x * SWING_SPEED * delta, -PI, PI)
 	boom_length = clampf(boom_length + inp.y * BOOM_SPEED * delta, BOOM_MIN, boom_max)
 
 	var reel := inp.z  # +1 raises the hook, -1 lowers it
-	stalled = reel > 0.0 and tension_kg > minf(capacity_kg, sling_limit_kg)
+	if _trip_t > 0.0:
+		_trip_t -= delta
+		reel = minf(reel, 0.0)
+	var pulling := reel > 0.0
+	stalled = pulling and tension_kg > minf(capacity_kg, sling_limit_kg)
 	if stalled:
-		reel = 0.0
+		# past the working load it only creeps, and the gear starts to suffer
+		reel = _strain_creep() if snap_enabled else 0.0
 	rope_length = clampf(rope_length - reel * winch_speed * delta, ROPE_MIN, ROPE_MAX)
 
 	_apply_turret()
 	_update_env()
 	_apply_rope(delta)
+	_step_strain(delta, pulling)
+
+
+## How far each link is into the gap between its working load and what it
+## breaks at, under a given pull: x the hoist cable, y the slings. 0 or less
+## is within the working load, 1 is breaking.
+func _overload(kg: float) -> Vector2:
+	var over := Vector2((kg - capacity_kg) / maxf(capacity_kg * (CABLE_BREAK_FACTOR - 1.0), 1.0), -1.0)
+	if attached != null and attached.has_method("sling_break_kg"):
+		var slings: int = maxi((attached.get("rigged") as Array).size(), 1)
+		var wll: float = attached.call("sling_limit_kg", slings)
+		var parts_at: float = attached.call("sling_break_kg", slings)
+		if not is_inf(wll):
+			over.y = (kg - wll) / maxf(parts_at - wll, 1.0)
+	return over
+
+
+## Which will go first as things stand: "sling" or "cable".
+func weak_link() -> String:
+	var over := _overload(maxf(tension_kg, 1.0))
+	return "sling" if over.y > over.x else "cable"
+
+
+## Winch speed (as a share of full) while it's hauling past the working load:
+## slow enough that the pull on a stuck load takes a few seconds to climb to
+## breaking.
+func _strain_creep() -> float:
+	var over := _overload(tension_kg)
+	var gap := capacity_kg * (CABLE_BREAK_FACTOR - 1.0)
+	if attached != null and attached.has_method("sling_break_kg"):
+		var slings: int = maxi((attached.get("rigged") as Array).size(), 1)
+		var wll: float = attached.call("sling_limit_kg", slings)
+		if not is_inf(wll):
+			gap = minf(gap, float(attached.call("sling_break_kg", slings)) - wll)
+	var m := attached.mass if attached != null else HOOK_MASS
+	var speed := maxf(gap, 1.0) / STRAIN_CLIMB_SECONDS * 9.8 / (ROPE_K_PER_KG * maxf(m, 1.0))
+	if maxf(over.x, over.y) <= 0.0:
+		# stalled for some other reason, with the gear still inside its rating
+		speed *= 4.0
+	return clampf(speed / maxf(winch_speed, 0.01), 0.0, 1.0)
+
+
+func _step_strain(delta: float, pulling: bool) -> void:
+	_felt_kg = lerpf(_felt_kg, tension_kg, 1.0 - exp(-delta / STRAIN_FEEL))
+	if _grace_t > 0.0:
+		_grace_t -= delta
+	# a load still pouring mud is over the odds through no fault of the
+	# operator's: the stall's enough, it doesn't wear the gear
+	var draining := attached != null and "slop_kg" in attached and float(attached.get("slop_kg")) > 1.0
+	var over := _overload(_felt_kg)
+	var worst := maxf(over.x, over.y)
+	if not snap_enabled or attached == null or _grace_t > 0.0 or draining or not pulling or worst <= 0.0:
+		strain = move_toward(strain, 0.0, STRAIN_DRAIN * delta)
+		return
+	if worst >= 1.0:
+		strain += delta / STRAIN_SNAP_SECONDS
+	else:
+		strain += delta * lerpf(STRAIN_RATE_LOW, STRAIN_RATE_HIGH, worst)
+	if strain >= 1.0:
+		strain = 1.0
+		_snapped = "sling" if over.y > over.x else "cable"
+
+
+## Host: what's just broken ("sling", "cable" or nothing), once. The world
+## decides what that does to the load and the crew's money.
+func take_snap() -> String:
+	var what := _snapped
+	_snapped = ""
+	return what
+
+
+## Host: a load's just lurched out of the mud; don't count the jolt.
+func ease_strain() -> void:
+	_grace_t = BREAK_FREE_GRACE
+
+
+## Host, after the world's taken a snapped sling off the load (or dropped the
+## load): the winch cuts out and backs off so what's left isn't snatched.
+func sling_parted() -> void:
+	strain = STRAIN_KEPT if attached != null else 0.0
+	_trip_t = SNAP_TRIP_SECONDS
+	_felt_kg = 0.0
+	if attached != null and attached.has_method("hook_position_global"):
+		rope_length = clampf(maxf(rope_length, tip_global().distance_to(attached.call("hook_position_global"))), ROPE_MIN, ROPE_MAX)
+	else:
+		# nothing on it any more: the hook jumps
+		hook.linear_velocity = Vector3(randf_range(-1.5, 1.5), 4.0, randf_range(-1.5, 1.5))
+
+
+## Host: the hoist cable's gone. Whatever was on the hook is dropped, the
+## block falls, and the crane's out until a new one's reeved.
+func part_cable() -> void:
+	detach()
+	strain = 0.0
+	tension_kg = 0.0
+	stalled = false
+	_trip_t = 0.0
+	hook.freeze = false
+	hook.linear_velocity = Vector3(randf_range(-1.0, 1.0), 2.0, randf_range(-1.0, 1.0))
+	show_cable_out()
+
+
+## Every peer: the rope's drawn as a stub off the boom for the time it's out.
+func show_cable_out() -> void:
+	cable_out = CABLE_OUT_SECONDS
+
+
+func _build_whip() -> void:
+	_whip_pos.resize(WHIP_POINTS)
+	_whip_prev.resize(WHIP_POINTS)
+	var strand := CylinderMesh.new()
+	strand.top_radius = 0.022
+	strand.bottom_radius = 0.022
+	strand.height = 1.0
+	strand.radial_segments = 5
+	strand.rings = 1
+	var spans := MultiMesh.new()
+	spans.transform_format = MultiMesh.TRANSFORM_3D
+	spans.mesh = strand
+	spans.instance_count = WHIP_POINTS - 1
+	_whip_draw = MultiMeshInstance3D.new()
+	_whip_draw.multimesh = spans
+	_whip_draw.material_override = Build.mat(Color(0.2, 0.19, 0.18))
+	_whip_draw.custom_aabb = AABB(Vector3.ONE * -200.0, Vector3.ONE * 400.0)
+	_whip_draw.top_level = true
+	_whip_draw.visible = false
+	add_child(_whip_draw)
+	_whip_draw.global_transform = Transform3D.IDENTITY
+
+
+## Every peer: a sling that's just let go at `eye` lashes back off the hook
+## and hangs there a moment.
+func whip(eye: Vector3) -> void:
+	var top := hook.global_position
+	var run := eye - top
+	var reach := run.length()
+	if reach < 0.4:
+		return
+	var along := run / reach
+	var side := along.cross(Vector3.UP)
+	side = side.normalized() if side.length_squared() > 0.01 else Vector3.RIGHT
+	if randf() < 0.5:
+		side = -side
+	var kick := (side * 7.0 + Vector3.UP * 9.0 - along * 5.0) / 60.0
+	_whip_seg = reach / (WHIP_POINTS - 1)
+	for i in WHIP_POINTS:
+		var k := float(i) / (WHIP_POINTS - 1)
+		_whip_pos[i] = top + run * k
+		_whip_prev[i] = _whip_pos[i] - kick * k * k
+	_whip_t = WHIP_SECONDS
+	_whip_draw.visible = true
+
+
+func _step_whip(delta: float) -> void:
+	if _whip_t <= 0.0:
+		return
+	_whip_t -= delta
+	if _whip_t <= 0.0:
+		_whip_draw.visible = false
+		return
+	var dt := clampf(delta, 1.0 / 240.0, 1.0 / 30.0)
+	var last := WHIP_POINTS - 1
+	for i in range(1, WHIP_POINTS):
+		var p := _whip_pos[i]
+		_whip_pos[i] = p + (p - _whip_prev[i]) * 0.985 + Vector3.DOWN * 9.8 * dt * dt
+		_whip_prev[i] = p
+	_whip_pos[0] = hook.global_position
+	for it in 4:
+		for i in last:
+			var a := _whip_pos[i]
+			var b := _whip_pos[i + 1]
+			var d := b - a
+			var dist := d.length()
+			if dist < 0.0001:
+				continue
+			var fix := d * ((dist - _whip_seg) / dist)
+			if i == 0:
+				_whip_pos[1] = b - fix
+			else:
+				_whip_pos[i] = a + fix * 0.5
+				_whip_pos[i + 1] = b - fix * 0.5
+	for i in range(1, WHIP_POINTS):
+		var p := _whip_pos[i]
+		var under := _env.support_y(p) + 0.03
+		if p.y < under:
+			# lands and drags
+			_whip_pos[i] = Vector3(p.x, under, p.z)
+			_whip_prev[i] = _whip_prev[i].lerp(_whip_pos[i], 0.5)
+	var mm := _whip_draw.multimesh
+	for i in last:
+		mm.set_instance_transform(i, _span_xf(_whip_pos[i], _whip_pos[i + 1]))
 
 
 func _apply_rope(delta: float) -> void:
@@ -1138,13 +1424,27 @@ func _process(delta: float) -> void:
 	var moved := hook.global_position.distance_to(_hook_was) / maxf(delta, 0.0001)
 	_hook_was = hook.global_position
 	_hook_speed = lerpf(_hook_speed, moved, 0.3)
-	_orient_hook(delta, pts, slack)
+	_orient_hook(delta, pts, eyes, 1.0 if cable_out > 0.0 else slack)
 
 	# easing the block's share of the length in and out keeps the rope from
 	# jumping the moment a load goes on or comes off
 	var take := HOOK_TOP if attached != null else 0.0
 	_block_take = move_toward(_block_take, take, 2.5 * delta) if _block_set else take
 	_block_set = true
+	_step_whip(delta)
+	if cable_out > 0.0:
+		# parted: a frayed end swinging off the boom, and nothing to the block
+		if not multiplayer.is_server():
+			cable_out = maxf(cable_out - delta, 0.0)
+		var sway := (CABLE_OUT_SECONDS - cable_out) * 2.6
+		var swing := 0.35 * exp(-(CABLE_OUT_SECONDS - cable_out) * 0.6)
+		var loose := tip + Vector3(sin(sway) * swing, -CABLE_STUB, cos(sway * 0.8) * swing)
+		_rope_draw.multimesh.set_instance_transform(0, _span_xf(loose, tip))
+		_rope_draw.multimesh.visible_instance_count = 1
+		_rope.fresh = true
+		_animate_cab(delta)
+		_rigging.string_up(_hook_visual.global_transform, [], max_slings > 2, level_assist, Vector3.INF, delta)
+		return
 	var top := _hook_visual.global_transform * Vector3(0, HOOK_TOP, 0)
 	_rope.pay_out(maxf(rope_length - _block_take, 0.1))
 	# the block's something for the slack to land beside

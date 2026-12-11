@@ -41,6 +41,7 @@ const SHACKLE_BITE := -0.006
 const MAX_LEGS := 4
 const LEG_POINTS := 10
 const STAY_POINTS := 6
+const STRAND_BENDS := 3  # pieces a span of loose wire is drawn in where it bends
 const RING_HANG := 0.22  # from the hook's bowl to the far end of the ring
 const BAR_REST := 0.2  # how high the bar's middle sits when it's lying on something
 
@@ -133,7 +134,7 @@ func _ready() -> void:
 		_wire_ends.append(_piece(kit, "WireEnd"))
 	_links = _run_of(kit, "Link", 400)
 	# a loose wire is drawn a span at a time
-	_strands = _run_of(kit, "Wire", MAX_LEGS * (LEG_POINTS - 1) + 2 * (STAY_POINTS - 1))
+	_strands = _run_of(kit, "Wire", (MAX_LEGS * (LEG_POINTS - 1) + 2 * (STAY_POINTS - 1)) * STRAND_BENDS)
 	kit.free()
 
 
@@ -436,11 +437,13 @@ func _loose_leg(i: int, top: Transform3D, eye: Transform3D, hole: float, wire: b
 	_seen[i] = _stamp
 
 	var down := _lay(top.origin, _top_dirs[i], JOIN_DROP + top_len, 0.03, line)
-	# an end fitting can't fold flat against what its eye is bolted to
-	var up := _end_dirs[i]
+	# the end fitting flops over onto whatever its eye's bolted to, but a chain's
+	# hook can't fold flat against it
+	var up := _lay(eye.origin, _end_dirs[i], hole + end_len, 0.03, -line)
 	var out := eye.basis.inverse() * up
-	if out.y < 0.35:
-		out.y = 0.35
+	var least := 0.06 if wire else 0.35
+	if out.y < least:
+		out.y = least
 		up = (eye.basis * out).normalized()
 	var bite := _bite(eye, hole, eye.origin + up, 0.35)
 	var a := top.origin + down * (JOIN_DROP + top_len)
@@ -455,8 +458,11 @@ func _loose_leg(i: int, top: Transform3D, eye: Transform3D, hole: float, wire: b
 	var at := sim.pos
 	var last := sim.count - 1
 	var by := 1.0 - exp(-14.0 * _dt)
-	_top_dirs[i] = _eased(_top_dirs[i], at[1] - a, by)
-	_end_dirs[i] = _eased(_end_dirs[i], at[last - 1] - b, by)
+	# the fittings are heavier than the run between them: with slack to spare they
+	# drop, rather than stand up on the end of it
+	var heavy := Vector3.DOWN * 0.8 * clampf((flex - a.distance_to(b)) / (flex * 0.25), 0.0, 1.0)
+	_top_dirs[i] = _eased(_top_dirs[i], (at[1] - a).normalized() + heavy, by)
+	_end_dirs[i] = _eased(_end_dirs[i], (at[last - 1] - b).normalized() + heavy, by)
 
 	var from := _join(i, top, top.origin + down)
 	var end := _hung(up, bite.basis.z)
@@ -466,7 +472,7 @@ func _loose_leg(i: int, top: Transform3D, eye: Transform3D, hole: float, wire: b
 		_tops[i].visible = true
 		_tops[i].global_transform = Transform3D(_hung(-down, from.basis.z).scaled_local(Vector3.ONE * k), from.origin - down * WIRE_EYE * k)
 		for j in last:
-			_strand(at[j], at[j + 1])
+			_bent_strand(at[j - 1] if j > 0 else at[0] * 2.0 - at[1], at[j], at[j + 1], at[j + 2] if j + 1 < last else at[last] * 2.0 - at[last - 1])
 	else:
 		_ends[i].visible = true
 		_ends[i].global_transform = Transform3D(end, bite.origin - up * HOOK_BITE)
@@ -525,7 +531,19 @@ static func _swung(b: Basis, y: Vector3) -> Basis:
 	return (Basis(axis / s, atan2(s, b.y.dot(y))) * b).orthonormalized()
 
 
-## One span of loose wire from p to q.
+## A span from p to q, bowed to run on smoothly from the ones either side.
+func _bent_strand(before: Vector3, p: Vector3, q: Vector3, after: Vector3) -> void:
+	if (p + q - before - after).length_squared() < 0.0004:
+		_strand(p, q)
+		return
+	var from := p
+	for k in range(1, STRAND_BENDS + 1):
+		var to := p.cubic_interpolate(q, before, after, float(k) / STRAND_BENDS)
+		_strand(from, to)
+		from = to
+
+
+## One piece of loose wire from p to q.
 func _strand(p: Vector3, q: Vector3) -> void:
 	var mm := _strands.multimesh
 	if _strand_n >= mm.instance_count:

@@ -66,6 +66,20 @@ const LINES := {
 		"Who rigged that?! Was it you? It was you.",
 		"I meant to do that.",
 	],
+	"snap_sling": [
+		"SNAPPED! Who bought this cheap shit?!",
+		"There goes a sling! Nearly took my bloody head off!",
+		"That's what two tons on a bootlace gets you!",
+		"Ease off, I said! EASE OFF! Too late.",
+		"Sling's gone! That's coming out of your wages!",
+	],
+	"snap_cable": [
+		"The cable's parted! Everybody DOWN!",
+		"Bollocks! There goes the whole bloody hook!",
+		"You've snapped the crane, ya ham-fisted pillock!",
+		"Well, that's the cable buggered. Happy now?",
+		"Heard that go from here. Sounded expensive.",
+	],
 	"landed": [
 		"Get in! That's a payday!",
 		"Down she goes, sweet as you like!",

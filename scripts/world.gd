@@ -102,6 +102,18 @@ const RIG_REACH := 1.6     # hand to a rigging point to put a sling on it
 const SLING_REACH := 5.0   # slings only stretch so far from the hook
 const SLIP_SECONDS := 2.5  # how long a long load hangs off one end before it slides out
 const LEVEL_BONUS := 0.2   # extra pay for setting a load down the right way up
+## What overloading the crane costs when something lets go:
+##   "repair"  a fee out of the crew's money (never below nothing)
+##   "time"    nothing but the re-rigging
+##   "lost"    a snapped sling's gone until it's replaced at the dock
+##   "off"     nothing ever breaks, the winch just stalls
+const BREAK_COST := "lost"
+const SLING_REPAIR_FRAC := 0.1    # of what the rigging tier cost, per sling
+const SLING_REPAIR_MIN := 150     # the bare hook that comes with the barge
+const CABLE_REPAIR_FRAC := 0.2    # of what the crane tier cost
+const CABLE_REPAIR_MIN := 400
+const SLING_REPLACE_FRAC := 0.15  # "lost": buying one back at the dock
+const SLING_REPLACE_MIN := 250
 const CAB_REACH := 2.2
 const BELL_REACH := 2.3
 const SALVAGE_SLOTS := 3
@@ -272,6 +284,11 @@ var _last_dig_ms: Dictionary = {}
 var rig_slip := true
 var _slip_t := 0.0
 var _last_stall_bark_ms := 0
+var break_cost := BREAK_COST
+## slings snapped and not yet replaced ("lost" only)
+var broken_slings := 0
+var _last_strain_warn_ms := 0
+var _creak_cd := 0.0
 var _said_ms: Dictionary = {}  # host: peer -> when they last shouted something
 var _chatter_t := 45.0
 const BARK_GAP_MS := 3500
@@ -995,6 +1012,11 @@ func _update_store() -> void:
 		desc = desc.substr(0, stop + 1)
 	var now_v := Upgrades.format_value(look, Upgrades.value(look, level))
 	var locked := Upgrades.locked_reason(look, upgrades)
+	if look == "rig" and broken_slings > 0:
+		var bill := sling_replace_cost()
+		var gone := "%d snapped sling%s to replace before anything else.\nDown to %d until you do." % [broken_slings, "" if broken_slings == 1 else "s", crane.max_slings]
+		hud.set_tooltip("Replace Slings", gone, "[E] Replace   %s" % UIKit.cash(bill) if money >= bill else "%s   ·   %s short" % [UIKit.cash(bill), UIKit.cash(bill - money)])
+		return
 	if cost < 0:
 		hud.set_tooltip(str(t["name"]), "%s\n\n%s  ·  %s" % [desc, Upgrades.tier_name(look, level), now_v], "Sold out")
 		return
@@ -1213,6 +1235,8 @@ func _sync_players() -> void:
 				continue
 			_known_peers[id] = true
 			_upgrades_state.rpc_id(id, upgrades)
+			if broken_slings > 0:
+				_rig_state.rpc_id(id, broken_slings)
 			_radio_state.rpc_id(id, radio_on, radio_track)
 			_barge_name_is.rpc_id(id, barge_name)
 			_ledger_state.rpc_id(id, ledger)
@@ -1249,7 +1273,9 @@ func _physics_process(delta: float) -> void:
 	for s in salvage:
 		s.server_step(delta)
 	crane.sling_limit_kg = _sling_limit()
+	crane.snap_enabled = break_cost != "off"
 	crane.server_step(delta)
+	_server_check_snap()
 	_server_excavator(delta)
 	_server_field()
 	_server_hook_guiding()
@@ -1559,6 +1585,111 @@ func _server_check_break_free() -> void:
 		bark(crane.operator_id, "stall", 0.6)
 
 
+## Host only. Something on the crane has been overloaded for too long and
+## let go: a sling, or the hoist cable itself.
+func _server_check_snap() -> void:
+	var what := crane.take_snap()
+	if crane.strain >= CraneScript.STRAIN_WARN and Time.get_ticks_msec() - _last_strain_warn_ms > 6000:
+		_last_strain_warn_ms = Time.get_ticks_msec()
+		_toast.rpc("The crane's gear is about to go! Ease off the winch!")
+	var s := crane.attached as SalvageScript
+	if what.is_empty() or s == null:
+		return
+	var hook_at := crane.hook.global_position
+	var who := crane.operator_id
+	if what == "cable":
+		crane.part_cable()
+		hook_holder = 0
+		# there's only the one cable, so it's a fee even when slings are lost for good
+		var billed := break_cost == "repair" or break_cost == "lost"
+		var cable_fee := _charge(_repair_fee("crane", CABLE_REPAIR_FRAC, CABLE_REPAIR_MIN)) if billed else 0
+		_crane_snap.rpc("cable", hook_at, false)
+		_toast.rpc("The crane cable's parted! The %s %s. %s" % [s.item_name,
+			"is still stuck fast" if s.buried else "dropped like a stone",
+			_break_bill(cable_fee, billed, "A new cable", "Crane's out while a new one's reeved.")])
+		bark(who, "snap_cable", 1.0, true)
+		save_now(false)
+		return
+	var pt := _most_loaded_sling(s)
+	var eye := s.point_global(pt)
+	var legs := s.rigged.size()
+	var left := legs - 1
+	# if what's left can't hold it either, the lot goes
+	var dropped := left <= 0 or (not s.buried and s.dry_mass + s.slop_kg > s.sling_break_kg(left))
+	if dropped:
+		crane.detach()
+	else:
+		s.rigged.erase(pt)
+		s.refresh_visuals()
+	crane.sling_parted()
+	var fee := 0
+	# the last hook can't be lost, so that one's a fee whatever
+	var lost := break_cost == "lost" and crane.max_slings > 1
+	var billed := not lost and (break_cost == "repair" or break_cost == "lost")
+	if lost:
+		broken_slings += 1
+		_rig_state.rpc(broken_slings)
+	elif billed:
+		fee = _charge(_repair_fee("rig", SLING_REPAIR_FRAC, SLING_REPAIR_MIN))
+	_crane_snap.rpc("sling", eye, legs >= 2 and not dropped)
+	var after := "is holding on %d" % left
+	if dropped and s.buried:
+		after = "is still stuck fast"
+	elif dropped:
+		after = "came down with it"
+	var bill := _break_bill(fee, billed, "A new sling", "Rig it again.")
+	if lost:
+		bill = "That sling's gone for good: %d left until you replace it at the dock." % crane.max_slings
+	_toast.rpc("A sling snapped! The %s %s. %s" % [s.item_name, after, bill])
+	bark(who, "snap_sling", 1.0, true)
+	save_now(false)
+
+
+## The sling carrying the most: the one nearest over the load's weight.
+func _most_loaded_sling(s: SalvageScript) -> int:
+	var com := s.center_of_mass_global()
+	var best := int(s.rigged[0])
+	var best_d := INF
+	for i in s.rigged:
+		var off := s.point_global(int(i)) - com
+		off.y = 0.0
+		var d := off.length() + _rng.randf_range(0.0, 0.25)
+		if d < best_d:
+			best_d = d
+			best = int(i)
+	return best
+
+
+## A share of what the crew paid for the gear that broke, to put it right.
+func _repair_fee(track_id: String, frac: float, least: int) -> int:
+	var level := int(upgrades.get(track_id, 0))
+	if level <= 0:
+		return least
+	var tiers: Array = Upgrades.track(track_id)["tiers"]
+	var paid := float(tiers[mini(level, tiers.size()) - 1][0])
+	return maxi(least, int(roundf(paid * frac / 10.0)) * 10)
+
+
+## Takes a fee out of the crew's money, as far as it goes. Returns what was paid.
+func _charge(fee: int) -> int:
+	var paid := clampi(fee, 0, maxi(money, 0))
+	money -= paid
+	return paid
+
+
+func _break_bill(paid: int, billed: bool, what: String, otherwise: String) -> String:
+	if paid > 0:
+		return "%s: -%s." % [what, UIKit.cash(paid)]
+	if billed:
+		return "%s on tick: the crew's skint." % what
+	return otherwise
+
+
+## What it costs at the dock to replace the slings that have snapped.
+func sling_replace_cost() -> int:
+	return broken_slings * _repair_fee("rig", SLING_REPLACE_FRAC, SLING_REPLACE_MIN)
+
+
 func _sling_limit() -> float:
 	var s := crane.attached as SalvageScript
 	if s == null:
@@ -1690,6 +1821,7 @@ func _on_salvage_broke_free(i: int) -> void:
 		# where it lay is a hole now
 		dig_field().vacate(s)
 		_field_dirty = true
+	crane.ease_strain()
 	_toast.rpc(BARKS_FREE.pick_random())
 	bark(0, "free", 0.8)
 	_fx.rpc("splash", s.global_position + Vector3(0, -0.3, 0))
@@ -1705,7 +1837,7 @@ func _on_salvage_broke_free(i: int) -> void:
 func _apply_upgrades() -> void:
 	crane.capacity_kg = Upgrades.value("crane", int(upgrades.get("crane", 0))) * 1000.0
 	crane.winch_speed = Upgrades.value("winch", int(upgrades.get("winch", 0)))
-	crane.max_slings = int(Upgrades.value("rig", int(upgrades.get("rig", 0))))
+	crane.max_slings = maxi(int(Upgrades.value("rig", int(upgrades.get("rig", 0)))) - broken_slings, 1)
 	crane.level_assist = int(upgrades.get("rig", 0)) >= 3
 	drones.set_level(int(upgrades.get("drone", 0)))
 	var barge_lvl := clampi(int(upgrades.get("barge", 0)), 0, BOOM_BY_BARGE.size() - 1)
@@ -1878,6 +2010,9 @@ func request_interact() -> void:
 	if _try_rig(id, hand):
 		return
 	if hand.distance_to(crane.hook.global_position) > HOOK_REACH:
+		return
+	if crane.cable_out > 0.0:
+		_private_toast.rpc_id(id, "That hook's not on anything. Give them a moment to reeve the new cable.")
 		return
 	if crane.attached != null:
 		crane.detach()
@@ -2325,6 +2460,18 @@ func request_buy(track_id: String) -> void:
 		money -= SHELL_COST
 		shells = mini(shells + SHELL_PACK, SHELLS_MAX)
 		_toast.rpc("%s bought a box of shotgun shells (%d now)." % [Net.player_name(_sender()), shells])
+		_fx.rpc("buy", _buyer_fx_pos())
+		save_now(false)
+		return
+	if track_id == "rig" and broken_slings > 0:
+		# snapped slings get replaced before there's any talk of better ones
+		var bill := sling_replace_cost()
+		if money < bill:
+			return
+		money -= bill
+		_toast.rpc("%s replaced %d snapped sling%s. -%s" % [Net.player_name(_sender()), broken_slings, "" if broken_slings == 1 else "s", UIKit.cash(bill)])
+		broken_slings = 0
+		_rig_state.rpc(broken_slings)
 		_fx.rpc("buy", _buyer_fx_pos())
 		save_now(false)
 		return
@@ -2863,6 +3010,28 @@ func _bag_update(count: int, worth: int) -> void:
 func _upgrades_state(levels: Dictionary) -> void:
 	upgrades = levels.duplicate()
 	_apply_upgrades()
+
+
+@rpc("authority", "call_local", "reliable")
+func _rig_state(broken: int) -> void:
+	broken_slings = broken
+	_apply_upgrades()
+
+
+## A sling or the hoist cable letting go, for everyone to see and hear.
+@rpc("authority", "call_local", "reliable")
+func _crane_snap(what: String, at: Vector3, whip: bool) -> void:
+	var cable := what == "cable"
+	Sfx.play("bang", at, -3.0, 0.05, "SFX", 0.7 if cable else 1.25)
+	Sfx.play("clunk", at, 4.0, 0.05, "SFX", 0.6 if cable else 0.85)
+	Sfx.play("chain", at, 0.0)
+	Fx.sparkle(self, at)
+	Fx.dust(self, at)
+	_shake_near(at, 0.8 if cable else 0.55)
+	if cable:
+		crane.show_cable_out()
+	elif whip:
+		crane.whip(at)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -3751,6 +3920,7 @@ func get_save_data() -> Dictionary:
 		"metal_hauls": _metal_hauls,
 		"tide_number": tide_number,
 		"upgrades": upgrades,
+		"broken_slings": broken_slings,
 		"crane": {"yaw": crane.yaw, "boom": crane.boom_length, "rope": crane.rope_length},
 		"salvage": items,
 		"site": sail_to if sailing() else site,
@@ -3819,6 +3989,7 @@ func _load_from_save() -> bool:
 	upgrades = {}
 	for k in saved_upgrades.keys():
 		upgrades[str(k)] = int(saved_upgrades[k])
+	broken_slings = maxi(int(w.get("broken_slings", 0)), 0)
 
 	var c: Dictionary = w.get("crane", {})
 	if not c.is_empty():
@@ -3864,7 +4035,7 @@ func _send_snapshot() -> void:
 		money, hauls, tide_state, tide_time_left, tide_total, tide_number,
 		finds_stashed, drones_state(), whale.state(), whales_saved,
 		health, has_shotgun, gun_holder, gulls.state(),
-		site, sail_to, -1.0, ramp_down, shells, curios,
+		site, sail_to, snappedf(crane.strain, 0.01), ramp_down, shells, curios,
 		boat_pos, boat_yaw, boat_speed, throttle, helm_id, rudder, course_to, moor_t,
 		fuel, excavator.state(), weather.state(),
 	]
@@ -3927,6 +4098,7 @@ func _snapshot(s: Array) -> void:
 	gulls.apply_state(s[23])
 	site = s[24]
 	sail_to = s[25]
+	crane.strain = s[26]
 	ramp_down = s[27]
 	shells = s[28]
 	curios = s[29]
@@ -4046,6 +4218,13 @@ func _update_audio(delta: float) -> void:
 	if crane.stalled and _groan_cd <= 0.0:
 		_groan_cd = 2.2
 		Sfx.play("groan", crane.hook.global_position, -2.0)
+	# overloaded gear creaks, faster and higher the nearer it is to going
+	_creak_cd -= delta
+	if crane.strain > 0.05 and _creak_cd <= 0.0:
+		_creak_cd = lerpf(1.5, 0.4, crane.strain)
+		Sfx.play("groan", crane.tip_global(), lerpf(-8.0, 0.0, crane.strain), 0.12, "SFX", lerpf(1.3, 1.9, crane.strain))
+		if crane.strain >= CraneScript.STRAIN_WARN:
+			Sfx.play("chain", crane.hook.global_position, -6.0, 0.15, "SFX", 1.4)
 	# gulls overhead now and then
 	_gull_cd -= delta
 	if _gull_cd <= 0.0:
@@ -4142,7 +4321,12 @@ func _update_hud() -> void:
 			var fix: String = crane.lift_status()["fix"]
 			if not fix.is_empty():
 				lines.append(("WINCH STALLED\n" if crane.stalled else "WON'T LIFT YET\n") + fix)
-		hud.set_crane("\n".join(lines), crane.stalled, true)
+			if crane.strain > 0.03:
+				var pips := clampi(int(ceilf(crane.strain * 10.0)), 1, 10)
+				lines.append("%s  %s%s" % ["ABOUT TO GO" if crane.strain >= CraneScript.STRAIN_WARN else "STRAIN", "#".repeat(pips), "-".repeat(10 - pips)])
+		elif crane.cable_out > 0.0:
+			lines.append("CABLE PARTED\nNew hook in %d s" % int(ceilf(crane.cable_out)))
+		hud.set_crane("\n".join(lines), crane.stalled or crane.strain >= CraneScript.STRAIN_WARN or crane.cable_out > 0.0, true)
 	else:
 		hud.set_crane("", false)
 	hud.set_hint(_context_hint(me, my_id) if Settings.show_hints() else "")

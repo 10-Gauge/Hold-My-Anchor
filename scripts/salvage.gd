@@ -71,7 +71,7 @@ const KINDS := {
 			[Vector3(-1.0, 0.2, 0.9), 0.55], [Vector3(1.0, 0.2, 0.9), 0.6]]},
 	"whale": {"name": "whale", "mass": 6500.0, "suction": 0.0, "value": 350000,
 		"size": Vector3(2.6, 2.3, 7.0), "center_y": 0.0, "slop": 0.0, "big": 3,
-		"points": [[Vector3(0.0, 1.1, -2.6), 0.0], [Vector3(0.0, 1.0, 2.2), 0.0],
+		"points": [[Vector3(0.0, 1.1, -2.6), 0.0], [Vector3(0.0, -0.25, 2.2), 0.0],
 			[Vector3(-0.9, 0.9, -0.3), 0.0], [Vector3(0.9, 0.9, -0.3), 0.0]]},
 }
 
@@ -83,6 +83,8 @@ const RIG_SUCTION := [1.0, 1.0, 0.8, 0.7, 0.6]
 ## Working load of one sling (or the bare hook). The pull is shared between
 ## the rigged points, so heavy loads need several slings however well dug.
 const SLING_WLL_KG := 1400.0
+## A sling parts at this many times its working load.
+const SLING_BREAK_FACTOR := 2.0
 ## Rain softens the flats and everything buried sucks down harder (Weather).
 static var weather_suction := 1.0
 ## How far above the rigging points the slings meet at the hook.
@@ -354,6 +356,13 @@ func sling_limit_kg(slings: int) -> float:
 	if kind == "whale":
 		return INF
 	return maxi(slings, 1) * SLING_WLL_KG
+
+
+## What it takes to part the slings outright.
+func sling_break_kg(slings: int) -> float:
+	if kind == "whale":
+		return INF
+	return maxi(slings, 1) * SLING_WLL_KG * SLING_BREAK_FACTOR
 
 
 ## Slings it takes to hold this up once it's out of the mud.
