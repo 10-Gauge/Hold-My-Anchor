@@ -375,6 +375,7 @@ func _ready() -> void:
 	Net.voyage_started.connect(_on_voyage_started)
 	if dig_field() != null:
 		dig_field().reset_done.connect(_on_field_reset)
+		dig_field().changed.connect(func() -> void: finds.settle(dig_field()))
 	if multiplayer.is_server():
 		Net.unlock_stats = cosmetic_stats
 		_earned_seen = _earned_cosmetics()
@@ -2260,6 +2261,7 @@ func _spawn_finds(seed_value: int, count: int) -> void:
 	_finds_seed = seed_value
 	_finds_count = count
 	finds.spawn(seed_value, count)
+	finds.settle(dig_field())
 
 
 @rpc("authority", "call_remote", "reliable")

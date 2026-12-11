@@ -33,6 +33,8 @@ const COVER := 0.1
 const MOUND := 0.16
 
 signal reset_done
+## the mud's moved somewhere (fired once a frame at most)
+signal changed
 
 ## goes up every time the field's wiped, so the host knows to reshape it
 var generation := 0
@@ -114,6 +116,7 @@ func _flush() -> void:
 	for c in _dirty_chunks.keys():
 		_rebuild_chunk(int(c))
 	_dirty_chunks.clear()
+	changed.emit()
 
 
 func _rebuild_chunk(c: int) -> void:

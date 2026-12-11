@@ -158,6 +158,16 @@ func spawn(seed_value: int, count: int) -> void:
 		placed += 1
 
 
+## Sits every find on whatever mud is under it now (holes get dug under them,
+## spoil gets thrown over them).
+func settle(field: DigField) -> void:
+	if field == null:
+		return
+	for item in _items:
+		if item != null and field.contains(item.global_position):
+			item.global_position.y = field.height_at(item.global_position)
+
+
 func count() -> int:
 	return _items.size()
 
