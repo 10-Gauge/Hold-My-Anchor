@@ -14,6 +14,7 @@ const HudScript := preload("res://scripts/ui/hud.gd")
 const ShopMenu := preload("res://scripts/ui/shop_menu.gd")
 const CrewLobby := preload("res://scripts/ui/character_select.gd")
 const ChartMenu := preload("res://scripts/ui/chart_menu.gd")
+const LedgerMenu := preload("res://scripts/ui/ledger_menu.gd")
 const JunkHeap := preload("res://scripts/art/junk_heap.gd")
 const StashCrate := preload("res://scripts/art/stash_crate.gd")
 const DronesScript := preload("res://scripts/drones.gd")
@@ -158,6 +159,12 @@ var shells := 0  # shared by the crew
 var curios: Array = []
 ## the wheelhouse radio: on or off, and which song
 var radio_on := true
+## Saltmere Ledger page numbers the crew has found
+var ledger: Array = []
+var _ledger_ui: Control
+var _page_digs := 0
+var _page_due := 12
+var _page_tide := -1
 var radio_track := 0
 var _radio_gap := -1.0
 var _curio_spots: Array[Node3D] = []
@@ -928,6 +935,7 @@ func _sync_players() -> void:
 			_known_peers[id] = true
 			_upgrades_state.rpc_id(id, upgrades)
 			_radio_state.rpc_id(id, radio_on, radio_track)
+			_ledger_state.rpc_id(id, ledger)
 			_finds_state.rpc_id(id, _finds_seed, _finds_count, finds.taken_indices())
 			_bag_update.rpc_id(id, 0, 0)
 			if dig_field() != null:
@@ -1285,6 +1293,10 @@ func _server_check_delivery() -> void:
 				var spot_name := str(spot["name"])
 				get_tree().create_timer(4.0).timeout.connect(func() -> void:
 					_banner.rpc("NEW SPOT ON THE CHART!", "%s. Take the wheel at high tide to sail there." % spot_name))
+		var page := Story.haul_page(site, s.kind, ledger)
+		if page > 0:
+			var at := s.global_position + Vector3(0, 1.0, 0)
+			get_tree().create_timer(3.2).timeout.connect(_award_page.bind(page, at))
 		get_tree().create_timer(2.5).timeout.connect(_stow_delivered.bind(i))
 		save_now(false)
 
@@ -1605,6 +1617,7 @@ func request_dig(at: Vector3) -> void:
 	_send_field_patch(f.dump(_spoil_spot(p, at), taken * 0.85))
 	var spot := at + Vector3(0, 0.25, 0)
 	_measure_salvage_near(at, who)
+	_dig_for_pages(at)
 	# loose mud: once in a while there's something buried in it
 	var roll := _rng.randf()
 	if roll < 0.02 + Upgrades.value("luck", int(upgrades.get("luck", 0))) / 600.0:
@@ -2460,7 +2473,7 @@ func open_shop() -> void:
 
 ## Chalks the next upgrade of each track and its price on the board.
 func shop_open() -> bool:
-	return (_shop != null and is_instance_valid(_shop)) or chart_open() or lobby_open()
+	return (_shop != null and is_instance_valid(_shop)) or chart_open() or lobby_open() or ledger_open()
 
 
 func lobby_open() -> bool:
@@ -2651,6 +2664,67 @@ func _build_sea_chest() -> void:
 	label.rotation.y = PI
 	root.add_child(label)
 	add_child(Build.static_collider(Vector3(d, h + 0.1, w), CHEST_POS + Vector3(0, (h + 0.1) * 0.5, 0)))
+
+
+func ledger_open() -> bool:
+	return _ledger_ui != null and is_instance_valid(_ledger_ui)
+
+
+func open_ledger() -> void:
+	if ledger_open():
+		return
+	_ledger_ui = LedgerMenu.new()
+	_ledger_ui.pages = ledger.duplicate()
+	_ledger_ui.closed.connect(func() -> void:
+		_ledger_ui = null
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+	hud.add_child(_ledger_ui)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## Host only. Hands the crew a Ledger page, once.
+func _award_page(n: int, pos: Vector3) -> void:
+	if n <= 0 or ledger.has(n):
+		return
+	ledger.append(n)
+	ledger.sort()
+	_ledger_new.rpc(n, ledger, pos)
+	save_now(false)
+
+
+@rpc("authority", "call_local", "reliable")
+func _ledger_new(n: int, all: Array, pos: Vector3) -> void:
+	ledger = all
+	Fx.sparkle(self, pos)
+	Fx.small_cash(self, pos + Vector3(0, 1.2, 0), "LEDGER PAGE!", Color(0.95, 0.85, 0.55))
+	Sfx.play("cash", pos, -3.0, 0.0, "SFX", 0.8)
+	hud.ledger_card(n, ledger.size(), Story.PAGE_COUNT)
+
+
+@rpc("authority", "call_local", "reliable")
+func _ledger_state(all: Array) -> void:
+	ledger = all
+
+
+## Pages hiding in the mud: near big salvage, every so many shovelfuls, one
+## a tide. Host only.
+func _dig_for_pages(at: Vector3) -> void:
+	var want := Story.next_dig_page(site, ledger)
+	if want == 0 or _page_tide == tide_number:
+		return
+	var near_big := false
+	for sv in salvage:
+		if sv.active and sv.buried and Vector2(sv.global_position.x - at.x, sv.global_position.z - at.z).length() < maxf(sv.size.x, sv.size.z) * 0.5 + 3.0:
+			near_big = true
+			break
+	if not near_big:
+		return
+	_page_digs += 1
+	if _page_digs >= _page_due:
+		_page_digs = 0
+		_page_due = _rng.randi_range(8, 20)
+		_page_tide = tide_number
+		_award_page(want, at + Vector3(0, 0.3, 0))
 
 
 func chart_open() -> bool:
@@ -3226,6 +3300,7 @@ func get_save_data() -> Dictionary:
 		"shells": shells,
 		"fuel": fuel,
 		"curios": curios,
+		"ledger": ledger,
 		"metal_hauls": _metal_hauls,
 		"tide_number": tide_number,
 		"upgrades": upgrades,
@@ -3264,6 +3339,9 @@ func _load_from_save() -> bool:
 	has_shotgun = bool(w.get("has_shotgun", false))
 	shells = int(w.get("shells", SHELLS_START if has_shotgun else 0))
 	curios = Array(w.get("curios", []))
+	ledger = []
+	for n in w.get("ledger", []):
+		ledger.append(int(n))
 	_metal_hauls = int(w.get("metal_hauls", 0))
 	stash_crate.set_total(finds_stashed)
 	tide_number = int(w.get("tide_number", 0))

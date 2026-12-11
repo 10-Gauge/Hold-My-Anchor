@@ -568,6 +568,13 @@ func discovery(kind: String, item: String, have: int, total: int, bonus: int) ->
 		_next_card()
 
 
+## Same drop-in card for a page of the Saltmere Ledger.
+func ledger_card(n: int, have: int, total: int) -> void:
+	_cards.append(["", Story.title(n), have, total, -1])
+	if not _card_busy:
+		_next_card()
+
+
 func _next_card() -> void:
 	if _cards.is_empty():
 		_card_busy = false
@@ -608,7 +615,8 @@ func _next_card() -> void:
 	sv.add_child(env)
 	var spin := Node3D.new()
 	sv.add_child(spin)
-	var m := FindsScript.model(str(c[0]))
+	var is_page := str(c[0]).is_empty()
+	var m: Node3D = _page_model() if is_page else FindsScript.model(str(c[0]))
 	spin.add_child(m)
 	# fit whatever it is into the little window
 	var box := AABB()
@@ -628,15 +636,15 @@ func _next_card() -> void:
 	row.add_child(col)
 	var head := _label(18, Color(0.55, 0.25, 0.7), true)
 	head.add_theme_constant_override("outline_size", 0)
-	head.text = "NEW CURIO!"
+	head.text = "LEDGER PAGE" if is_page else "NEW CURIO!"
 	col.add_child(head)
 	var name_l := _label(30, Color(0.22, 0.14, 0.08), true)
 	name_l.add_theme_constant_override("outline_size", 0)
-	name_l.text = _nice_name(str(c[1]))
+	name_l.text = str(c[1]) if is_page else _nice_name(str(c[1]))
 	col.add_child(name_l)
 	var sub := _label(17, Color(0.32, 0.24, 0.16))
 	sub.add_theme_constant_override("outline_size", 0)
-	sub.text = "Shelf %d of %d   ·   +$%d" % [c[2], c[3], c[4]]
+	sub.text = ("%d of %d pages   ·   read it with [L]" % [c[2], c[3]]) if is_page else ("Shelf %d of %d   ·   +$%d" % [c[2], c[3], c[4]])
 	col.add_child(sub)
 	await get_tree().process_frame
 	var vis := get_viewport().get_visible_rect().size
@@ -650,6 +658,19 @@ func _next_card() -> void:
 	tw.tween_callback(card.queue_free)
 	tw.tween_callback(_next_card)
 	Sfx.play("coin", null, -6.0, 0.0, "SFX", 0.8)
+
+
+## A soggy folded page for the card window.
+static func _page_model() -> Node3D:
+	var n := Node3D.new()
+	var sheet := Build.box_mesh(Vector3(0.16, 0.004, 0.21), Color(0.86, 0.8, 0.62))
+	sheet.rotation = Vector3(0.9, 0.3, 0.15)
+	n.add_child(sheet)
+	for k in 5:
+		var line := Build.box_mesh(Vector3(0.11, 0.0045, 0.006), Color(0.3, 0.22, 0.15))
+		line.position = Vector3(0, 0.002, -0.07 + k * 0.03)
+		sheet.add_child(line)
+	return n
 
 
 static func _xf_to(n: Node3D, root: Node3D) -> Transform3D:
