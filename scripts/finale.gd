@@ -9,6 +9,10 @@ signal finished
 
 const SECONDS := 36.0
 const CREDITS_AT := 17.0
+## townsfolk hurry out at this pace, metres a second
+const WALK_SPEED := 4.0
+## the open front of the chandlery shop, on the quay
+const SHOP_DOOR := Vector3(17.5, 0, 0)
 
 var world: Node3D
 var stats: Array = []
@@ -77,14 +81,24 @@ func _process(delta: float) -> void:
 	# townsfolk out of the doors at five seconds, then hopping about
 	for i in _folk.size():
 		var f := _folk[i]
-		var go: Vector3 = f.get_meta("to")
-		var from: Vector3 = f.get_meta("from")
-		var k := clampf((_t - 5.0 - i * 0.15) / 3.5, 0.0, 1.0)
-		var p := from.lerp(go, k)
-		if k >= 1.0:
+		var path: PackedVector3Array = f.get_meta("path")
+		var walked := maxf(_t - 5.0 - i * 0.15, 0.0) * WALK_SPEED
+		var p := path[path.size() - 1]
+		var heading := Vector3(-1, 0, 0)
+		var arrived := true
+		for j in path.size() - 1:
+			var leg := path[j].distance_to(path[j + 1])
+			if walked < leg:
+				p = path[j].lerp(path[j + 1], walked / maxf(leg, 0.01))
+				heading = path[j + 1] - path[j]
+				arrived = false
+				break
+			walked -= leg
+		if arrived:
 			p.y += absf(sin(_t * 6.0 + i)) * 0.35
 		f.position = p
-		f.look_at(f.position + Vector3(-1, 0, 0) if k >= 1.0 else f.position + (go - from), Vector3.UP)
+		if heading.length() > 0.01:
+			f.look_at(f.position + heading, Vector3.UP)
 	if _agnes_arm != null:
 		_agnes_arm.rotation.z = 2.4 + sin(_t * 7.0) * 0.5
 	if _t >= _next_firework and _t < SECONDS - 3.0:
@@ -138,7 +152,8 @@ func _place_camera(t: float) -> void:
 
 ## Little townsfolk who pour out of the rebuilt buildings onto the quay.
 func _spawn_townsfolk() -> void:
-	var doors := [Vector3(31.8, 0, 15), Vector3(31.4, 0, -15), Vector3(42.4, 0, 15), Vector3(42.9, 0, -1), Vector3(17.5, 0, 0)]
+	# pub, museum, bank, harbour office
+	var doors := [Vector3(31.8, 0, 15), Vector3(31.4, 0, -15), Vector3(42.4, 0, 15), Vector3(42.9, 0, -1)]
 	var coats := [Color(0.7, 0.2, 0.15), Color(0.2, 0.35, 0.6), Color(0.85, 0.7, 0.3), Color(0.3, 0.5, 0.3), Color(0.55, 0.3, 0.5), Color(0.9, 0.9, 0.85)]
 	for i in 18:
 		var f := Node3D.new()
@@ -158,13 +173,22 @@ func _spawn_townsfolk() -> void:
 			arm.position = Vector3(sx * 0.27, 1.1, 0)
 			arm.rotation.z = sx * 2.6
 			f.add_child(arm)
-		var door: Vector3 = doors[i % doors.size()]
-		var from := door + Vector3(0, TownScene.DECK_Y, _rng.randf_range(-0.6, 0.6))
-		var to := Vector3(_rng.randf_range(12.4, 16.0), TownScene.DECK_Y, _rng.randf_range(-20.0, 8.0))
-		if i % 3 == 1:
-			to = Vector3(_rng.randf_range(30.0, 33.5), TownScene.DECK_Y, _rng.randf_range(-12.0, 12.0))
-		f.set_meta("from", from)
-		f.set_meta("to", to)
+		# half come out of the shop onto the quay front; the rest gather in the
+		# lane behind it, walking round the buildings rather than through them
+		var y := Vector3(0, TownScene.DECK_Y, 0)
+		var path := PackedVector3Array()
+		if i % 2 == 0:
+			path.append(SHOP_DOOR + y + Vector3(0, 0, _rng.randf_range(-1.5, 1.5)))
+			path.append(Vector3(_rng.randf_range(12.4, 16.0), 0, _rng.randf_range(-20.0, 3.5)) + y)
+		else:
+			var door: Vector3 = doors[(i / 2) % doors.size()]
+			path.append(door + y + Vector3(0, 0, _rng.randf_range(-0.6, 0.6)))
+			if door.x > 40.0 and door.z > 10.0:
+				# the bank's round the corner from the pub
+				path.append(Vector3(41.8, 0, 10.4) + y)
+			path.append(Vector3(_rng.randf_range(29.8, 31.6), 0, _rng.randf_range(-11.0, 11.0)) + y)
+		f.set_meta("path", path)
+		var from := path[0]
 		f.position = from
 		world.scenery.world_root.add_child(f)
 		_folk.append(f)
