@@ -387,6 +387,9 @@ func _near_play_area(p: Vector3, margin: float) -> bool:
 # --- The barge ------------------------------------------------------------------------
 
 var _custom_barge := false
+var _name_labels: Array[Label3D] = []
+var _barge_name := "The Optimist"
+const HOUSE_NAME_Y := 2.32  # over the wheelhouse's front windows
 
 
 ## The finished hull (with its tyres, rails and name) and plank deck panels in
@@ -537,8 +540,6 @@ func _build_barge() -> void:
 	_build_bunting(barge)
 	_build_deck_clutter(barge)
 
-	if _custom_barge:
-		return  # the name's painted on the model's stern
 	var name_label := Label3D.new()
 	name_label.text = "THE OPTIMIST"
 	name_label.font_size = 110
@@ -548,6 +549,7 @@ func _build_barge() -> void:
 	name_label.rotation.y = PI
 	name_label.modulate = Color(0.95, 0.9, 0.78)
 	barge.add_child(name_label)
+	_name_labels.append(name_label)
 	var port_label := Label3D.new()
 	port_label.text = "SALTMERE HARBOUR"
 	port_label.font_size = 48
@@ -557,6 +559,33 @@ func _build_barge() -> void:
 	port_label.rotation.y = PI
 	port_label.modulate = Color(0.95, 0.9, 0.78)
 	barge.add_child(port_label)
+	# and on a board over the wheelhouse's front windows
+	var board := Label3D.new()
+	board.text = "THE OPTIMIST"
+	board.font_size = 64
+	board.outline_size = 10
+	board.outline_modulate = Color(0.12, 0.2, 0.28)
+	board.pixel_size = 0.005
+	board.width = 600.0
+	board.position = HOUSE_CENTER + Vector3(0, HOUSE_NAME_Y, HOUSE_HALF.y + 0.27)
+	board.modulate = Color(0.98, 0.94, 0.82)
+	board.double_sided = false
+	barge.add_child(board)
+	_name_labels.append(board)
+	set_barge_name(_barge_name)
+
+
+## Paints the crew's name for the barge on the stern and the wheelhouse.
+func set_barge_name(barge_name: String) -> void:
+	_barge_name = barge_name.strip_edges()
+	if _barge_name.is_empty():
+		_barge_name = "The Optimist"
+	for l in _name_labels:
+		if is_instance_valid(l):
+			l.text = _barge_name.to_upper()
+			# long names shrink to fit the stern
+			var big := 110 if l == _name_labels[0] else 64
+			l.font_size = int(big * clampf(14.0 / maxf(_barge_name.length(), 1.0), 0.45, 1.0))
 
 
 ## Lengthens the barge by `extra` metres with a new bow section (0 takes it

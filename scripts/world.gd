@@ -209,6 +209,7 @@ var _last_shot_ms: Dictionary = {}
 var _rack_gun: Node3D
 
 var scenery: Node3D
+var barge_name := "The Optimist"
 var _deck_extra := 0.0
 ## crane boom reach for each barge level
 const BOOM_BY_BARGE := [12.0, 16.0, 20.0]
@@ -400,6 +401,9 @@ func _ready() -> void:
 	else:
 		var loaded := false
 		if not Saves.current_id.is_empty():
+			var meta: Dictionary = Saves.read(Saves.current_id).get("meta", {})
+			barge_name = str(meta.get("name", barge_name))
+			scenery.set_barge_name(barge_name)
 			loaded = _load_from_save()
 		if not loaded:
 			_refresh_salvage()
@@ -1207,6 +1211,7 @@ func _sync_players() -> void:
 			_known_peers[id] = true
 			_upgrades_state.rpc_id(id, upgrades)
 			_radio_state.rpc_id(id, radio_on, radio_track)
+			_barge_name_is.rpc_id(id, barge_name)
 			_ledger_state.rpc_id(id, ledger)
 			_town_state.rpc_id(id, town_funds, landmarks_landed, saltmere_rung, storm_season)
 			_finds_state.rpc_id(id, _finds_seed, _finds_count, _finds_extra, finds.taken_indices())
@@ -2112,6 +2117,12 @@ func _send_field_patch(area: Rect2i) -> void:
 	if area.size.x <= 0 or area.size.y <= 0:
 		return
 	_field_patch.rpc(area, f.patch(area))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _barge_name_is(n: String) -> void:
+	barge_name = n.left(32)
+	scenery.set_barge_name(barge_name)
 
 
 @rpc("authority", "call_remote", "reliable")
