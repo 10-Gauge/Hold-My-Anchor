@@ -80,6 +80,13 @@ const LINES := {
 		"Well, that's the cable buggered. Happy now?",
 		"Heard that go from here. Sounded expensive.",
 	],
+	"spare_fitted": [
+		"Spare's on! Told you that bin'd pay for itself.",
+		"Good as new. Try not to break this one, ya ham-fisted sod.",
+		"Back in business! Who's the clever bugger who packed a spare?",
+		"There. Now ease her up gentle this time, for Christ's sake.",
+		"Last time I pack your spares for you, mind.",
+	],
 	"landed": [
 		"Get in! That's a payday!",
 		"Down she goes, sweet as you like!",

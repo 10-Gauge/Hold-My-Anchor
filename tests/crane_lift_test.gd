@@ -485,9 +485,13 @@ func _sail_phase() -> void:
 				if not world.docked():
 					_finish(false, "didn't end up at the dock")
 					return
-				# upgrades, the shells crate, then the Town Projects plaques and the storm season sign
-				if world._stands.size() != Upgrades.TRACKS.size() + 1 + Town.count() + 1:
-					_finish(false, "shop has %d stands for %d upgrades, shells and the town board" % [world._stands.size(), Upgrades.TRACKS.size()])
+				# upgrades, the spares and shells, then the Town Projects plaques and the storm season sign
+				if world._stands.size() != Upgrades.TRACKS.size() + world.STAND_EXTRAS.size() + Town.count() + 1:
+					_finish(false, "shop has %d stands for %d upgrades, spares, shells and the town board" % [world._stands.size(), Upgrades.TRACKS.size()])
+					return
+				var bin_err := _check_rig_bin()
+				if not bin_err.is_empty():
+					_finish(false, bin_err)
 					return
 				if world.ramp_down:
 					_finish(false, "ramp should be up after sailing")
@@ -660,6 +664,59 @@ func _check_town() -> String:
 	world.money = cash
 	_log("town projects funded, chandlery discount on, bell tower waits for the bell, rope plays the ending")
 	return ""
+
+
+## Stocks the rigging bin at the dock, then fits a spare sling out of it as if
+## one had snapped. Leaves the crew's gear and money as it found them.
+func _check_rig_bin() -> String:
+	var cash: int = world.money
+	var rig_before: int = int(world.upgrades.get("rig", 0))
+	var bin_before: int = int(world.upgrades.get("bin", 0))
+	var crane_before: int = int(world.upgrades.get("crane", 0))
+	world.upgrades["rig"] = 1
+	world.upgrades["bin"] = 0
+	world.upgrades["crane"] = 0
+	world.broken_slings = 0
+	world.spare_slings = 0
+	world.spare_cables = 0
+	world._apply_upgrades()
+	var room: int = world.bin_capacity()
+	var fits: int = room / world.spare_sling_size()
+	var price: int = world.spare_cost("spare_sling")
+	world.money = price * (fits + 1) + world.spare_cost("spare_cable")
+	for i in fits + 1:
+		world.request_buy("spare_sling")
+	var why := ""
+	if world.spare_slings != fits or world.money != price + world.spare_cost("spare_cable"):
+		why = "bin with %d spaces took %d spare slings ($%d left)" % [room, world.spare_slings, world.money]
+	world.request_buy("spare_cable")
+	if why.is_empty() and world.spare_cables != 0:
+		why = "a cable reel went into a full bin"
+	world.spare_slings = 0
+	world.request_buy("spare_cable")
+	if why.is_empty() and (world.spare_cables != 1 or world.bin_load() != world.spare_cable_size()):
+		why = "couldn't buy a spare cable reel for an empty bin"
+	world.spare_cables = 0
+	world.spare_slings = 1
+	world.broken_slings = 1
+	world._apply_upgrades()
+	var short: int = world.crane.max_slings
+	var fitted: bool = world.use_bin(1)
+	if why.is_empty() and (not fitted or world.broken_slings != 0 or world.spare_slings != 0 or world.crane.max_slings != short + 1):
+		why = "spare sling from the bin didn't go on (%d broken, %d spare, %d slings)" % [world.broken_slings, world.spare_slings, world.crane.max_slings]
+	if why.is_empty() and world.use_bin(1):
+		why = "an empty bin fitted something"
+	world.upgrades["rig"] = rig_before
+	world.upgrades["bin"] = bin_before
+	world.upgrades["crane"] = crane_before
+	world.broken_slings = 0
+	world.spare_slings = 0
+	world.spare_cables = 0
+	world._apply_upgrades()
+	world.money = cash
+	if why.is_empty():
+		_log("rigging bin: %d spaces, spares bought at $%d, spare sling fitted" % [room, price])
+	return why
 
 
 ## Buys the mini excavator on the heavy-lift deck, drives it off the bow

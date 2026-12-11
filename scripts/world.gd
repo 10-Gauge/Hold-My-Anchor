@@ -18,6 +18,7 @@ const LedgerMenu := preload("res://scripts/ui/ledger_menu.gd")
 const FinaleScript := preload("res://scripts/finale.gd")
 const JunkHeap := preload("res://scripts/art/junk_heap.gd")
 const StashCrate := preload("res://scripts/art/stash_crate.gd")
+const RigBin := preload("res://scripts/art/rig_bin.gd")
 const DronesScript := preload("res://scripts/drones.gd")
 const WhaleScript := preload("res://scripts/whale.gd")
 const GullsScript := preload("res://scripts/gulls.gd")
@@ -75,7 +76,10 @@ const STAND_SPOTS := [
 	Vector3(23.5, DECK_Y, -6.2), Vector3(23.5, DECK_Y, -3.7), Vector3(23.5, DECK_Y, -1.2), Vector3(23.5, DECK_Y, 1.2),
 	Vector3(23.5, DECK_Y, 3.7), Vector3(23.5, DECK_Y, 6.2), Vector3(27.0, DECK_Y, -6.2), Vector3(27.0, DECK_Y, 6.2),
 	Vector3(27.0, DECK_Y, -4.1), Vector3(27.0, DECK_Y, 4.1),
+	Vector3(20.0, DECK_Y, -1.6), Vector3(20.0, DECK_Y, 1.6), Vector3(25.25, DECK_Y, 0.0),
 ]
+## sold off stands like the upgrades, but you can keep buying them
+const STAND_EXTRAS := ["spare_sling", "spare_cable", "shells"]
 const METAL_KINDS := ["car", "safe", "vending"]
 const BARKS_PECKED := [
 	"A gull just pecked %s right on the noggin!",
@@ -114,6 +118,11 @@ const CABLE_REPAIR_FRAC := 0.2    # of what the crane tier cost
 const CABLE_REPAIR_MIN := 400
 const SLING_REPLACE_FRAC := 0.15  # "lost": buying one back at the dock
 const SLING_REPLACE_MIN := 250
+## spares for the rigging bin cost what a replacement does, bought ahead
+const SPARE_CABLE_FRAC := 0.25
+const SPARE_CABLE_MIN := 600
+const BIN_POS := Vector3(-4.3, DECK_Y, 2.6)  # rigging bin, against the port rail abeam of the drop zone
+const BIN_REACH := 1.35
 const CAB_REACH := 2.2
 const BELL_REACH := 2.3
 const SALVAGE_SLOTS := 3
@@ -287,6 +296,11 @@ var _last_stall_bark_ms := 0
 var break_cost := BREAK_COST
 ## slings snapped and not yet replaced ("lost" only)
 var broken_slings := 0
+## what's in the rigging bin
+var spare_slings := 0
+var spare_cables := 0
+var rig_bin: RigBin
+var _spare_reel_due := false  # host: the cable that's parted is being replaced out of the bin
 var _last_strain_warn_ms := 0
 var _creak_cd := 0.0
 var _said_ms: Dictionary = {}  # host: peer -> when they last shouted something
@@ -358,6 +372,12 @@ func _ready() -> void:
 	add_child(Build.static_collider(Vector3(1.0, 0.7, 1.1), STASH_POS + Vector3(0, 0.35, 0), "StashCollider"))
 	_build_curio_shelves()
 	_build_sea_chest()
+	rig_bin = RigBin.new()
+	rig_bin.name = "RigBin"
+	rig_bin.position = BIN_POS
+	rig_bin.rotation.y = -PI / 2  # front faces +x, into the deck
+	add_child(rig_bin)
+	add_child(Build.static_collider(Vector3(RigBin.SIZE.z, RigBin.SIZE.y, RigBin.SIZE.x), BIN_POS + Vector3(0, RigBin.SIZE.y * 0.5, 0), "RigBinCollider"))
 	drones = DronesScript.new()
 	drones.name = "Drones"
 	drones.world = self
@@ -1002,6 +1022,18 @@ func _update_store() -> void:
 		else:
 			hud.set_tooltip("Shotgun Shells", sbody, "[E] Buy   %s" % UIKit.cash(SHELL_COST) if money >= SHELL_COST else "%s   ·   %s short" % [UIKit.cash(SHELL_COST), UIKit.cash(SHELL_COST - money)])
 		return
+	if look == "spare_sling" or look == "spare_cable":
+		var sling := look == "spare_sling"
+		var what := "A spare sling for the rigging bin on the barge. When one snaps out on the mud, press E at the bin to fit it and carry on." if sling \
+			else "A spare reel of hoist cable for the rigging bin. If the cable parts it goes straight on, with no repair bill. Heavier crane cable takes more room: this one takes %d space%s." % [spare_cable_size(), "" if spare_cable_size() == 1 else "s"]
+		what += "\n\nIn the bin: %s." % bin_summary()
+		var price := spare_cost(look)
+		var why := spare_block_reason(look)
+		var foot := "%s   ·   %s" % [UIKit.cash(price), why]
+		if why.is_empty():
+			foot = "[E] Buy   %s" % UIKit.cash(price) if money >= price else "%s   ·   %s short" % [UIKit.cash(price), UIKit.cash(price - money)]
+		hud.set_tooltip("Spare Sling" if sling else "Spare Cable Reel", what, foot)
+		return
 	var t := Upgrades.track(look)
 	var level := int(upgrades.get(look, 0))
 	var cost := shop_cost(look, level)
@@ -1052,17 +1084,21 @@ func _build_store_stock() -> void:
 		_store.add_child(item)
 		var tag := _stand_tag(spot)
 		_stands.append([id, spot, tag, item])
-	if i < STAND_SPOTS.size():
-		# not an upgrade: a crate of shotgun shells you can keep buying
+	# not upgrades: spares for the rigging bin and shotgun shells
+	for extra: String in STAND_EXTRAS:
+		if i >= STAND_SPOTS.size():
+			break
 		var spot: Vector3 = STAND_SPOTS[i]
+		i += 1
 		_store.add_child(_shop_stand(spot))
 		_store.add_child(Build.static_collider(Vector3(0.8, 0.9, 0.8), spot + Vector3(0, 0.45, 0)))
-		var box := ShopItems.model("shells")
+		var box := ShopItems.model(extra)
 		box.position = spot + Vector3(0, STAND_TOP, 0)
 		box.rotation.y = -PI / 2 + 0.3
+		box.name = "Item_" + extra
 		_store.add_child(box)
 		var tag := _stand_tag(spot)
-		_stands.append(["shells", spot, tag, box])
+		_stands.append([extra, spot, tag, box])
 	# the Town Projects board's plaques work like stands: look and press E
 	for k in Town.count():
 		_stands.append(["town:" + str(Town.PROJECTS[k]["id"]), TownScene.plaque_pos(k) - Vector3(0, 1.15, 0), null, null])
@@ -1100,6 +1136,11 @@ func _refresh_price_tags() -> void:
 		if id == "shells":
 			tag.text = "Shells x%d\n%s" % [SHELL_PACK, UIKit.cash(SHELL_COST)]
 			tag.modulate = Color(0.6, 1.0, 0.6) if money >= SHELL_COST and has_shotgun else Color(1.0, 0.95, 0.85)
+			continue
+		if id == "spare_sling" or id == "spare_cable":
+			var price := spare_cost(id)
+			tag.text = "%s\n%s" % ["Spare Sling" if id == "spare_sling" else "Spare Cable", UIKit.cash(price)]
+			tag.modulate = Color(0.6, 1.0, 0.6) if money >= price and spare_block_reason(id).is_empty() else Color(1.0, 0.95, 0.85)
 			continue
 		var level := int(upgrades.get(id, 0))
 		var cost := shop_cost(id, level)
@@ -1235,8 +1276,8 @@ func _sync_players() -> void:
 				continue
 			_known_peers[id] = true
 			_upgrades_state.rpc_id(id, upgrades)
-			if broken_slings > 0:
-				_rig_state.rpc_id(id, broken_slings)
+			if broken_slings > 0 or spare_slings > 0 or spare_cables > 0:
+				_rig_state.rpc_id(id, broken_slings, spare_slings, spare_cables)
 			_radio_state.rpc_id(id, radio_on, radio_track)
 			_barge_name_is.rpc_id(id, barge_name)
 			_ledger_state.rpc_id(id, ledger)
@@ -1276,6 +1317,8 @@ func _physics_process(delta: float) -> void:
 	crane.snap_enabled = break_cost != "off"
 	crane.server_step(delta)
 	_server_check_snap()
+	if _spare_reel_due and crane.cable_out <= 0.0:
+		_fit_spare_cable("")
 	_server_excavator(delta)
 	_server_field()
 	_server_hook_guiding()
@@ -1602,11 +1645,17 @@ func _server_check_snap() -> void:
 		hook_holder = 0
 		# there's only the one cable, so it's a fee even when slings are lost for good
 		var billed := break_cost == "repair" or break_cost == "lost"
+		# a spare reel in the bin saves the bill
+		_spare_reel_due = billed and spare_cables > 0
+		if _spare_reel_due:
+			billed = false
 		var cable_fee := _charge(_repair_fee("crane", CABLE_REPAIR_FRAC, CABLE_REPAIR_MIN)) if billed else 0
+		var cable_bill := _break_bill(cable_fee, billed, "A new cable", "Crane's out while a new one's reeved.")
+		if _spare_reel_due:
+			cable_bill = "There's a spare reel in the rigging bin: press E there to get it on now."
 		_crane_snap.rpc("cable", hook_at, false)
 		_toast.rpc("The crane cable's parted! The %s %s. %s" % [s.item_name,
-			"is still stuck fast" if s.buried else "dropped like a stone",
-			_break_bill(cable_fee, billed, "A new cable", "Crane's out while a new one's reeved.")])
+			"is still stuck fast" if s.buried else "dropped like a stone", cable_bill])
 		bark(who, "snap_cable", 1.0, true)
 		save_now(false)
 		return
@@ -1628,7 +1677,7 @@ func _server_check_snap() -> void:
 	var billed := not lost and (break_cost == "repair" or break_cost == "lost")
 	if lost:
 		broken_slings += 1
-		_rig_state.rpc(broken_slings)
+		_rig_state.rpc(broken_slings, spare_slings, spare_cables)
 	elif billed:
 		fee = _charge(_repair_fee("rig", SLING_REPAIR_FRAC, SLING_REPAIR_MIN))
 	_crane_snap.rpc("sling", eye, legs >= 2 and not dropped)
@@ -1639,7 +1688,8 @@ func _server_check_snap() -> void:
 		after = "came down with it"
 	var bill := _break_bill(fee, billed, "A new sling", "Rig it again.")
 	if lost:
-		bill = "That sling's gone for good: %d left until you replace it at the dock." % crane.max_slings
+		bill = "That sling's gone for good, %d left. %s" % [crane.max_slings,
+			"Grab a spare from the rigging bin." if spare_slings > 0 else "Replace it at the dock."]
 	_toast.rpc("A sling snapped! The %s %s. %s" % [s.item_name, after, bill])
 	bark(who, "snap_sling", 1.0, true)
 	save_now(false)
@@ -1688,6 +1738,107 @@ func _break_bill(paid: int, billed: bool, what: String, otherwise: String) -> St
 ## What it costs at the dock to replace the slings that have snapped.
 func sling_replace_cost() -> int:
 	return broken_slings * _repair_fee("rig", SLING_REPLACE_FRAC, SLING_REPLACE_MIN)
+
+
+## How many spaces the rigging bin has, and how many are taken.
+func bin_capacity() -> int:
+	return int(Upgrades.value("bin", int(upgrades.get("bin", 0))))
+
+
+func bin_load() -> int:
+	return spare_slings * spare_sling_size() + spare_cables * spare_cable_size()
+
+
+## Bigger gear takes more room in the bin: a spare matches what the crew rig
+## with now, so a chain sling is one space and a spreader set three.
+func spare_sling_size() -> int:
+	return clampi(int(upgrades.get("rig", 0)), 1, 3)
+
+
+## The same for hoist cable: the base cable's one space, twin-ram cable four.
+func spare_cable_size() -> int:
+	return 1 + int(upgrades.get("crane", 0))
+
+
+func bin_summary() -> String:
+	return "%d spare sling%s, %d cable reel%s (%d of %d spaces)" % [spare_slings, "" if spare_slings == 1 else "s",
+		spare_cables, "" if spare_cables == 1 else "s", bin_load(), bin_capacity()]
+
+
+func near_bin(pos: Vector3) -> bool:
+	var flat := pos - BIN_POS
+	flat.y = 0
+	return flat.length() < BIN_REACH and pos.y > DECK_Y - 0.3 and pos.y < DECK_Y + 2.0
+
+
+## What a spare for the bin costs at the dock ("spare_sling" or "spare_cable").
+func spare_cost(kind: String) -> int:
+	var cost := _repair_fee("rig", SLING_REPLACE_FRAC, SLING_REPLACE_MIN) if kind == "spare_sling" \
+		else _repair_fee("crane", SPARE_CABLE_FRAC, SPARE_CABLE_MIN)
+	if town_done("chandlery"):
+		cost = int(roundf(cost * Town.SHOP_DISCOUNT / 10.0)) * 10
+	return cost
+
+
+## Why the shop won't sell a spare just now, money aside ("" if it will).
+func spare_block_reason(kind: String) -> String:
+	if kind == "spare_sling" and int(Upgrades.value("rig", int(upgrades.get("rig", 0)))) <= 1:
+		return "Only the one hook aboard. Buy a sling set first"
+	var room := bin_capacity() - bin_load()
+	var need := spare_sling_size() if kind == "spare_sling" else spare_cable_size()
+	if room <= 0:
+		return "The rigging bin's full (%d of %d)" % [bin_load(), bin_capacity()]
+	if room < need:
+		return "Needs %d spaces in the bin, there's %d" % [need, room]
+	return ""
+
+
+## Host only: a sailor's gone to the rigging bin. A spare reel goes on if
+## the cable's out, else a spare sling takes the place of a snapped one.
+## False if there was nothing in it worth fitting.
+func use_bin(id: int) -> bool:
+	var who := Net.player_name(id)
+	if crane.cable_out > 0.0 and _spare_reel_due:
+		_fit_spare_cable(who)
+		bark(id, "spare_fitted", 1.0, true)
+		return true
+	if broken_slings > 0 and spare_slings > 0:
+		broken_slings -= 1
+		spare_slings -= 1
+		_rig_state.rpc(broken_slings, spare_slings, spare_cables)
+		var left := "%d left in the bin" % spare_slings if spare_slings > 0 else "that was the last one"
+		_toast.rpc("%s fitted a spare sling from the bin. %d sling%s to work with, %s." % [who, crane.max_slings, "" if crane.max_slings == 1 else "s", left])
+		_fx.rpc("bin", BIN_POS + Vector3(0, 0.6, 0))
+		bark(id, "spare_fitted", 1.0, true)
+		save_now(false)
+		return true
+	return false
+
+
+## Host only: tells a sailor poking about in the bin what's in there.
+func _bin_report(id: int) -> void:
+	if crane.cable_out > 0.0:
+		_private_toast.rpc_id(id, "No spare cable reel in the bin. They're reeving a new one the slow way.")
+	elif broken_slings > 0:
+		_private_toast.rpc_id(id, "%d sling%s snapped and no spares in the bin. Harbour Supply Co. sells them." % [broken_slings, "" if broken_slings == 1 else "s"])
+	else:
+		_private_toast.rpc_id(id, "The rigging bin: %s. Nothing needs replacing." % bin_summary())
+
+
+## Host only: the spare reel out of the bin goes on the crane. With a sailor
+## at the bin it's on right away; otherwise once the crew gets round to it.
+func _fit_spare_cable(who: String) -> void:
+	_spare_reel_due = false
+	spare_cables = maxi(spare_cables - 1, 0)
+	_rig_state.rpc(broken_slings, spare_slings, spare_cables)
+	if who.is_empty():
+		_toast.rpc("The spare cable reel's on. No bill this time, but that's one less in the bin (%d left)." % spare_cables)
+	else:
+		crane.cable_fitted()
+		_cable_back.rpc()
+		_toast.rpc("%s reeved the spare cable from the bin. Crane's back in business (%d reel%s left)." % [who, spare_cables, "" if spare_cables == 1 else "s"])
+	_fx.rpc("bin", BIN_POS + Vector3(0, 0.6, 0))
+	save_now(false)
 
 
 func _sling_limit() -> float:
@@ -1840,6 +1991,8 @@ func _apply_upgrades() -> void:
 	crane.max_slings = maxi(int(Upgrades.value("rig", int(upgrades.get("rig", 0)))) - broken_slings, 1)
 	crane.level_assist = int(upgrades.get("rig", 0)) >= 3
 	drones.set_level(int(upgrades.get("drone", 0)))
+	if rig_bin != null:
+		rig_bin.set_contents(spare_slings, spare_cables, bin_capacity())
 	var barge_lvl := clampi(int(upgrades.get("barge", 0)), 0, BOOM_BY_BARGE.size() - 1)
 	crane.boom_max = BOOM_BY_BARGE[barge_lvl]
 	var extra := float(Upgrades.value("barge", barge_lvl)) - BARGE_SIZE.z
@@ -1960,6 +2113,9 @@ func request_interact() -> void:
 		_use_medkit(id)
 		return
 
+	if near_bin(p.global_position) and use_bin(id):
+		return
+
 	if p.hand_position().distance_to(RACK_POS) < RACK_REACH or p.global_position.distance_to(RACK_POS) < RACK_REACH:
 		if not has_shotgun:
 			_private_toast.rpc_id(id, "An empty gun rack. Somebody must've lost a gun in the metal junk out there...")
@@ -2010,6 +2166,8 @@ func request_interact() -> void:
 	if _try_rig(id, hand):
 		return
 	if hand.distance_to(crane.hook.global_position) > HOOK_REACH:
+		if near_bin(p.global_position):
+			_bin_report(id)
 		return
 	if crane.cable_out > 0.0:
 		_private_toast.rpc_id(id, "That hook's not on anything. Give them a moment to reeve the new cable.")
@@ -2463,6 +2621,25 @@ func request_buy(track_id: String) -> void:
 		_fx.rpc("buy", _buyer_fx_pos())
 		save_now(false)
 		return
+	if track_id == "spare_sling" or track_id == "spare_cable":
+		var why := spare_block_reason(track_id)
+		if not why.is_empty():
+			_private_toast.rpc_id(_sender(), why + ".")
+			return
+		var price := spare_cost(track_id)
+		if money < price:
+			return
+		money -= price
+		if track_id == "spare_sling":
+			spare_slings += 1
+		else:
+			spare_cables += 1
+		_rig_state.rpc(broken_slings, spare_slings, spare_cables)
+		_toast.rpc("%s bought a spare %s for the rigging bin (%d of %d spaces). -%s" % [Net.player_name(_sender()),
+			"sling" if track_id == "spare_sling" else "cable reel", bin_load(), bin_capacity(), UIKit.cash(price)])
+		_fx.rpc("buy", _buyer_fx_pos())
+		save_now(false)
+		return
 	if track_id == "rig" and broken_slings > 0:
 		# snapped slings get replaced before there's any talk of better ones
 		var bill := sling_replace_cost()
@@ -2471,7 +2648,7 @@ func request_buy(track_id: String) -> void:
 		money -= bill
 		_toast.rpc("%s replaced %d snapped sling%s. -%s" % [Net.player_name(_sender()), broken_slings, "" if broken_slings == 1 else "s", UIKit.cash(bill)])
 		broken_slings = 0
-		_rig_state.rpc(broken_slings)
+		_rig_state.rpc(broken_slings, spare_slings, spare_cables)
 		_fx.rpc("buy", _buyer_fx_pos())
 		save_now(false)
 		return
@@ -2820,6 +2997,12 @@ func _fx(kind: String, pos: Vector3) -> void:
 			Sfx.play("bell", pos, 2.0, 0.0)
 		"clunk":
 			Sfx.play("clunk", pos, -2.0)
+		"bin":
+			# rummaging in the rigging bin
+			Sfx.play("clunk", pos, -3.0, 0.05, "SFX", 0.8)
+			Sfx.play("chain", pos, -4.0, 0.1, "SFX", 1.2)
+			if rig_bin != null:
+				rig_bin.rattle()
 		"clank":
 			# a spade on rusty metal
 			Sfx.play("clunk", pos, -4.0, 0.1, "SFX", 1.7)
@@ -3013,9 +3196,17 @@ func _upgrades_state(levels: Dictionary) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _rig_state(broken: int) -> void:
+func _rig_state(broken: int, slings: int, cables: int) -> void:
 	broken_slings = broken
+	spare_slings = slings
+	spare_cables = cables
 	_apply_upgrades()
+
+
+## The new cable went on early: joiners stop drawing the frayed end.
+@rpc("authority", "call_remote", "reliable")
+func _cable_back() -> void:
+	crane.cable_out = 0.0
 
 
 ## A sling or the hoist cable letting go, for everyone to see and hear.
@@ -3921,6 +4112,8 @@ func get_save_data() -> Dictionary:
 		"tide_number": tide_number,
 		"upgrades": upgrades,
 		"broken_slings": broken_slings,
+		"spare_slings": spare_slings,
+		"spare_cables": spare_cables,
 		"crane": {"yaw": crane.yaw, "boom": crane.boom_length, "rope": crane.rope_length},
 		"salvage": items,
 		"site": sail_to if sailing() else site,
@@ -3990,6 +4183,8 @@ func _load_from_save() -> bool:
 	for k in saved_upgrades.keys():
 		upgrades[str(k)] = int(saved_upgrades[k])
 	broken_slings = maxi(int(w.get("broken_slings", 0)), 0)
+	spare_slings = maxi(int(w.get("spare_slings", 0)), 0)
+	spare_cables = maxi(int(w.get("spare_cables", 0)), 0)
 
 	var c: Dictionary = w.get("crane", {})
 	if not c.is_empty():
@@ -4326,6 +4521,11 @@ func _update_hud() -> void:
 				lines.append("%s  %s%s" % ["ABOUT TO GO" if crane.strain >= CraneScript.STRAIN_WARN else "STRAIN", "#".repeat(pips), "-".repeat(10 - pips)])
 		elif crane.cable_out > 0.0:
 			lines.append("CABLE PARTED\nNew hook in %d s" % int(ceilf(crane.cable_out)))
+			if spare_cables > 0:
+				lines.append("Spare reel in the bin: [E] there fits it now")
+		if broken_slings > 0:
+			lines.append("%d SLING%s DOWN\n%s" % [broken_slings, "" if broken_slings == 1 else "S",
+				"spare in the rigging bin" if spare_slings > 0 else "replace at the dock"])
 		hud.set_crane("\n".join(lines), crane.stalled or crane.strain >= CraneScript.STRAIN_WARN or crane.cable_out > 0.0, true)
 	else:
 		hud.set_crane("", false)
@@ -4365,6 +4565,13 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 			if shells >= SHELLS_MAX:
 				return "You can't carry any more shells (%d)." % shells
 			return "[E] Buy %d shotgun shells for %s (you have %d)" % [SHELL_PACK, UIKit.cash(SHELL_COST), shells] if money >= SHELL_COST else "Need %s for shells" % UIKit.cash(SHELL_COST)
+		if stand == "spare_sling" or stand == "spare_cable":
+			var spare := "spare sling" if stand == "spare_sling" else "spare cable reel"
+			var why := spare_block_reason(stand)
+			if not why.is_empty():
+				return why + "."
+			var price := spare_cost(stand)
+			return "[E] Buy a %s for the rigging bin for %s" % [spare, UIKit.cash(price)] if money >= price else "Need %s for a %s" % [UIKit.cash(price), spare]
 		if stand != "":
 			var level := int(upgrades.get(stand, 0))
 			var cost := shop_cost(stand, level)
@@ -4382,6 +4589,11 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		if int(health.get(my_id, MAX_HEALTH)) >= MAX_HEALTH:
 			return "The first-aid box. You're fit as a fiddle."
 		return "[E] Patch yourself up (%s)" % UIKit.cash(MEDKIT_COST)
+	if near_bin(pos):
+		if crane.cable_out > 0.0 and spare_cables > 0:
+			return "[E] Reeve the spare cable reel onto the crane now"
+		if broken_slings > 0 and spare_slings > 0:
+			return "[E] Fit a spare sling (%d snapped, %d in the bin)" % [broken_slings, spare_slings]
 	if hand0.distance_to(RACK_POS) < RACK_REACH or pos.distance_to(RACK_POS) < RACK_REACH:
 		if not has_shotgun:
 			return "An empty gun rack. Something out in the metal junk might fit it."
@@ -4433,6 +4645,10 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		if hook_holder == my_id:
 			return "Guiding the hook. Walk it to a hook point.   [E] Let go"
 		return "[E] Grab the hook and guide it"
+	if near_bin(pos):
+		if broken_slings > 0:
+			return "The rigging bin. %d sling%s snapped and no spares left: buy more at the harbour dock." % [broken_slings, "" if broken_slings == 1 else "s"]
+		return "The rigging bin: %s. Stock it at Harbour Supply Co." % bin_summary()
 	var grab := targeted_find(me)
 	if grab >= 0:
 		if my_bag_count >= bag_capacity():

@@ -1118,6 +1118,12 @@ func part_cable() -> void:
 	show_cable_out()
 
 
+## Host: a new cable's gone on ahead of time; the hook's back next tick.
+func cable_fitted() -> void:
+	if cable_out > 0.0:
+		cable_out = 0.001
+
+
 ## Every peer: the rope's drawn as a stub off the boom for the time it's out.
 func show_cable_out() -> void:
 	cable_out = CABLE_OUT_SECONDS

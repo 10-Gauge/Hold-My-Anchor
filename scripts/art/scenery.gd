@@ -1045,7 +1045,8 @@ func _build_wheelhouse(barge: Node3D) -> void:
 	var band := Build.cylinder_mesh(0.31, 0.25, Color(0.85, 0.25, 0.15), 10)
 	band.position = Vector3(-1.0, WALL_H + 1.1, 0.6)
 	house.add_child(band)
-	house.add_child(_smoke(Vector3(-1.0, WALL_H + 1.5, 0.6)))
+	# from just inside the mouth of the funnel
+	house.add_child(_smoke(Vector3(-1.0, WALL_H + 0.9, 0.6)))
 	# horn and radio mast
 	var mast := Build.cylinder_mesh(0.04, 2.2, Color(0.3, 0.3, 0.3), 6)
 	mast.position = Vector3(1.0, WALL_H + 1.2, -0.8)
@@ -1107,7 +1108,7 @@ func _smoke(pos: Vector3) -> CPUParticles3D:
 	curve.add_point(Vector2(1, 3.2))
 	p.scale_amount_curve = curve
 	var grad := Gradient.new()
-	grad.offsets = PackedFloat32Array([0.0, 0.06, 0.35, 1.0])
+	grad.offsets = PackedFloat32Array([0.0, 0.04, 0.35, 1.0])
 	grad.colors = PackedColorArray([Color(0.09, 0.09, 0.09, 0.0), Color(0.12, 0.115, 0.11, 0.75),
 		Color(0.3, 0.29, 0.28, 0.45), Color(0.62, 0.61, 0.6, 0.0)])
 	p.color_ramp = grad

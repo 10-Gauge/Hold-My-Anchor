@@ -2,6 +2,8 @@ class_name ShopItems
 ## The stock on display at Harbour Supply Co. One model per upgrade track,
 ## built to sit on top of a display stand (origin at the bottom centre).
 
+const RigBin := preload("res://scripts/art/rig_bin.gd")
+
 static func model(id: String, tier: int = 1) -> Node3D:
 	# modelled display pieces, one per tier; fall back to a lower tier's, then
 	# to the built one
@@ -24,7 +26,61 @@ static func model(id: String, tier: int = 1) -> Node3D:
 		"shells": return _shells()
 		"tank": return _jerrycan()
 		"excavator": return _excavator()
+		"bin": return _bin(tier)
+		"spare_sling": return _spare_sling()
+		"spare_cable": return _spare_reel()
 	return _book("???", Color(0.4, 0.4, 0.4))
+
+
+## The deck locker in miniature, with more in it the bigger the one on offer.
+static func _bin(tier: int) -> Node3D:
+	var m := Node3D.new()
+	var bin := RigBin.new()
+	bin.set_contents(mini(tier * 2, RigBin.MAX_SLINGS), mini(tier, RigBin.MAX_REELS), 0)
+	bin.scale = Vector3.ONE * 0.58
+	bin.rotation.y = PI  # its front is -z, the stand's is +z
+	m.add_child(bin)
+	return m
+
+
+## One sling, coiled and tagged, the way it goes in the bin.
+static func _spare_sling() -> Node3D:
+	var m := Node3D.new()
+	for k in 3:
+		var turn := Build.torus_mesh(0.14 - k * 0.03, 0.22 - k * 0.035, Color(0.45, 0.45, 0.47), 16)
+		turn.material_override = Build.mat(Color(0.45, 0.45, 0.47), 0.45, 0.7)
+		turn.position.y = 0.04 + k * 0.05
+		turn.scale.y = 0.8
+		m.add_child(turn)
+	var hook := Build.torus_mesh(0.035, 0.07, Color(1.0, 0.76, 0.08), 10)
+	hook.position = Vector3(0.1, 0.2, 0.04)
+	hook.rotation = Vector3(0.5, 0, 0.3)
+	m.add_child(hook)
+	var tag := Build.box_mesh(Vector3(0.1, 0.004, 0.06), Props.WHITE_PAINT)
+	tag.position = Vector3(-0.2, 0.05, 0.14)
+	tag.rotation.y = 0.5
+	m.add_child(tag)
+	return m
+
+
+## A small reel of hoist cable chocked on the stand.
+static func _spare_reel() -> Node3D:
+	var m := Node3D.new()
+	for sx in [-0.15, 0.15]:
+		var flange := Build.cylinder_mesh(0.24, 0.035, Props.WOOD, 16)
+		flange.rotation.z = PI / 2
+		flange.position = Vector3(sx, 0.24, 0)
+		m.add_child(flange)
+	var cable := Build.cylinder_mesh(0.18, 0.27, Color(0.5, 0.5, 0.52), 16)
+	cable.material_override = Build.mat(Color(0.5, 0.5, 0.52), 0.35, 0.8, Build.Pattern.ROPE)
+	cable.rotation.z = PI / 2
+	cable.position.y = 0.24
+	m.add_child(cable)
+	for sz in [-0.2, 0.2]:
+		var chock := Build.box_mesh(Vector3(0.36, 0.06, 0.08), Props.WOOD_DARK)
+		chock.position = Vector3(0, 0.03, sz)
+		m.add_child(chock)
+	return m
 
 
 static func _excavator() -> Node3D:
