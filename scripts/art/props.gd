@@ -315,7 +315,7 @@ static func medkit() -> Node3D:
 	# a proper first-aid tin hung on the wall, lid facing +x
 	var n := Node3D.new()
 	var box := Kit.make_centered(PH + "medical_box/medical_box.gltf", 0.52)
-	box.rotation.z = -PI / 2
+	box.rotation = Vector3(-PI / 2, 0, -PI / 2)  # lid out, lettering level
 	n.add_child(box)
 	return n
 
