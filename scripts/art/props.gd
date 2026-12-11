@@ -283,30 +283,15 @@ static func gull() -> Node3D:
 
 ## An old double-barrelled shotgun, rusty as anything. Points down -z.
 static func shotgun() -> Node3D:
+	# held at the grip (origin), muzzle pointing down -z
 	var n := Node3D.new()
-	var stock := Build.box_mesh(Vector3(0.07, 0.11, 0.34), WOOD_DARK)
-	stock.position = Vector3(0, -0.04, 0.2)
-	stock.rotation.x = -0.18
-	n.add_child(stock)
-	var grip := Build.box_mesh(Vector3(0.06, 0.08, 0.18), WOOD)
-	grip.position = Vector3(0, 0.0, -0.02)
-	n.add_child(grip)
-	var action := Build.box_mesh(Vector3(0.075, 0.07, 0.12), RUST_DARK, 0.6)
-	action.position = Vector3(0, 0.02, -0.12)
-	n.add_child(action)
-	for sx in [-1, 1]:
-		var barrel := Build.cylinder_mesh(0.018, 0.62, RUST, 8)
-		barrel.material_override = Build.mat(RUST, 0.7, 0.3, Build.Pattern.RUST)
-		barrel.rotation.x = PI / 2
-		barrel.position = Vector3(sx * 0.019, 0.04, -0.48)
-		n.add_child(barrel)
-	var fore := Build.box_mesh(Vector3(0.06, 0.04, 0.22), WOOD)
-	fore.position = Vector3(0, 0.0, -0.32)
-	n.add_child(fore)
-	# a bit of rope where the sling used to be
-	var sling := Build.torus_mesh(0.012, 0.04, ROPE, 8)
-	sling.position = Vector3(0, -0.06, 0.08)
-	n.add_child(sling)
+	var ps := Kit.scene("res://models/quaternius/shotgun.gltf")
+	if ps == null:
+		return n
+	var gun := ps.instantiate() as Node3D
+	gun.rotation.y = -PI / 2
+	gun.scale = Vector3.ONE * 0.75
+	n.add_child(gun)
 	return n
 
 

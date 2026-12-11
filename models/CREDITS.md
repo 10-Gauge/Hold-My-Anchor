@@ -35,3 +35,9 @@ and roughness flattened so they sit with the rest of the art.
 - models/polyhaven/metal_jerrycan - Metal Jerrycan
 - models/polyhaven/ocean_buoy - Ocean Buoy
 - models/polyhaven/medical_box - Medical Box
+
+## Quaternius (CC0)
+
+https://quaternius.com - Toon Shooter Game Kit, public domain (CC0).
+
+- models/quaternius/shotgun.gltf - Shotgun
