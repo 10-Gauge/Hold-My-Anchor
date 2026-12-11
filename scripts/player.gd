@@ -118,7 +118,7 @@ func _process(delta: float) -> void:
 	# knocked flat: tip over backwards with stars going round
 	_knock_k = move_toward(_knock_k, 1.0 if knocked else 0.0, delta * (3.0 if knocked else 2.0))
 	if _model != null:
-		_model.rotation.x = -_knock_k * 1.45
+		_model.rotation.x = _knock_k * 1.45
 		_model.position.y = -_knock_k * 0.25
 	if _stars != null:
 		_stars.visible = _knock_k > 0.5
@@ -161,7 +161,7 @@ func add_necklace() -> void:
 	_model.set_meta("necklace", true)
 	var n := Node3D.new()
 	n.position = Vector3(0, 0.72, -0.12)
-	_model.torso.add_child(n)
+	_model.wear_round_neck(n)
 	for k in 9:
 		var a := lerpf(-1.1, 1.1, k / 8.0)
 		var bead := Build.sphere_mesh(0.03, Color(0.3, 0.55, 0.65) if k % 2 == 0 else Color(0.85, 0.75, 0.5), 6)
@@ -275,7 +275,7 @@ func add_splat() -> void:
 		return
 	_splat = Node3D.new()
 	_splat.position = Vector3(0.05, 0.5, 0.02)
-	_model.head.add_child(_splat)
+	_model.wear_on_hat(_splat)
 	var blob := Build.sphere_mesh(0.13, Color(0.97, 0.97, 0.92), 10)
 	blob.scale = Vector3(1.2, 0.45, 1.0)
 	_splat.add_child(blob)

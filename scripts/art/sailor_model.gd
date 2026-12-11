@@ -57,6 +57,7 @@ var _fidget := 0
 var _fidget_k := -1.0
 var _fidget_wait := 8.0
 var _peg_leg := false
+var _body: SailorBody
 
 
 ## peg: 1 forces a peg leg, 0 forbids one, -1 leaves it to chance.
@@ -78,6 +79,14 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 	if peg >= 0:
 		_peg_leg = peg == 1
 	var belly_peek := rng.randf() < 0.4 and not overalls
+	_body = SailorBody.create(seed_value, _peg_leg, look, first_person)
+	if _body != null:
+		# a modelled sailor: the joints below only carry the pose
+		_peg_leg = _body.peg
+		_build_joints()
+		add_child(_body)
+		_blink_t = rng.randf_range(1.0, 4.0)
+		return
 
 	# --- legs and boots (hip and knee joints) ---
 	for sx in [-1, 1]:
@@ -563,6 +572,47 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 
 ## Oilskin bib and braces: flat straps hugging the jumper from the bib, over
 ## the shoulders, down to the back. Parented to the belly so they wobble with it.
+## Bare joints for a modelled sailor, in the same places as the built one's.
+func _build_joints() -> void:
+	var joint := func(parent: Node3D, pos: Vector3) -> Node3D:
+		var n := Node3D.new()
+		n.position = pos
+		parent.add_child(n)
+		return n
+	leg_l = joint.call(self, Vector3(-0.17, 0.5, 0))
+	leg_r = joint.call(self, Vector3(0.17, 0.5, 0))
+	knee_l = joint.call(leg_l, Vector3(0, -0.2, 0))
+	knee_r = joint.call(leg_r, Vector3(0, -0.2, 0))
+	torso = joint.call(self, Vector3(0, 0.5, 0))
+	_belly = joint.call(torso, Vector3(0, 0.32, -0.04))
+	arm_l = joint.call(torso, Vector3(-0.44, 0.66, -0.02))
+	arm_r = joint.call(torso, Vector3(0.44, 0.66, -0.02))
+	elbow_l = joint.call(arm_l, Vector3(-0.02, -0.25, 0))
+	elbow_r = joint.call(arm_r, Vector3(0.02, -0.25, 0))
+	head = joint.call(torso, Vector3(0, 0.84, -0.02))
+	_mouth = joint.call(head, Vector3(0, 0.02, -0.32))
+
+
+## Hangs something round the sailor's neck (made to the built sailor's size).
+func wear_round_neck(n: Node3D) -> void:
+	if _body == null:
+		torso.add_child(n)
+		return
+	n.scale = Vector3.ONE * 0.5
+	n.position = Vector3(0, -0.06, 0.01)
+	_body.neck_spot().add_child(n)
+
+
+## Sticks something to the top of whatever's on the sailor's head.
+func wear_on_hat(n: Node3D) -> void:
+	if _body == null:
+		head.add_child(n)
+		return
+	n.scale = Vector3.ONE * 0.45
+	n.position = Vector3(0.015, 0.0, 0.0)
+	_body.hat_top().add_child(n)
+
+
 func _add_overall_straps(col: Color) -> void:
 	# the jumper ellipsoid in belly space
 	var c := Vector3(0, 0.08, 0)
@@ -1064,3 +1114,5 @@ func animate(delta: float, walk: float, phase: float, dig_k: float, yaw: float, 
 		_blink_t = randf_range(1.5, 5.0)
 	for e in _eyes:
 		e.scale.y = lerpf(e.scale.y, lid, 1.0 - exp(-40.0 * delta))
+	if _body != null:
+		_body.follow(self, delta, dig_k, _seat_k, _air_k, _ko_k)
