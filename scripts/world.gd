@@ -5238,6 +5238,7 @@ func _process(delta: float) -> void:
 	_sync_site_progress()
 	if scenery != null:
 		_show_site_tells()
+		_size_wake()
 	if scenery != null and (scenery.site != _marks_site or _vis_pos.distance_to(_marks_pos) > 0.5):
 		_marks_pos = _vis_pos
 		_show_key_marks()
@@ -5680,6 +5681,16 @@ const DOCK_JOBS := [
 ]
 
 var vessel := VESSEL_BARGE
+
+
+## The wake comes off whichever boat she's in: the barge's own, or a dinghy's
+## or fishing boat's, scaled to its hull.
+func _size_wake() -> void:
+	if VESSELS.has(vessel):
+		var b: Dictionary = VESSELS[vessel]
+		scenery.set_hull(float(b["half_x"]), float(b["z0"]), float(b["z1"]))
+	else:
+		scenery.set_hull(4.9, -8.1, 7.6)
 var _vessel_built := false
 var _small_boat: Node3D
 var _barge_kit: Array[Node] = []
@@ -5873,6 +5884,8 @@ func _apply_vessel() -> void:
 	_vessel_built = true
 	var big := vessel == VESSEL_BARGE
 	for n in _barge_kit:
+		if not is_instance_valid(n):
+			continue  # a splash or burst that was about when the kit was gathered
 		if not n.has_meta("kit_mode"):
 			n.set_meta("kit_mode", n.process_mode)
 			n.set_meta("kit_shown", (n as Node3D).visible)
