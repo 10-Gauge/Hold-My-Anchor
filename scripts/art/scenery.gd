@@ -672,6 +672,7 @@ static func _hazard_paint(at: Vector3, length: float, width: float, along_z: boo
 	d.size = Vector3(length, 0.3, width)
 	d.upper_fade = 0.05
 	d.lower_fade = 0.05
+	d.normal_fade = 0.6
 	d.position = at
 	if along_z:
 		d.rotation.y = PI / 2
