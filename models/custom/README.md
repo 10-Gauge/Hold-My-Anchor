@@ -18,6 +18,7 @@ the pieces that move.
 | ships_wheel | foot of the stand | helmsman at +z | `Wheel` spins about its own z |
 | crane_hook | throat of the hook | | rope joins at y = 0.95 |
 | crane | base, y = 0 | boom -z | `Turret` turns about y. `Boom2` to `Boom5` and `Tip` slide along -z, see below. The cab is an empty shell for the seat, sticks and needles |
+| crane_cab | same origin as the game's `Cab` node, floor at y = 0.1 | operator faces -z | `StickL` and `StickR` tilt about their feet. Dials are printed for the game's needles, with empty sockets for the two lamps; the fish hangs from the roof as before |
 | excavator | ground under the turntable | +z | `House` turns about y; `Boom`, `Stick`, `Bucket` turn about x; nested in that order |
 | drone_orange, _blue, _red, _green | bucket rim | -z | `Rotor0`-`Rotor3` spin about y, `Claw` swings, `Eye` slides, `Light` blinks, `Loot` (inside `Claw`) shows when it's carrying |
 | whale | belly, y = 0 | -z | `FinL` (-x), `FinR` (+x), `BrowL`, `BrowR`, `Tail`; show one of `MouthHappy` / `MouthGlum` |
