@@ -53,6 +53,9 @@ func _run() -> void:
 	if "--walk" in OS.get_cmdline_user_args():
 		await _walk_only()
 		return
+	if "--strain" in OS.get_cmdline_user_args():
+		await _strain_only()
+		return
 	if "--city" in OS.get_cmdline_user_args():
 		await _city_only()
 		return
@@ -495,6 +498,130 @@ func _run() -> void:
 
 ## The late game: both Saltmere sites, every landmark out of the mud, the
 ## harbour town before and after it's rebuilt, and frames from the ending.
+## The crane's instrument cluster and the glow on overworked gear, with the
+## pull and the strain meter set by hand: from the operator's seat, close up
+## on chain and on wire, and the pocket gauge a deckhand sees.
+func _strain_only() -> void:
+	main.call("_start_host")
+	await _wait(2.0)
+	var world: Node = main.get("world")
+	if world == null:
+		print("screenshot: world never started")
+		get_tree().quit(1)
+		return
+	_stage(world)
+	await _wait(1.0)
+	var crane = world.crane
+	var car = world.salvage[0]
+	var me = world.local_player()
+	var my_id: int = me.peer_id
+	world.upgrades["rig"] = 1
+	world.upgrades["crane"] = 2
+	world._apply_upgrades()
+	car.preset_dig(0.9)
+	car.rigged = [2, 3]
+	crane.attach(car)
+	var ring: Vector3 = car.hook_position_global()
+	var base: Vector3 = crane.global_position
+	var flat := Vector3(ring.x - base.x, 0, ring.z - base.z)
+	crane.yaw = atan2(-flat.x, -flat.z)
+	crane.boom_length = clampf(flat.length(), 4.0, crane.boom_max)
+	crane.rope_length = crane.tip_global().y - ring.y - 0.3
+	crane.reset_hook()
+	crane.hook.global_position = ring
+	await _wait(0.5)
+	# from here the numbers are ours: nothing steps the crane
+	world.set_physics_process(false)
+	car.freeze = true
+	crane.hook.freeze = true
+	crane.operator_id = my_id
+	var cam := Camera3D.new()
+	cam.fov = 40
+	world.add_child(cam)
+	var limit: float = car.sling_limit_kg(car.rigged.size())
+	var set_pull := func(kg: float, strain: float, stalled: bool, list: float) -> void:
+		crane.tension_kg = kg
+		crane.strain = strain
+		crane.stalled = stalled
+		world.load_list = list
+		crane.list_deg = list
+	var close_up := func(shot: String) -> void:
+		var hook_at: Vector3 = crane.hook.global_position
+		var side := Vector3(cos(crane.yaw), 0, -sin(crane.yaw))
+		me.visible = false
+		world.hud.visible = false
+		cam.global_position = hook_at + side * 3.4 + Vector3(0, 0.5, 0) + Vector3(-side.z, 0, side.x) * 1.2
+		cam.look_at(hook_at + Vector3(0, -0.45, 0), Vector3.UP)
+		cam.make_current()
+		await _wait(0.8)
+		await _capture(shot)
+		cam.global_position = hook_at + side * 9.0 + Vector3(0, 3.0, 0) + Vector3(-side.z, 0, side.x) * 4.0
+		cam.look_at(hook_at + Vector3(0, 2.0, 0), Vector3.UP)
+		await _wait(0.5)
+		await _capture(shot + "_cable")
+		world.hud.visible = true
+		me.visible = true
+		me.camera.make_current()
+
+	car.slop_kg = 0.0
+	# a steady lift, well inside everything
+	set_pull.call(limit * 0.55, 0.0, false, 0.6)
+	await _wait(1.0)
+	await _capture("01_gauge_steady")
+	# over the slings' working load, winch stalled, barge leaning
+	set_pull.call(limit * 1.35, 0.42, true, 3.1)
+	await _wait(1.5)
+	await _capture("02_gauge_strained")
+	await close_up.call("03_chain_strained")
+	# the same on the dash in the cab
+	var screen: Node3D = crane._screen
+	var seat: Basis = crane.turret.global_transform.basis
+	world.hud.visible = false
+	cam.fov = 55
+	cam.global_position = screen.global_position + seat * Vector3(0.0, 0.2, 0.75)
+	cam.look_at(screen.global_position + seat * Vector3(0, -0.12, 0), Vector3.UP)
+	cam.make_current()
+	await _wait(0.6)
+	await _capture("03b_cab_dash_strained")
+	cam.fov = 40
+	world.hud.visible = true
+	me.camera.make_current()
+	# and right at the end of it
+	set_pull.call(limit * 1.85, 0.9, true, 4.4)
+	await _wait(1.5)
+	await _capture("04_gauge_about_to_go")
+	await close_up.call("05_chain_about_to_go")
+	# what a deckhand by the load sees
+	crane.operator_id = 901
+	await _wait(0.3)
+	me.global_position = Vector3(5.5, 0.1, -10.0)
+	me.look_at(Vector3(car.global_position.x, 2.0, car.global_position.z), Vector3.UP)
+	me.rotation.x = 0
+	me.rotation.z = 0
+	me.camera.make_current()
+	await _wait(1.5)
+	await _capture("06_pocket_gauge_on_deck")
+	# four wire legs, and a crane big enough that they're the weak link
+	world.upgrades["rig"] = 2
+	world.upgrades["crane"] = 3
+	world._apply_upgrades()
+	car.rigged = [2, 3, 0, 1]
+	car.refresh_visuals()
+	crane.operator_id = my_id
+	limit = car.sling_limit_kg(4)
+	set_pull.call(limit * 1.8, 0.85, true, 1.0)
+	await _wait(1.5)
+	await _capture("07_gauge_four_slings")
+	await close_up.call("08_wire_about_to_go")
+	# off the load chart, a sling lost
+	world.broken_slings = 1
+	crane.boom_length = crane.boom_max
+	set_pull.call(crane.rated_kg() * 1.1, 0.0, true, 2.8)
+	await _wait(1.5)
+	await _capture("09_gauge_too_far_out")
+	get_tree().quit(0)
+
+
 func _city_only() -> void:
 	main.call("_start_host")
 	await _wait(2.0)

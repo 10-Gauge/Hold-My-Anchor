@@ -17,6 +17,7 @@ extends Node3D
 
 const RopeSim := preload("res://scripts/rope_sim.gd")
 const RopeEnv := preload("res://scripts/rope_env.gd")
+const StressShader := preload("res://shaders/stress.gdshader")
 
 const MAST_HEIGHT := 6.0
 const BOOM_MIN := 4.0
@@ -162,6 +163,26 @@ var _whip_prev := PackedVector3Array()
 var _whip_seg := 0.3
 var _whip_t := 0.0
 var _whip_draw: MultiMeshInstance3D
+## How hard the gear's being worked, for showing on the steel itself: 0 is
+## comfortably inside the working load, about 0.25 right at it, and 1 is the
+## moment before it parts. Worked out on every peer from the pull and the
+## strain meter, both of which come over the wire.
+var cable_heat := 0.0
+var sling_heat := 0.0
+## The same for each rigged sling, in the order the load lists them: the ones
+## nearest the load's centre of mass carry the most, and the hottest is the
+## one that goes.
+var leg_heats := PackedFloat32Array()
+var _heat_kg := 0.0
+var _hook_coat: ShaderMaterial
+var _hook_meshes: Array[MeshInstance3D] = []
+var _hook_heat := -1.0
+var _rope_heat_drawn := 0.0
+var _screen_bar: MeshInstance3D
+var _screen_bar_mat: StandardMaterial3D
+var _screen_pips: Array[MeshInstance3D] = []
+const CABLE_COAT_SPANS := 12  # the tight rope's drawn in this many when it's glowing
+const SCREEN_BAR_W := 0.5
 
 
 func _ready() -> void:
@@ -264,11 +285,16 @@ func _ready() -> void:
 	var spans := MultiMesh.new()
 	spans.transform_format = MultiMesh.TRANSFORM_3D
 	spans.mesh = strand
+	spans.use_custom_data = true
 	spans.instance_count = ROPE_POINTS * ROPE_BENDS
 	spans.visible_instance_count = 0
 	_rope_draw = MultiMeshInstance3D.new()
 	_rope_draw.multimesh = spans
 	_rope_draw.material_override = Build.mat(Color(0.15, 0.13, 0.1))
+	var cable_coat := ShaderMaterial.new()
+	cable_coat.shader = StressShader
+	cable_coat.set_shader_parameter("per_instance", true)
+	_rope_draw.material_overlay = cable_coat
 	_rope_draw.custom_aabb = AABB(Vector3.ONE * -200.0, Vector3.ONE * 400.0)
 	_rope_draw.top_level = true
 	add_child(_rope_draw)
@@ -289,6 +315,10 @@ func _ready() -> void:
 	hook.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	_hook_visual = _build_hook_block()
 	hook.add_child(_hook_visual)
+	_hook_coat = ShaderMaterial.new()
+	_hook_coat.shader = StressShader
+	for part in _hook_visual.find_children("*", "MeshInstance3D", true, false):
+		_hook_meshes.append(part as MeshInstance3D)
 	var shape := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
 	sphere.radius = 0.3
@@ -910,6 +940,36 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 	_screen.rotation.x = -0.25
 	_screen.text = "NO LOAD"
 	cab.add_child(_screen)
+	# and under the words, the strain meter: a lit bar that fills toward a
+	# red end stop, with a row of pips to read it against
+	var lit := func(size: Vector3, color: Color, energy: float) -> MeshInstance3D:
+		var mi := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = size
+		mi.mesh = box
+		# flat colour, like the lettering on the screen
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = color * energy
+		m.albedo_color.a = 1.0
+		mi.material_override = m
+		return mi
+	var bar_home := Node3D.new()
+	bar_home.position = bezel_box.position + Vector3(0, -0.105, 0.012)
+	bar_home.rotation.x = -0.25
+	cab.add_child(bar_home)
+	var track := lit.call(Vector3(SCREEN_BAR_W + 0.02, 0.034, 0.012), Color(0.04, 0.05, 0.04), 1.0) as MeshInstance3D
+	bar_home.add_child(track)
+	_screen_bar = lit.call(Vector3(SCREEN_BAR_W, 0.02, 0.004), Color(0.45, 1.0, 0.5), 1.0) as MeshInstance3D
+	_screen_bar.position = Vector3(0, 0, 0.008)
+	_screen_bar_mat = _screen_bar.material_override
+	bar_home.add_child(_screen_bar)
+	for k in 11:
+		var tall := 0.03 if k == 6 or k == 10 else 0.012
+		var pip := lit.call(Vector3(0.004, tall, 0.004), Color(1.0, 0.35, 0.3) if k >= 6 else Color(0.45, 1.0, 0.5), 0.8) as MeshInstance3D
+		pip.position = Vector3((k / 10.0 - 0.5) * SCREEN_BAR_W, 0.0, 0.011)
+		bar_home.add_child(pip)
+		_screen_pips.append(pip)
 	# a mug of something, and a sign nobody obeys
 	var mug := Build.cylinder_mesh(0.04, 0.09, Color(0.85, 0.85, 0.8), 10)
 	mug.position = Vector3(0.52, 1.07, -0.45)
@@ -951,8 +1011,9 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 	cab_light.position = Vector3(0, 1.85, 0)
 	cab.add_child(cab_light)
 	# the modelled cab has its own screen surround
-	var keep: Array = [lamp, go_lamp, _screen]
+	var keep: Array = [lamp, go_lamp, _screen, track, _screen_bar]
 	keep.append_array(_dial_tags)
+	keep.append_array(_screen_pips)
 	_use_custom_cab(cab, first, keep)
 
 
@@ -1000,12 +1061,24 @@ func _animate_cab(delta: float) -> void:
 	_sticks[1].rotation.x = lerpf(_sticks[1].rotation.x, -reel * 0.4, t)
 	var st := lift_status()
 	var gauge := func(k: float) -> float: return 2.2 - clampf(k, 0.0, 1.2) * 3.6
-	_needles[0].rotation.y = lerpf(_needles[0].rotation.y, gauge.call(st["load_k"]), t)
+	# the load needle chatters against its pin as the gear's overworked
+	var now := Time.get_ticks_msec() / 1000.0
+	var chatter := (sin(now * 61.0) + sin(now * 37.0 + 1.3)) * 0.06 * clampf(strain * 1.5, 0.0, 1.0)
+	_needles[0].rotation.y = lerpf(_needles[0].rotation.y, gauge.call(st["load_k"]), t) + chatter
 	_needles[1].rotation.y = lerpf(_needles[1].rotation.y, gauge.call(st["stuck_k"]), t)
 	_needles[2].rotation.y = lerpf(_needles[2].rotation.y, gauge.call(st["sling_k"]), t)
-	var blink := fmod(Time.get_ticks_msec() / 250.0, 2.0) < 1.0
+	# everything that flashes does it faster once it's about to go
+	var about := strain >= STRAIN_WARN
+	var blink := fmod(Time.get_ticks_msec() / (125.0 if about else 250.0), 2.0) < 1.0
 	var level: int = st["level"]
-	_stall_lamp_mat.emission_energy_multiplier = 3.0 if (level == 2 and blink) or (stalled and blink) else 0.0
+	_stall_lamp_mat.emission_energy_multiplier = 3.0 if (level == 2 and blink) or (stalled and blink) else (4.0 if about and blink else 0.0)
+	if _screen_bar != null:
+		var fill := clampf(strain, 0.0, 1.0)
+		_screen_bar.visible = fill > 0.01
+		_screen_bar.scale.x = maxf(fill, 0.01)
+		_screen_bar.position.x = (fill - 1.0) * SCREEN_BAR_W * 0.5
+		var hue := Color(0.45, 1.0, 0.5).lerp(Color(1.0, 0.75, 0.25), smoothstep(0.15, 0.5, fill)).lerp(Color(1.0, 0.3, 0.25), smoothstep(0.5, 0.75, fill))
+		_screen_bar_mat.albedo_color = hue if not about or blink else hue.darkened(0.45)
 	_go_lamp_mat.emission = Color(0.2, 0.9, 0.3) if level == 0 else Color(1.0, 0.65, 0.1)
 	_go_lamp_mat.emission_energy_multiplier = 0.0 if attached == null else (2.0 if level == 0 else (2.5 if blink else 0.3))
 	if _screen != null and st["text"] != _screen_text:
@@ -1117,6 +1190,56 @@ func lift_status() -> Dictionary:
 		if not was.is_empty():
 			out["fix"] = "%s\n%s" % [out["fix"], was]
 	return out
+
+
+## Everything the operator's instrument cluster draws (see CraneGauge), in
+## one go: the pull against the working and breaking loads of whatever's
+## weakest, the strain meter, the slings, the load chart and the barge's list.
+func gauge_state() -> Dictionary:
+	var st := lift_status()
+	var work := rated_kg()
+	var parts_at := capacity_kg * CABLE_BREAK_FACTOR
+	var rigged := 0
+	var needed := 0
+	var points := 0
+	var balance := -1.0
+	var mud := 0.0
+	var s := attached
+	if s != null and s.has_method("sling_break_kg"):
+		rigged = (s.get("rigged") as Array).size()
+		points = (s.get("points") as Array).size()
+		var n := maxi(rigged, 1)
+		var wll: float = s.call("sling_limit_kg", n)
+		if not is_inf(wll):
+			work = minf(work, wll)
+			parts_at = minf(parts_at, float(s.call("sling_break_kg", n)))
+			needed = int(s.call("slings_needed"))
+			if s.call("is_long"):
+				needed = maxi(needed, 2)
+		else:
+			needed = 1
+		balance = s.call("balance")
+		mud = s.get("slop_kg")
+	var head := ""
+	if cable_out > 0.0:
+		head = "CABLE PARTED"
+	elif strain >= STRAIN_WARN:
+		head = "EASE OFF!"
+	elif stalled:
+		head = "WINCH STALLED"
+	elif not (st["fix"] as String).is_empty():
+		head = "STRAINED" if strain > 0.03 else ("WON'T LIFT YET" if int(st["level"]) >= 2 else "STEADY NOW")
+	return {
+		"load_kg": maxf(tension_kg, 0.0), "work_kg": work, "break_kg": parts_at, "cap_kg": capacity_kg,
+		"rated_kg": rated_kg(), "strain": strain, "warn": STRAIN_WARN, "stalled": stalled,
+		"level": st["level"], "head": head, "fix": st["fix"], "weak": weak_link(),
+		"attached": attached != null, "slings": max_slings, "rigged": rigged, "needed": needed, "points": points,
+		"leg_heats": leg_heats, "sling_heat": sling_heat, "cable_heat": cable_heat,
+		"list_deg": list_deg, "list_caution": BargeMotion.LIST_CAUTION, "list_warn": BargeMotion.LIST_WARN,
+		"boom": boom_length, "boom_min": BOOM_MIN, "boom_max": boom_max, "rope": rope_length,
+		"full_radius": float(CHART_FULL_RADIUS[counterweight]),
+		"balance": balance, "mud_kg": mud, "cable_out": cable_out,
+	}
 
 
 func _say(out: Dictionary, level: int, text: String, fix: String) -> void:
@@ -1252,6 +1375,80 @@ func _overload(kg: float) -> Vector2:
 func weak_link() -> String:
 	var over := _overload(maxf(tension_kg, 1.0))
 	return "sling" if over.y > over.x else "cable"
+
+
+## Heat of a piece of gear (see cable_heat) from its share of its working
+## load, how far it is toward breaking (0..1), and how much of the strain
+## meter is its doing.
+static func _heat_of(load_k: float, over: float, strained: float) -> float:
+	return clampf(smoothstep(0.85, 1.0, load_k) * 0.22 + clampf(over, 0.0, 1.0) * 0.3 + strained * 0.5, 0.0, 1.0)
+
+
+## Every peer, every frame: how hot the cable, the slings and each leg are.
+func _update_heat(delta: float) -> void:
+	var kg := maxf(tension_kg, 0.0) if cable_out <= 0.0 else 0.0
+	# the pull bounces about; the glow follows a steadier idea of it
+	_heat_kg = lerpf(_heat_kg, kg, 1.0 - exp(-delta / 0.25))
+	kg = _heat_kg
+	var worn := strain if cable_out <= 0.0 else 0.0
+	var over := _overload(kg)
+	var sling_first := over.y > over.x
+	cable_heat = _heat_of(kg / maxf(capacity_kg, 1.0), over.x, worn * (0.2 if sling_first else 1.0))
+	sling_heat = 0.0
+	leg_heats.resize(0)
+	if attached == null or not attached.has_method("sling_break_kg"):
+		return
+	var pts: Array = attached.call("rig_points_global")
+	var n := maxi(pts.size(), 1)
+	var wll: float = attached.call("sling_limit_kg", n)
+	if is_inf(wll):
+		return
+	var gap := maxf(float(attached.call("sling_break_kg", n)) - wll, 1.0)
+	sling_heat = _heat_of(kg / wll, over.y, worn * (1.0 if sling_first else 0.2))
+	# each leg's share: more the nearer it is to being straight over the
+	# centre of mass, and more again the flatter it runs
+	var com: Vector3 = attached.call("center_of_mass_global")
+	var top := hook.global_position
+	var shares := PackedFloat32Array()
+	var mean := 0.0
+	for p: Vector3 in pts:
+		var off := p - com
+		off.y = 0.0
+		var run := top - p
+		var upright := clampf(run.y / maxf(run.length(), 0.01), 0.45, 1.0)
+		var share := 1.0 / ((off.length() + 0.35) * upright)
+		shares.append(share)
+		mean += share / n
+	var most := 0
+	for i in shares.size():
+		shares[i] = clampf(shares[i] / maxf(mean, 0.0001), 0.7, 1.4)
+		if shares[i] > shares[most]:
+			most = i
+	for i in shares.size():
+		var leg_kg := kg * shares[i]
+		var mine := 1.0 if i == most else 0.35
+		leg_heats.append(_heat_of(leg_kg / wll, (leg_kg - wll) / gap, worn * mine * (1.0 if sling_first else 0.2)))
+
+
+## Hands the heat on to whatever draws the gear.
+func _show_heat() -> void:
+	for i in Rigging.MAX_LEGS + 2:
+		_rigging.leg_heat[i] = leg_heats[i] if i < mini(leg_heats.size(), Rigging.MAX_LEGS) else (sling_heat if i >= Rigging.MAX_LEGS else 0.0)
+	_rigging.ring_heat = sling_heat
+	# the block takes the cable's pull, and with one sling it is the sling
+	# (a big lump of iron: it only ever gets to a dull red)
+	var block := minf(maxf(cable_heat, sling_heat if leg_heats.size() < 2 else sling_heat * 0.6) * 0.7, 0.46)
+	if absf(block - _hook_heat) > 0.004:
+		_hook_heat = block
+		_hook_coat.set_shader_parameter("heat", block)
+		for part in _hook_meshes:
+			part.material_overlay = _hook_coat if block > 0.01 else null
+
+
+## Heat `u` of the way up the hoist cable from the block to the boom tip:
+## worst where it turns into the block and over the sheave.
+func _cable_heat_at(u: float, length: float) -> float:
+	return cable_heat * (0.7 + 0.3 * maxf(exp(-u * length / 1.0), exp(-(1.0 - u) * length / 0.7)))
 
 
 ## Winch speed (as a share of full) while it's hauling past the working load:
@@ -1563,12 +1760,25 @@ func _span_xf(a: Vector3, b: Vector3) -> Transform3D:
 
 func _draw_rope(a: Vector3, b: Vector3) -> void:
 	var mm := _rope_draw.multimesh
+	var reach := a.distance_to(b)
 	if _rope.taut or _rope.count < 3:
-		mm.set_instance_transform(0, _span_xf(a, b))
-		mm.visible_instance_count = 1
+		if cable_heat < 0.01:
+			mm.set_instance_transform(0, _span_xf(a, b))
+			mm.set_instance_custom_data(0, Color(0, 0, 0, 0))
+			mm.visible_instance_count = 1
+			return
+		# glowing: in pieces, so the heat can pool at the block and the sheave
+		for k in CABLE_COAT_SPANS:
+			var u0 := float(k) / CABLE_COAT_SPANS
+			var u1 := float(k + 1) / CABLE_COAT_SPANS
+			mm.set_instance_transform(k, _span_xf(a.lerp(b, u0), a.lerp(b, u1)))
+			mm.set_instance_custom_data(k, Color(_cable_heat_at(u0, reach), _cable_heat_at(u1, reach), fposmod(k * 0.618, 1.0), 1.0))
+		mm.visible_instance_count = CABLE_COAT_SPANS
+		_rope_heat_drawn = cable_heat
 		return
-	if _rope.asleep() and mm.visible_instance_count > 1:
+	if _rope.asleep() and mm.visible_instance_count > 1 and absf(cable_heat - _rope_heat_drawn) < 0.01:
 		return
+	_rope_heat_drawn = cable_heat
 	var at := _rope.pos
 	var last := _rope.count - 1
 	var n := 0
@@ -1577,16 +1787,20 @@ func _draw_rope(a: Vector3, b: Vector3) -> void:
 		var q := at[i + 1]
 		var before := at[i - 1] if i > 0 else p * 2.0 - q
 		var after := at[i + 2] if i + 1 < last else q * 2.0 - p
+		var warm := _cable_heat_at((i + 0.5) / last, reach)
+		var coat := Color(warm, warm, fposmod(i * 0.618, 1.0), 0.0)
 		# how far it'd bow out from a straight span between these two
 		var bow := (p + q - before - after) * 0.0625
 		if bow.length_squared() < 0.00001:
 			mm.set_instance_transform(n, _span_xf(p, q))
+			mm.set_instance_custom_data(n, coat)
 			n += 1
 			continue
 		var from := p
 		for k in range(1, ROPE_BENDS + 1):
 			var to := p.cubic_interpolate(q, before, after, float(k) / ROPE_BENDS)
 			mm.set_instance_transform(n, _span_xf(from, to))
+			mm.set_instance_custom_data(n, coat)
 			from = to
 			n += 1
 	mm.visible_instance_count = n
@@ -1657,6 +1871,8 @@ func _process(delta: float) -> void:
 	_block_take = move_toward(_block_take, take, 2.5 * delta) if _block_set else take
 	_block_set = true
 	_step_whip(delta)
+	_update_heat(delta)
+	_show_heat()
 	if cable_out > 0.0:
 		# parted: a frayed end swinging off the boom, and nothing to the block
 		if not multiplayer.is_server():
@@ -1665,6 +1881,7 @@ func _process(delta: float) -> void:
 		var swing := 0.35 * exp(-(CABLE_OUT_SECONDS - cable_out) * 0.6)
 		var loose := tip + Vector3(sin(sway) * swing, -CABLE_STUB, cos(sway * 0.8) * swing)
 		_rope_draw.multimesh.set_instance_transform(0, _span_xf(loose, tip))
+		_rope_draw.multimesh.set_instance_custom_data(0, Color(0, 0, 0, 0))
 		_rope_draw.multimesh.visible_instance_count = 1
 		_rope.fresh = true
 		_animate_cab(delta)

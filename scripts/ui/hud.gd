@@ -3,6 +3,7 @@ extends CanvasLayer
 ## signals, toasts and the end-of-tide report.
 
 const FindsScript := preload("res://scripts/finds.gd")
+const CraneGaugeScript := preload("res://scripts/ui/crane_gauge.gd")
 
 var _money: Label
 var _hauls: Label
@@ -26,6 +27,10 @@ var _hint_panel: PanelContainer
 var _crane_panel: PanelContainer
 const CRANE_FONT := 23
 var _crane_label: RichTextLabel
+var _gauge: CraneGaugeScript
+var _danger: ColorRect
+var _danger_k := 0.0
+var _danger_want := 0.0
 var _signal: Label
 var _toasts: VBoxContainer
 var _report: PanelContainer
@@ -57,6 +62,27 @@ var _card_busy := false
 
 func _ready() -> void:
 	layer = 1
+
+	# red creeping in round the edge of the screen when the crane's about to
+	# let go; under everything else
+	_danger = ColorRect.new()
+	_danger.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_danger.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var edge := ShaderMaterial.new()
+	edge.shader = Shader.new()
+	edge.shader.code = """shader_type canvas_item;
+uniform float amount = 0.0;
+uniform float beat = 0.0;
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	// squarer than a circle, so it hugs the corners of a wide screen
+	float d = pow(pow(abs(p.x), 3.0) + pow(abs(p.y), 3.0), 1.0 / 3.0);
+	float rim = smoothstep(0.8, 1.12, d);
+	COLOR = vec4(0.75, 0.06, 0.02, rim * amount * (0.24 + 0.14 * beat));
+}"""
+	_danger.material = edge
+	_danger.visible = false
+	add_child(_danger)
 
 	# money and crew, top left
 	var tl := UIKit.vbox(0)
@@ -242,6 +268,13 @@ func _ready() -> void:
 	_crane_label = _rich(CRANE_FONT)
 	_crane_panel.add_child(_crane_label)
 
+	# the crane's instruments, bottom right over the bag
+	_gauge = CraneGaugeScript.new()
+	_gauge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_gauge.offset_right = -20.0
+	_gauge.offset_bottom = -74.0
+	add_child(_gauge)
+
 	# bag, bottom right
 	_bag_panel = _pill()
 	_bag_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -337,6 +370,12 @@ func _process(delta: float) -> void:
 	_left.modulate = _left.modulate.lerp(Color.WHITE, 1.0 - exp(-4.0 * delta))
 	_money.modulate = _money.modulate.lerp(Color.WHITE, 1.0 - exp(-4.0 * delta))
 	_flash.color.a = move_toward(_flash.color.a, 0.0, delta * 1.2)
+	_danger_k = move_toward(_danger_k, _danger_want, delta * (3.0 if _danger_want > _danger_k else 1.5))
+	_danger.visible = _danger_k > 0.005
+	if _danger.visible:
+		var edge := _danger.material as ShaderMaterial
+		edge.set_shader_parameter("amount", _danger_k)
+		edge.set_shader_parameter("beat", 0.5 + 0.5 * sin(_t * 7.0))
 	_update_feed(delta)
 	if _full_bar.visible:
 		_full_bar.modulate = Color(1, 1, 1).lerp(Color(1.25, 1.1, 1.0), 0.5 + 0.5 * sin(_t * 5.0))
@@ -794,6 +833,17 @@ func set_crane(text: String, stalled: bool, on_left := false) -> void:
 	_set_rich(_crane_label, text, CRANE_FONT)
 	_crane_panel.visible = not text.is_empty()
 	_crane_label.add_theme_color_override("default_color", Color(1, 0.55, 0.45) if stalled else UIKit.TEXT)
+
+
+## The crane's instrument cluster (see CraneGauge.set_state). pocket: the
+## small one, for hands near the lift who aren't at the sticks.
+func set_crane_gauge(state: Dictionary, pocket := false) -> void:
+	_gauge.set_state(state, pocket)
+
+
+## 0..1: how hard the edge of the screen glows red.
+func set_danger(k: float) -> void:
+	_danger_want = clampf(k, 0.0, 1.0)
 
 
 func show_signal(who: String, text: String) -> void:

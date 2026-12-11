@@ -14,6 +14,7 @@ extends Node3D
 
 const RopeSim := preload("res://scripts/rope_sim.gd")
 const RopeEnv := preload("res://scripts/rope_env.gd")
+const Stress := preload("res://shaders/stress.gdshader")
 
 # the hook's bowl, measured off crane_hook.glb: the middle of the steel the ring
 # loops round, and how thick that steel is
@@ -85,6 +86,20 @@ var _bar_drop := 0.5
 var _bar_flip := 1.0
 var _bar_pitch := 0.0
 
+## How hard each leg is being worked, 0 (well inside its working load) to 1
+## (about to part): the legs first, then the pair that holds the bar up. Set
+## before string_up; the steel shows it (see stress.gdshader).
+var leg_heat := PackedFloat32Array()
+## The same for the ring everything hangs off, and the bar and its clamps.
+var ring_heat := 0.0
+var _heat_mats := {}   # piece -> its stress coat
+var _heat_was := {}    # piece -> [heat, ends] last given to it
+var _hot_spots: Array = []  # [where, heat] at each end of each leg, this frame
+var _sparks: CPUParticles3D
+var _spark_t := 0.0
+var _strand_heat := 0.0
+const SPARKS_FROM := 0.78  # heat at which the steel starts shedding sparks
+
 
 func _init() -> void:
 	for i in MAX_LEGS + 2:
@@ -99,6 +114,7 @@ func _init() -> void:
 	_rests.resize(MAX_LEGS + 2)
 	_seen.resize(MAX_LEGS + 2)
 	_seen.fill(-10)
+	leg_heat.resize(MAX_LEGS + 2)
 	_feet.resize(MAX_LEGS)
 	_offs.resize(MAX_LEGS)
 	_frames.resize(LEG_POINTS)
@@ -136,18 +152,86 @@ func _ready() -> void:
 	# a loose wire is drawn a span at a time
 	_strands = _run_of(kit, "Wire", (MAX_LEGS * (LEG_POINTS - 1) + 2 * (STAY_POINTS - 1)) * STRAND_BENDS)
 	kit.free()
+	_build_sparks()
+
+
+## Bright flecks spat off whatever's nearest to letting go.
+func _build_sparks() -> void:
+	_sparks = CPUParticles3D.new()
+	var fleck := QuadMesh.new()
+	fleck.size = Vector2(0.028, 0.028)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.albedo_color = Color(2.2, 1.6, 0.8)
+	fleck.material = mat
+	_sparks.mesh = fleck
+	_sparks.amount = 14
+	_sparks.lifetime = 0.55
+	_sparks.randomness = 0.6
+	_sparks.direction = Vector3.UP
+	_sparks.spread = 75.0
+	_sparks.initial_velocity_min = 0.5
+	_sparks.initial_velocity_max = 1.8
+	_sparks.gravity = Vector3(0, -6.0, 0)
+	_sparks.scale_amount_min = 0.5
+	_sparks.scale_amount_max = 1.3
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(1.0, 0.98, 0.8, 1.0))
+	ramp.set_color(1, Color(1.0, 0.3, 0.05, 0.0))
+	ramp.add_point(0.45, Color(1.0, 0.7, 0.2, 1.0))
+	_sparks.color_ramp = ramp
+	_sparks.emitting = false
+	_sparks.visible = true
+	add_child(_sparks)
+
+
+func _coat(per_instance: bool, mesh: Mesh) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = Stress
+	m.set_shader_parameter("per_instance", per_instance)
+	if mesh != null:
+		var box := mesh.get_aabb()
+		m.set_shader_parameter("y_from", box.position.y)
+		m.set_shader_parameter("y_to", box.position.y + maxf(box.size.y, 0.001))
+	return m
+
+
+## Shows a piece and tints it. ends: cooler through the middle of its length.
+func _warm(mi: MeshInstance3D, heat: float, ends := 0.0) -> void:
+	var m: ShaderMaterial = _heat_mats.get(mi)
+	if m == null:
+		return
+	var was: Array = _heat_was.get(mi, [-1.0, -1.0])
+	if absf(float(was[0]) - heat) < 0.002 and is_equal_approx(float(was[1]), ends):
+		return
+	_heat_was[mi] = [heat, ends]
+	m.set_shader_parameter("heat", heat)
+	m.set_shader_parameter("ends_hot", ends)
+	# no second coat drawn at all while it's cold
+	mi.material_overlay = m if heat > 0.01 else null
+
+
+## Heat at a spot `u` of the way along a leg worked at `heat`: worst where it
+## bears on its fittings, easing off through the middle.
+static func _along(heat: float, u: float) -> float:
+	return heat * (0.72 + 0.28 * pow(absf(u * 2.0 - 1.0), 1.5))
 
 
 func _run_of(kit: Node3D, piece: String, most: int) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = (kit.find_child(piece, true, false) as MeshInstance3D).mesh
+	mm.use_custom_data = true
 	mm.instance_count = most
 	mm.visible_instance_count = 0
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	# they move every frame and never sit at the origin
 	mmi.custom_aabb = AABB(Vector3.ONE * -200.0, Vector3.ONE * 400.0)
+	mmi.material_overlay = _coat(true, mm.mesh)
 	add_child(mmi)
 	return mmi
 
@@ -157,6 +241,7 @@ func _piece(kit: Node3D, piece: String) -> MeshInstance3D:
 	var part := kit.find_child(piece, true, false) as MeshInstance3D
 	if part != null:
 		mi.mesh = part.mesh
+		_heat_mats[mi] = _coat(false, part.mesh)
 	mi.visible = false
 	add_child(mi)
 	return mi
@@ -168,8 +253,9 @@ func _piece(kit: Node3D, piece: String) -> MeshInstance3D:
 ## would be if every leg were tight; leave it out and the legs are tight.
 func string_up(hook: Transform3D, eyes: Array, wire: bool, with_bar: bool, apex := Vector3.INF, delta := 1.0 / 60.0) -> void:
 	for c in get_children():
-		if c != _links and c != _strands:
+		if c != _links and c != _strands and c != _sparks:
 			(c as Node3D).visible = false
+	_hot_spots.clear()
 	_stamp += 1
 	_link_n = 0
 	_strand_n = 0
@@ -195,6 +281,22 @@ func string_up(hook: Transform3D, eyes: Array, wire: bool, with_bar: bool, apex 
 		_bar_pitch = 0.0
 	_links.multimesh.visible_instance_count = _link_n
 	_strands.multimesh.visible_instance_count = _strand_n
+	_spit_sparks(delta)
+
+
+## Sparks jump from one overworked fitting to another, a burst at a time.
+func _spit_sparks(delta: float) -> void:
+	var hot: Array = _hot_spots.filter(func(h: Array) -> bool: return float(h[1]) >= SPARKS_FROM)
+	if hot.is_empty():
+		_sparks.emitting = false
+		_spark_t = 0.0
+		return
+	_spark_t -= delta
+	if _spark_t <= 0.0 or not _sparks.emitting:
+		var pick: Array = hot.pick_random()
+		_sparks.global_position = pick[0]
+		_spark_t = lerpf(0.5, 0.12, inverse_lerp(SPARKS_FROM, 1.0, float(pick[1])))
+	_sparks.emitting = true
 
 
 func _string(hook: Transform3D, eyes: Array, wire: bool, with_bar: bool) -> void:
@@ -208,6 +310,7 @@ func _string(hook: Transform3D, eyes: Array, wire: bool, with_bar: bool) -> void
 	if _pass != MEASURE:
 		_ring.visible = true
 		_ring.global_transform = ring
+		_warm(_ring, ring_heat)
 	# what each leg hangs on
 	var tops: Array[Transform3D] = []
 	tops.resize(eyes.size())
@@ -313,6 +416,7 @@ func _hang_bar(ring: Transform3D, pts: Array, mid: Vector3, tops: Array[Transfor
 		run = run.rotated(side, -_bar_pitch)
 		up = run.cross(side)
 	var shown := _pass != MEASURE
+	_warm(_bar, ring_heat * 0.6)
 	_bar.visible = shown
 	_bar.global_transform = Transform3D(Basis(-side, up, run * half * 2.0), bar)
 	# a clamp's own axes, and the same turned so an eye's hole runs along z
@@ -322,6 +426,7 @@ func _hang_bar(ring: Transform3D, pts: Array, mid: Vector3, tops: Array[Transfor
 		var sgn := 1.0 if e == 0 else -1.0
 		var at := bar + run * half * sgn
 		_clamps[e].visible = shown
+		_warm(_clamps[e], ring_heat * 0.85)
 		_clamps[e].global_transform = Transform3D(held, at)
 		var foot := _ring_foot(ring, sgn * flip * LEG_GAP * 0.5)
 		_leg(MAX_LEGS + e, foot, Transform3D(eye, at + up * BAR_EYE), BAR_HOLE, true)
@@ -347,6 +452,7 @@ func _hang_bar(ring: Transform3D, pts: Array, mid: Vector3, tops: Array[Transfor
 			drop = MID_EYE
 			hole = MID_HOLE
 			_mid_clamp.visible = shown
+			_warm(_mid_clamp, ring_heat * 0.85)
 			_mid_clamp.global_transform = Transform3D(held, at)
 		var under := Transform3D(eye, at - up * drop)
 		legs.sort_custom(func(a: int, b: int) -> bool: return (pts[a] - pts[b]).dot(run) < 0.0)
@@ -471,18 +577,22 @@ func _loose_leg(i: int, top: Transform3D, eye: Transform3D, hole: float, wire: b
 		_wire_ends[i].global_transform = Transform3D(end.scaled_local(Vector3.ONE * k), bite.origin - up * SHACKLE_BITE * k)
 		_tops[i].visible = true
 		_tops[i].global_transform = Transform3D(_hung(-down, from.basis.z).scaled_local(Vector3.ONE * k), from.origin - down * WIRE_EYE * k)
+		_warm(_wire_ends[i], leg_heat[i])
+		_warm(_tops[i], leg_heat[i])
 		for j in last:
+			_strand_heat = _along(leg_heat[i], (j + 0.5) / last)
 			_bent_strand(at[j - 1] if j > 0 else at[0] * 2.0 - at[1], at[j], at[j + 1], at[j + 2] if j + 1 < last else at[last] * 2.0 - at[last - 1])
 	else:
 		_ends[i].visible = true
 		_ends[i].global_transform = Transform3D(end, bite.origin - up * HOOK_BITE)
-		_drape_links(sim, from, end, flex)
+		_warm(_ends[i], leg_heat[i])
+		_drape_links(sim, from, end, flex, leg_heat[i])
 	return true
 
 
 ## Chain links down a slack leg. Same count, spacing and quarter turns as
 ## _chain gives the leg pulled tight, only following the bends.
-func _drape_links(sim: RopeSim, from: Transform3D, end: Basis, total: float) -> void:
+func _drape_links(sim: RopeSim, from: Transform3D, end: Basis, total: float, heat := 0.0) -> void:
 	var at := sim.pos
 	var last := sim.count - 1
 	var gap := total - LINK_IN * 2.0
@@ -519,6 +629,8 @@ func _drape_links(sim: RopeSim, from: Transform3D, end: Basis, total: float) -> 
 		var along := clampf((s - start) / maxf(_lens[span], 0.0001), 0.0, 1.0)
 		var turn := twist * (1.0 - float(j) / n) + (PI * 0.5 if (n - j) % 2 == 0 else 0.0)
 		mm.set_instance_transform(_link_n, Transform3D(Basis(f.y, turn) * f, at[span].lerp(at[span + 1], along)))
+		var warm := _along(heat, float(j) / n)
+		mm.set_instance_custom_data(_link_n, Color(warm, warm, fposmod(_link_n * 0.618, 1.0), 0.0))
 		_link_n += 1
 
 
@@ -559,6 +671,7 @@ func _strand(p: Vector3, q: Vector3) -> void:
 	x = x.normalized()
 	# a touch over length, so there's no daylight at the bends
 	mm.set_instance_transform(_strand_n, Transform3D(Basis(x, y * (dist + 0.01), x.cross(y)), p))
+	mm.set_instance_custom_data(_strand_n, Color(_strand_heat, _strand_heat, fposmod(_strand_n * 0.618, 1.0), 0.0))
 	_strand_n += 1
 
 
@@ -605,6 +718,8 @@ func _join(i: int, foot: Transform3D, to: Vector3) -> Transform3D:
 	var b := _hung(foot.origin - to, foot.basis.z)
 	_joins[i].visible = true
 	_joins[i].global_transform = Transform3D(b, foot.origin)
+	_warm(_joins[i], leg_heat[i])
+	_hot_spots.append([foot.origin - b.y * JOIN_DROP * 0.5, leg_heat[i]])
 	return Transform3D(Basis(-b.z, b.y, b.x), foot.origin - b.y * JOIN_DROP)
 
 
@@ -648,6 +763,10 @@ func _wire(i: int, from: Transform3D, bite: Transform3D) -> void:
 	_wire_ends[i].global_transform = Transform3D(end.scaled_local(Vector3.ONE * k), to)
 	_tops[i].visible = true
 	_tops[i].global_transform = Transform3D(_hung(up, from.basis.z).scaled_local(Vector3.ONE * k), from.origin + end.y * WIRE_EYE * k)
+	_warm(_wire_ends[i], leg_heat[i])
+	_warm(_tops[i], leg_heat[i])
+	_warm(_wires[i], leg_heat[i], 1.0)
+	_hot_spots.append([to + end.y * WIRE_END * k, leg_heat[i]])
 	_wires[i].visible = true
 	_wires[i].global_transform = Transform3D(end.scaled_local(Vector3(1, length - (WIRE_END + WIRE_TOP) * k, 1)), to + end.y * WIRE_END * k)
 
@@ -659,6 +778,8 @@ func _chain(i: int, from: Transform3D, bite: Transform3D) -> void:
 	var to := bite.origin - end.y * HOOK_BITE
 	_ends[i].visible = true
 	_ends[i].global_transform = Transform3D(end, to)
+	_warm(_ends[i], leg_heat[i])
+	_hot_spots.append([to + end.y * CHAIN_END, leg_heat[i]])
 	# the first link hangs on what's above, the last one holds the end fitting,
 	# and the ones between share out whatever's left over
 	var first := from.origin - end.y * LINK_IN
@@ -676,4 +797,6 @@ func _chain(i: int, from: Transform3D, bite: Transform3D) -> void:
 			break
 		var turn := twist * (1.0 - float(j) / n) + (PI * 0.5 if (n - j) % 2 == 0 else 0.0)
 		_links.multimesh.set_instance_transform(_link_n, Transform3D(Basis(end.y, turn) * end, first - end.y * pitch * j))
+		var warm := _along(leg_heat[i], float(j) / n)
+		_links.multimesh.set_instance_custom_data(_link_n, Color(warm, warm, fposmod(_link_n * 0.618, 1.0), 0.0))
 		_link_n += 1

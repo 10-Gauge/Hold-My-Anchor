@@ -118,6 +118,39 @@ static func brass_knob(r: int) -> ImageTexture:
 	return tex
 
 
+## The printed card behind an instrument's needle: aged cream, darker toward
+## the rim where the bezel shades it. `d` is how big it's drawn; it's painted
+## at twice that so it stays sharp scaled up.
+static func dial_face(d: int) -> ImageTexture:
+	var key := "dial%d" % d
+	if _cache.has(key):
+		return _cache[key]
+	var s := d * 2
+	var r := s * 0.5
+	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
+	var blot := _noise(41, 0.01)
+	var fine := _noise(42, 0.2)
+	var base := Color(0.96, 0.91, 0.77)
+	for y in s:
+		for x in s:
+			var dx := x + 0.5 - r
+			var dy := y + 0.5 - r
+			var dist := sqrt(dx * dx + dy * dy)
+			if dist > r:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var c := base.lerp(Color(0.86, 0.76, 0.55), (blot.get_noise_2d(x, y) * 0.5 + 0.5) * 0.45)
+			c = c.darkened(fine.get_noise_2d(x, y) * 0.03 + 0.015)
+			# the bezel's shadow, heavier at the top where the light's cut off
+			var rim := clampf(1.0 - (r - dist) / (r * 0.16), 0.0, 1.0)
+			c = c.darkened(rim * rim * (0.45 - 0.2 * dy / r))
+			c.a = clampf(r - dist, 0.0, 1.0)
+			img.set_pixel(x, y, c)
+	var tex := ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
+
+
 ## Toggle switch icons for check buttons.
 static func toggle(on: bool) -> ImageTexture:
 	var key := "toggle%s" % on

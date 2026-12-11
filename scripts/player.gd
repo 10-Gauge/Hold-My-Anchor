@@ -249,6 +249,11 @@ func add_necklace() -> void:
 
 
 ## Screen shake (0..1). Adds up, so a big bang on top of digging hits harder.
+## Keeps the camera trembling at least this much for as long as it's called.
+func hold_shake(amount: float) -> void:
+	_shake = maxf(_shake, clampf(amount, 0.0, 1.0))
+
+
 func add_shake(amount: float) -> void:
 	_shake = clampf(_shake + amount, 0.0, 1.0)
 

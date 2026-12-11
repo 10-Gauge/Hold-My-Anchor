@@ -112,6 +112,7 @@ const HOOK_REACH := 2.5
 const CLIP_REACH := 2.0
 const RIG_REACH := 1.6     # hand to a rigging point to put a sling on it
 const SLING_REACH := 5.0   # slings only stretch so far from the hook
+const CRANE_GAUGE_NEAR := 16.0  # hands this close to the hook or the crane see its pocket gauge
 const SLIP_SECONDS := 2.5  # how long a long load hangs off one end before it slides out
 const LEVEL_BONUS := 0.2   # extra pay for setting a load down the right way up
 ## What overloading the crane costs when something lets go:
@@ -330,7 +331,6 @@ var spare_slings := 0
 var spare_cables := 0
 var rig_bin: RigBin
 var _spare_reel_due := false  # host: the cable that's parted is being replaced out of the bin
-var _last_strain_warn_ms := 0
 var _creak_cd := 0.0
 var _said_ms: Dictionary = {}  # host: peer -> when they last shouted something
 var _chatter_t := 45.0
@@ -1761,7 +1761,7 @@ func _server_check_break_free() -> void:
 	elif crane.stalled and Time.get_ticks_msec() - _last_stall_bark_ms > 5000:
 		_last_stall_bark_ms = Time.get_ticks_msec()
 		var why: String = crane.lift_status()["fix"]
-		_toast.rpc("The %s won't budge. %s" % [s.item_name, why.replace("\n", " ")] if not why.is_empty() else BARKS_STALL.pick_random())
+		_toast_hands.rpc("The %s won't budge. %s" % [s.item_name, why.replace("\n", " ")] if not why.is_empty() else BARKS_STALL.pick_random())
 		bark(crane.operator_id, "stall", 0.6)
 
 
@@ -1769,9 +1769,6 @@ func _server_check_break_free() -> void:
 ## let go: a sling, or the hoist cable itself.
 func _server_check_snap() -> void:
 	var what := crane.take_snap()
-	if crane.strain >= CraneScript.STRAIN_WARN and Time.get_ticks_msec() - _last_strain_warn_ms > 6000:
-		_last_strain_warn_ms = Time.get_ticks_msec()
-		_toast.rpc("The crane's gear is about to go! Ease off the winch!")
 	var s := crane.attached as SalvageScript
 	if what.is_empty() or s == null:
 		return
@@ -3066,6 +3063,13 @@ func _revived() -> void:
 		me.global_position = spawn_point(me.peer_id)
 		me.velocity = Vector3.ZERO
 	hud.toast("You come round on deck with a sore head. Nothing lost.")
+
+
+## A toast for everyone but whoever's in the crane, who has it on the gauges.
+@rpc("authority", "call_local", "reliable")
+func _toast_hands(text: String) -> void:
+	if crane.operator_id != multiplayer.get_unique_id():
+		_toast(text)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -4600,6 +4604,10 @@ func _update_audio(delta: float) -> void:
 		Sfx.play("groan", crane.tip_global(), lerpf(-8.0, 0.0, crane.strain), 0.12, "SFX", lerpf(1.3, 1.9, crane.strain))
 		if crane.strain >= CraneScript.STRAIN_WARN:
 			Sfx.play("chain", crane.hook.global_position, -6.0, 0.15, "SFX", 1.4)
+	elif crane.strain <= 0.05 and _creak_cd <= 0.0 and maxf(crane.cable_heat, crane.sling_heat) > 0.15:
+		# right up at its working load it's already talking, quietly
+		_creak_cd = 2.6
+		Sfx.play("groan", crane.tip_global(), -15.0, 0.12, "SFX", 1.15)
 	# gulls overhead now and then
 	_gull_cd -= delta
 	if _gull_cd <= 0.0:
@@ -4673,43 +4681,62 @@ func _update_hud() -> void:
 	if me == null:
 		hud.set_hint("")
 		hud.set_crane("", false)
+		hud.set_crane_gauge({})
+		hud.set_danger(0.0)
 		return
 	var my_id := me.peer_id
 	if helm_id == my_id:
 		hud.set_crane(helm_readout(), false)
 	elif crane.operator_id == my_id:
-		var lines := PackedStringArray([
+		# just the sticks down here: everything about the lift is on the gauges
+		hud.set_crane("\n".join(PackedStringArray([
 			"[A] [D] swing     [W] [S] boom",
 			"[R] raise hook     [F] lower hook",
 			"[X] let go     [E] climb out",
-			"Load %.1f t / %.1f t\nBoom %.1f m    Rope %.1f m" % [crane.tension_kg / 1000.0, (crane.rated_kg() if crane.attached == null else minf(crane.rated_kg(), crane.attached.sling_limit_kg(crane.attached.rigged.size()))) / 1000.0, crane.boom_length, crane.rope_length],
-		])
-		var hauling := crane.attached as SalvageScript
-		if hauling != null:
-			var rig_line := "Rigged %d of %d points (%d slings)\nBalance %d%%" % [
-				hauling.rigged.size(), hauling.points.size(), crane.max_slings, int(hauling.balance() * 100.0)]
-			if hauling.slop_kg > 1.0:
-				rig_line += "    Mud inside %d kg" % int(hauling.slop_kg)
-			if _sling_limit() < crane.capacity_kg and hauling.ends_rigged():
-				rig_line += "\nSlings hold %.1f t" % (_sling_limit() / 1000.0)
-			lines.append(rig_line)
-			var fix: String = crane.lift_status()["fix"]
-			if not fix.is_empty():
-				lines.append(("WINCH STALLED\n" if crane.stalled else "WON'T LIFT YET\n") + fix)
-			if crane.strain > 0.03:
-				var pips := clampi(int(ceilf(crane.strain * 10.0)), 1, 10)
-				lines.append("%s  %s%s" % ["ABOUT TO GO" if crane.strain >= CraneScript.STRAIN_WARN else "STRAIN", "#".repeat(pips), "-".repeat(10 - pips)])
-		elif crane.cable_out > 0.0:
-			lines.append("CABLE PARTED\nNew hook in %d s" % int(ceilf(crane.cable_out)))
-			if spare_cables > 0:
-				lines.append("Spare reel in the bin: [E] there fits it now")
-		if broken_slings > 0:
-			lines.append("%d SLING%s DOWN\n%s" % [broken_slings, "" if broken_slings == 1 else "S",
-				"spare in the rigging bin" if spare_slings > 0 else "replace at the dock"])
-		hud.set_crane("\n".join(lines), crane.stalled or crane.strain >= CraneScript.STRAIN_WARN or crane.cable_out > 0.0, true)
+		])), false, true)
 	else:
 		hud.set_crane("", false)
+	_update_crane_gauge(me, my_id)
 	hud.set_hint(_context_hint(me, my_id) if Settings.show_hints() else "")
+
+
+## The operator gets the whole instrument cluster; hands near a lift that's
+## working the gear hard get the pocket one, so they know to stand clear or
+## get another sling on. The operator's screen reddens at the edges and
+## trembles when it's about to go.
+func _update_crane_gauge(me: PlayerScript, my_id: int) -> void:
+	var operating := crane.operator_id == my_id
+	var about := crane.strain >= CraneScript.STRAIN_WARN
+	if operating:
+		var state := crane.gauge_state()
+		var notes := PackedStringArray()
+		var hauling := crane.attached as SalvageScript
+		if hauling != null and hauling.slop_kg > 1.0:
+			notes.append("%d kg of mud still inside." % int(hauling.slop_kg))
+		if crane.cable_out > 0.0 and spare_cables > 0:
+			notes.append("Spare reel in the bin: press E there to fit it now.")
+		if broken_slings > 0:
+			notes.append("%d sling%s lost: %s." % [broken_slings, "" if broken_slings == 1 else "s",
+				"there's a spare in the rigging bin" if spare_slings > 0 else "replace at the dock"])
+		state["lost"] = broken_slings
+		state["notes"] = notes
+		hud.set_crane_gauge(state)
+		var k := inverse_lerp(CraneScript.STRAIN_WARN, 1.0, crane.strain) if about else 0.0
+		hud.set_danger(lerpf(0.55, 1.0, k) if about else 0.0)
+		if about:
+			me.hold_shake(lerpf(0.16, 0.3, k))
+		return
+	hud.set_danger(0.0)
+	var near := me.global_position.distance_to(crane.hook.global_position) < CRANE_GAUGE_NEAR \
+		or me.global_position.distance_to(crane.global_position) < CRANE_GAUGE_NEAR
+	var working := crane.attached != null and crane.operator_id != 0 \
+		and (crane.strain > 0.03 or crane.stalled or crane.cable_heat > 0.05)
+	if near and working and helm_id != my_id:
+		var state := crane.gauge_state()
+		state["lost"] = broken_slings
+		hud.set_crane_gauge(state, true)
+	else:
+		hud.set_crane_gauge({})
 
 
 func _context_hint(me: PlayerScript, my_id: int) -> String:
