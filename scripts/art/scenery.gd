@@ -1061,10 +1061,9 @@ func _smoke(pos: Vector3) -> CPUParticles3D:
 	curve.add_point(Vector2(1, 3.2))
 	p.scale_amount_curve = curve
 	var grad := Gradient.new()
-	grad.set_color(0, Color(0.09, 0.09, 0.09, 0.0))
-	grad.add_point(0.06, Color(0.12, 0.115, 0.11, 0.75))
-	grad.add_point(0.35, Color(0.3, 0.29, 0.28, 0.45))
-	grad.set_color(grad.get_point_count() - 1, Color(0.62, 0.61, 0.6, 0.0))
+	grad.offsets = PackedFloat32Array([0.0, 0.06, 0.35, 1.0])
+	grad.colors = PackedColorArray([Color(0.09, 0.09, 0.09, 0.0), Color(0.12, 0.115, 0.11, 0.75),
+		Color(0.3, 0.29, 0.28, 0.45), Color(0.62, 0.61, 0.6, 0.0)])
 	p.color_ramp = grad
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.9, 0.9)
