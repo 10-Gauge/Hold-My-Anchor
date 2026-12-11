@@ -1499,11 +1499,48 @@ func call_lift(p: Vector3) -> float:
 
 
 func tip_global() -> Vector3:
+	if picker_tip != null:
+		return picker_tip.global_position
 	return turret.to_global(Vector3(0, MAST_HEIGHT, -boom_length))
 
 
 func cab_seat_global() -> Vector3:
+	if picker_tip != null:
+		return picker_stand
 	return _cab_seat.global_position
+
+
+# --- Cherry picker mode -----------------------------------------------------------------
+# On the fishing boat the crane's own tower, boom and cab are put away and the
+# rope hangs from the tip of a little fixed picker off the stern instead. No
+# swinging, no booming out: just the winch.
+
+## where the rope comes off the picker (null: the crane's own boom)
+var picker_tip: Node3D
+## where the winch man stands
+var picker_stand := Vector3.ZERO
+
+
+func set_picker(tip: Node3D, stand: Vector3) -> void:
+	picker_tip = tip
+	picker_stand = stand
+	var keep: Array[Node] = [_rope_draw, _rigging, hook, _whip_draw]
+	for c in get_children():
+		if keep.has(c):
+			continue
+		if c is Node3D:
+			if not c.has_meta("picker_shown"):
+				c.set_meta("picker_shown", (c as Node3D).visible)
+				c.set_meta("picker_mode", c.process_mode)
+			if tip != null:
+				(c as Node3D).visible = false
+				c.process_mode = Node.PROCESS_MODE_DISABLED
+			else:
+				(c as Node3D).visible = c.get_meta("picker_shown")
+				c.process_mode = c.get_meta("picker_mode")
+	if tip != null:
+		rope_length = clampf(rope_length, ROPE_MIN, rope_max())
+		reset_hook()
 
 
 func cab_exit_global() -> Vector3:
@@ -1570,6 +1607,9 @@ func server_step(delta: float) -> void:
 			reset_hook()
 		return
 
+	if picker_tip != null:
+		inp.x = 0.0
+		inp.y = 0.0
 	yaw = wrapf(yaw + inp.x * SWING_SPEED * delta, -PI, PI)
 	var boom_in := inp.y
 	if boom_in > 0.0 and attached != null and _felt_kg > rated_at(boom_length + 0.25):

@@ -12,6 +12,7 @@ var _t := 0.0
 var _phase_t := 0.0
 var _phase := "wait"
 var _job := 0
+var _money := 0
 
 
 func _log(msg: String) -> void:
@@ -148,16 +149,44 @@ func _physics_process(delta: float) -> void:
 					if world.site != 1 or world.vessel != world.VESSEL_FISHING:
 						_finish(false, "dev jump went wrong (site %d, boat %d)" % [world.site, world.vessel])
 						return
-					world.dev_set_track("barge", 2)
+					var crane = world.crane
+					if crane.picker_tip == null or crane.process_mode == Node.PROCESS_MODE_DISABLED:
+						_finish(false, "fishing boat has no working cherry picker")
+						return
+					var tip: Vector3 = crane.tip_global()
+					if tip.z > float(world.VESSELS[2]["z0"]) - 0.3:
+						_finish(false, "picker tip isn't out over the stern (z %.2f)" % tip.z)
+						return
+					# a bike on the hook, carried home dangling
+					var s = world.salvage[world.salvage.size() - 1]
+					s.set_active(true)
+					s.set_kind("bike")
+					s.buried = false
+					s.freeze = false
+					s.global_position = tip - Vector3(0, 2.0, 0)
+					crane.attach(s)
+					_money = world.money
+					world.start_sail(Sites.DOCK, "Autotest")
 				3:
+					if world.sailing():
+						_phase_t = 0.0
+						return
+					if _phase_t < 3.0:
+						return
+					if world.money <= _money:
+						_finish(false, "bike on the picker wasn't sold at the dock ($%d)" % world.money)
+						return
+					_log("picker load sold at the dock: +$%d" % (world.money - _money))
+					world.dev_set_track("barge", 2)
+				4:
 					if world.vessel != world.VESSEL_BARGE or int(world.upgrades.get("barge", 0)) != 2:
 						_finish(false, "dev barge size didn't take (boat %d)" % world.vessel)
 						return
 					world.dev_max_upgrades()
-				4:
+				5:
 					world.dev_set_boat(world.VESSEL_DINGHY)
 					world.dev_go_to(Sites.DOCK)
-				5:
+				6:
 					if not world.docked() or world.vessel != world.VESSEL_DINGHY:
 						_finish(false, "dev trip home went wrong")
 						return

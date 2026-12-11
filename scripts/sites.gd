@@ -4,20 +4,22 @@ class_name Sites
 ## stuff needs a bigger tank), and opens up once the crew has hauled enough
 ## big stuff aboard.
 
+const SalvageScript := preload("res://scripts/salvage.gd")
+
 const SITES := [
 	{"id": 0, "name": "Mudlark Bay", "unlock": 0,
 		"blurb": "Home waters, right off the harbour. A bit of everything.",
-		"pool": ["car", "car", "piano", "piano", "safe", "vending", "rowboat", "rowboat"],
+		"pool": ["car", "car", "piano", "piano", "safe", "vending", "rowboat", "rowboat", "bike", "trolley", "outboard", "lobsterpot", "lobsterpot"],
 		"pay": 1.0, "finds": 1.0, "chart": Vector2(0.36, 0.64),
 		"mud_dark": Color(0.32, 0.25, 0.18), "mud_light": Color(0.58, 0.48, 0.35)},
 	{"id": 1, "name": "Bonehulk Shoal", "unlock": 3, "needs": {"boat": 2},
 		"blurb": "A graveyard of old fishing boats. Rowboats galore, and pianos (nobody knows why).",
-		"pool": ["rowboat", "rowboat", "rowboat", "rowboat", "piano", "piano", "car"],
+		"pool": ["rowboat", "rowboat", "rowboat", "rowboat", "piano", "piano", "car", "lobsterpot", "lobsterpot", "outboard"],
 		"pay": 1.15, "finds": 1.2, "chart": Vector2(0.75, 0.42),
 		"mud_dark": Color(0.38, 0.32, 0.23), "mud_light": Color(0.68, 0.59, 0.44)},
 	{"id": 2, "name": "Rustbucket Reach", "unlock": 8, "needs": {"boat": 2},
 		"blurb": "Where the scrapyard barge went down. Cars, safes and vending machines. Heavy metal.",
-		"pool": ["car", "car", "car", "safe", "safe", "vending", "vending", "vending"],
+		"pool": ["car", "car", "car", "safe", "safe", "vending", "vending", "vending", "trolley", "trolley", "bike"],
 		"pay": 1.3, "finds": 1.1, "chart": Vector2(0.2, 0.35),
 		"mud_dark": Color(0.25, 0.22, 0.19), "mud_light": Color(0.46, 0.41, 0.34)},
 	{"id": 3, "name": "Saltmere Edge", "unlock": 15, "needs": {"boat": 3, "tank": 1},
@@ -111,8 +113,14 @@ static func is_dock(id: int) -> bool:
 	return bool(get_site(id).get("dock", false))
 
 
-static func pick_kind(id: int, rng: RandomNumberGenerator) -> String:
+## A kind from the spot's pool. `small_bias` (0..1) is the chance of only
+## drawing the small stuff a cherry picker can lift, for crews on small boats.
+static func pick_kind(id: int, rng: RandomNumberGenerator, small_bias: float = 0.0) -> String:
 	var pool: Array = get_site(id)["pool"]
+	if small_bias > 0.0 and rng.randf() < small_bias:
+		var small := pool.filter(func(k: String) -> bool: return bool(SalvageScript.KINDS.get(k, {}).get("small", false)))
+		if not small.is_empty():
+			return str(small[rng.randi() % small.size()])
 	return str(pool[rng.randi() % pool.size()])
 
 
