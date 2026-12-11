@@ -95,7 +95,7 @@ const PIT_MARGIN := 0.4
 var _pit: Node3D
 var _pit_walls: MeshInstance3D
 var _pit_fill: MeshInstance3D
-var _spoil: Array[MeshInstance3D] = []
+var _spoil: Array[Node3D] = []    # heaps of dug-out mud round the hole
 var _ghost := false  # just pulled free: no collision until it's clear of the ground
 var _buried_y := 0.0
 var _rings: Array[MeshInstance3D] = []
@@ -421,12 +421,50 @@ func _build_pit() -> void:
 	fill_mat.cull_mode = BaseMaterial3D.CULL_BACK
 	_pit_fill.material_override = fill_mat
 	_pit.add_child(_pit_fill)
-	# shovelled-out mud heaped round the edge
-	for i in 7:
-		var lump := Build.sphere_mesh(0.5, Color(0.3, 0.22, 0.15), 10)
-		lump.material_override = fill_mat
-		_pit.add_child(lump)
-		_spoil.append(lump)
+	# shovelled-out mud: a few lumpy heaps where the crew chucked it, plus
+	# loose clods, different round every hole
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(name)) + hash(kind)
+	var spoil_mat := StandardMaterial3D.new()
+	spoil_mat.albedo_texture = Build.texture("mud", "albedo")
+	spoil_mat.normal_enabled = true
+	spoil_mat.normal_texture = Build.texture("mud", "normal")
+	spoil_mat.uv1_triplanar = true
+	spoil_mat.uv1_scale = Vector3.ONE * 0.6
+	spoil_mat.albedo_color = Color(0.72, 0.64, 0.56)
+	spoil_mat.roughness = 0.8
+	var heaps := rng.randi_range(2, 3)
+	var start := rng.randf() * TAU
+	for i in heaps:
+		var heap := Node3D.new()
+		heap.set_meta("angle", start + TAU * i / heaps + rng.randf_range(-0.5, 0.5))
+		heap.set_meta("gap", rng.randf_range(0.25, 0.7))
+		heap.set_meta("size", rng.randf_range(0.8, 1.35))
+		heap.rotation.y = rng.randf() * TAU
+		for b in rng.randi_range(4, 7):
+			var blob := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 1.0
+			sm.height = 2.0
+			sm.radial_segments = 9
+			sm.rings = 5
+			blob.mesh = sm
+			blob.material_override = spoil_mat
+			var r := rng.randf_range(0.28, 0.62)
+			blob.position = Vector3(rng.randf_range(-0.55, 0.55), 0.0, rng.randf_range(-0.4, 0.4))
+			blob.scale = Vector3(r * rng.randf_range(0.9, 1.5), r * rng.randf_range(0.55, 0.9), r)
+			blob.rotation.y = rng.randf() * TAU
+			heap.add_child(blob)
+		for c in rng.randi_range(3, 7):
+			var clod := Build.sphere_mesh(1.0, Color.WHITE, 6)
+			clod.material_override = spoil_mat
+			var cr := rng.randf_range(0.05, 0.11)
+			clod.scale = Vector3(cr * 1.3, cr * 0.8, cr)
+			var ca := rng.randf() * TAU
+			clod.position = Vector3(cos(ca), 0.02, sin(ca)) * rng.randf_range(0.8, 1.4)
+			heap.add_child(clod)
+		_pit.add_child(heap)
+		_spoil.append(heap)
 
 
 ## While it's buried the hole sits where the item is (clients get the item's
@@ -473,12 +511,14 @@ func _refresh_pit() -> void:
 	var level := -depth * dig
 	_pit_fill.scale = Vector3(rx * lerpf(1.0, 0.92, dig), 1.0, rz * lerpf(1.0, 0.92, dig))
 	_pit_fill.position.y = level - 0.02
-	for i in _spoil.size():
-		var a := TAU * i / _spoil.size() + 0.4
-		var lump := _spoil[i]
-		lump.position = Vector3(cos(a) * (rx + 0.45), 0.0, sin(a) * (rz + 0.45))
-		var h := 0.15 + dig * 0.55
-		lump.scale = Vector3(0.9 + (i % 3) * 0.25, h, 0.8 + (i % 2) * 0.3)
+	# heaps grow as the hole gets deeper
+	var grow := 0.35 + dig * 0.65
+	for heap in _spoil:
+		var a: float = heap.get_meta("angle")
+		var gap: float = heap.get_meta("gap")
+		var sz: float = heap.get_meta("size")
+		heap.position = Vector3(cos(a) * (rx + gap + 0.3), 0.0, sin(a) * (rz + gap + 0.3))
+		heap.scale = Vector3(sz * (0.6 + grow * 0.4), sz * grow, sz * (0.6 + grow * 0.4))
 
 
 # --- Models -------------------------------------------------------------------------
