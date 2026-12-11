@@ -12,6 +12,8 @@ uniform float wave_speed = 0.6;
 uniform float depth_fade = 2.5;
 uniform float foam_width = 0.6;
 uniform float clarity = 0.65;
+// how strongly the water colours what's seen through it (1: fully, 0: not at all)
+uniform float tint = 1.0;
 uniform float sparkle = 1.0;
 
 uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
@@ -128,7 +130,8 @@ void fragment() {
 	// let some of the seabed show through in the shallows
 	vec2 refr_uv = SCREEN_UV + n_world.xz * 0.01;
 	vec3 behind = texture(screen_tex, refr_uv).rgb;
-	water = mix(behind * shallow_color.rgb * 1.4, water, clamp(depth_t + (1.0 - clarity), 0.0, 1.0));
+	vec3 seen = behind * mix(vec3(1.0), shallow_color.rgb * 1.4, tint);
+	water = mix(seen, water, clamp(depth_t + (1.0 - clarity), 0.0, 1.0));
 
 	// foam along the edges where it meets mud, hulls, rocks
 	float foam_noise = noise(sea_xz * 2.5 + vec2(t * 0.6, -t * 0.4));
