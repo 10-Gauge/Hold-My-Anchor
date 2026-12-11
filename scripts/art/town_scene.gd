@@ -203,7 +203,7 @@ static func _building(root: Node3D, at: Vector3, w: float, d: float, h: float, w
 			lamp.omni_range = 8.0
 			lamp.position = Vector3(-d * 0.5 - 1.5, 2.5, 0)
 			n.add_child(lamp)
-		# the model has its own CLOSED notice on the door when it's shut
+		# a closed one has its own CLOSED notice pinned to the door
 		return
 	var wall_mat := Build.mat(wall if open else wall.darkened(0.25), 0.9)
 	var body := Build.box_mesh(Vector3(d, h, w), wall)

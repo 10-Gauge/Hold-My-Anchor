@@ -36,7 +36,7 @@ const HOOK_MASS := 60.0
 const HOOK_TOP := 0.95  # rope end above the hook's throat
 const INPUT_TIMEOUT_MS := 300
 const ROPE_SEG := 0.3     # between points of the hoist rope
-const ROPE_POINTS := 56
+const ROPE_POINTS := 84   # enough for the tower crane's drop as well
 const ROPE_RADIUS := 0.035
 const ROPE_BENDS := 4     # pieces a span is drawn in where it bends
 const HOOK_REST := 0.2    # how high the hook's throat sits when it's let down onto something
@@ -153,6 +153,17 @@ var _screen: Label3D
 var _screen_text := ""
 var _rigging: Rigging
 var _cab_seat: Marker3D
+## The top crane upgrade stands the whole slewing crane on a lattice tower,
+## with a platform round the top and a lift up the side to reach the cab.
+const TOWER_H := 7.0
+const LIFT_X := 3.3       # lift car centre, out to the side of the tower
+const LIFT_SPEED := 1.4   # m/s
+const DECK_R := 2.7       # the platform round the top of the tower
+var tower := false
+var lift_t := 0.0         # 0 at the deck, 1 at the top
+var lift_target := 0.0
+var _tower_root: Node3D
+var _lift: AnimatableBody3D
 var _cab_exit: Marker3D
 var _input := Vector3.ZERO
 var _input_time := 0
@@ -272,6 +283,9 @@ func _ready() -> void:
 	_use_custom_model()
 	_fit_colliders()
 	set_counterweight(counterweight)
+	if tower:
+		tower = false
+		set_tower(true)
 
 	_env.ceiling = global_position.y + 0.8
 	_rope.env = _env
@@ -1280,6 +1294,210 @@ func reset_hook() -> void:
 	_hook_fall = Vector3.ZERO
 
 
+## How much hoist rope there is: the tower crane carries more, for the drop.
+func rope_max() -> float:
+	return ROPE_MAX + (TOWER_H if tower else 0.0)
+
+
+## Stands the crane on its tower (the top capacity upgrade) or back on the deck.
+func set_tower(on: bool) -> void:
+	if on == tower:
+		return
+	tower = on
+	if not is_node_ready():
+		return
+	if _tower_root != null:
+		_tower_root.queue_free()
+		_tower_root = null
+		_lift = null
+	var lift_by := TOWER_H if on else 0.0
+	turret.position.y = 0.6 + lift_by
+	var mast := get_node_or_null("Mast") as Node3D
+	if mast != null:
+		mast.position.y = 0.6 + (MAST_HEIGHT - 0.6) * 0.5 + lift_by
+	# step out beside the cab, onto the platform, not off into thin air
+	_cab_exit.position = Vector3(0.95, 0.2, 0.0) if on else Vector3(1.3, 0.2, 0.0)
+	rope_length = minf(rope_length + lift_by, rope_max())
+	if on:
+		_build_tower()
+
+
+func _build_tower() -> void:
+	var steel := Color(0.95, 0.7, 0.12)
+	var dark := Color(0.18, 0.18, 0.2)
+	var rail_col := Color(0.98, 0.78, 0.15)
+	_tower_root = Node3D.new()
+	_tower_root.name = "Tower"
+	add_child(_tower_root)
+	var top := 0.6 + TOWER_H
+	# lattice tower: four chords, a girt every metre and a diagonal in each bay
+	var w := 0.72
+	for cx in [-1, 1]:
+		for cz in [-1, 1]:
+			var chord := Build.box_mesh(Vector3(0.16, TOWER_H, 0.16), steel)
+			chord.position = Vector3(cx * w, 0.6 + TOWER_H * 0.5, cz * w)
+			_tower_root.add_child(chord)
+	var bays := int(TOWER_H)
+	var bay_h := TOWER_H / bays
+	var diag := sqrt(w * 2.0 * w * 2.0 + bay_h * bay_h)
+	for i in bays + 1:
+		var y := 0.6 + i * bay_h
+		for face in 4:
+			var girt := Build.box_mesh(Vector3(w * 2.0, 0.08, 0.08), steel.darkened(0.1))
+			var brace := Build.box_mesh(Vector3(0.06, diag, 0.06), steel.darkened(0.15))
+			var out := Vector3(0, 0, w) if face < 2 else Vector3(w, 0, 0)
+			if face % 2 == 1:
+				out = -out
+			girt.position = out + Vector3(0, y, 0)
+			brace.position = out + Vector3(0, y + bay_h * 0.5, 0)
+			brace.rotation.z = atan2(w * 2.0, bay_h) * (1.0 if i % 2 == 0 else -1.0)
+			if face >= 2:
+				girt.rotation.y = PI / 2
+				brace.rotation = Vector3(brace.rotation.z, 0, 0)
+			_tower_root.add_child(girt)
+			if i < bays:
+				_tower_root.add_child(brace)
+	var tower_body := StaticBody3D.new()
+	tower_body.name = "TowerSolid"
+	var col := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(w * 2.0 + 0.16, TOWER_H, w * 2.0 + 0.16)
+	col.shape = box
+	tower_body.add_child(col)
+	tower_body.position = Vector3(0, 0.6 + TOWER_H * 0.5, 0)
+	_tower_root.add_child(tower_body)
+	# the platform round the top, with a handrail open where the lift arrives
+	var deck_plate := Build.cylinder_mesh(DECK_R, 0.12, dark, 32)
+	deck_plate.position.y = top - 0.06
+	_tower_root.add_child(deck_plate)
+	var tread := Build.cylinder_mesh(DECK_R - 0.05, 0.02, Color(0.34, 0.34, 0.36), 32)
+	tread.position.y = top + 0.005
+	_tower_root.add_child(tread)
+	var deck_body := StaticBody3D.new()
+	deck_body.name = "PlatformSolid"
+	var dcol := CollisionShape3D.new()
+	var disc := CylinderShape3D.new()
+	disc.radius = DECK_R
+	disc.height = 0.12
+	dcol.shape = disc
+	deck_body.add_child(dcol)
+	deck_body.position.y = top - 0.06
+	_tower_root.add_child(deck_body)
+	var segs := 28
+	var rail_r := DECK_R - 0.06
+	var seg_len := TAU * rail_r / segs + 0.02
+	for k in segs:
+		var a := TAU * (k + 0.5) / segs
+		var mid := Vector3(cos(a), 0, sin(a)) * rail_r
+		if mid.x > 0.0 and absf(mid.z) < 0.75:
+			continue  # the gate to the lift
+		for h in [0.55, 1.05]:
+			var rail := Build.box_mesh(Vector3(0.05, 0.05, seg_len), rail_col)
+			rail.position = mid + Vector3(0, top + h, 0)
+			rail.rotation.y = -a
+			_tower_root.add_child(rail)
+		var post := Build.box_mesh(Vector3(0.05, 1.08, 0.05), rail_col.darkened(0.2))
+		var pa := TAU * k / segs
+		post.position = Vector3(cos(pa) * rail_r, top + 0.54, sin(pa) * rail_r)
+		_tower_root.add_child(post)
+		var guard := StaticBody3D.new()
+		var gcol := CollisionShape3D.new()
+		var gbox := BoxShape3D.new()
+		gbox.size = Vector3(0.08, 1.1, seg_len)
+		gcol.shape = gbox
+		guard.add_child(gcol)
+		guard.position = mid + Vector3(0, top + 0.55, 0)
+		guard.rotation.y = -a
+		_tower_root.add_child(guard)
+	# the lift shaft: two guide columns, a head beam and a winding drum up top
+	for gz in [-0.62, 0.62]:
+		var guide := Build.box_mesh(Vector3(0.12, top + 2.5, 0.12), steel.darkened(0.25))
+		guide.position = Vector3(LIFT_X + 0.62, (top + 2.5) * 0.5, gz)
+		_tower_root.add_child(guide)
+	var head := Build.box_mesh(Vector3(0.2, 0.2, 1.4), steel.darkened(0.25))
+	head.position = Vector3(LIFT_X + 0.62, top + 2.5, 0)
+	_tower_root.add_child(head)
+	var drum := Build.cylinder_mesh(0.18, 0.5, dark, 12)
+	drum.rotation.x = PI / 2
+	drum.position = Vector3(LIFT_X + 0.62, top + 2.3, 0)
+	_tower_root.add_child(drum)
+	# the car: a floor and a cage on three sides, open to the tower
+	_lift = AnimatableBody3D.new()
+	_lift.name = "Lift"
+	_lift.sync_to_physics = true
+	_tower_root.add_child(_lift)
+	var parts := [
+		[Vector3(1.1, 0.1, 1.15), Vector3(0, -0.05, 0), dark],
+		[Vector3(0.06, 1.15, 1.15), Vector3(0.53, 0.575, 0), steel],
+		[Vector3(1.1, 1.15, 0.06), Vector3(0, 0.575, -0.55), steel],
+		[Vector3(1.1, 1.15, 0.06), Vector3(0, 0.575, 0.55), steel],
+	]
+	for part in parts:
+		var m := Build.box_mesh(part[0], part[2])
+		m.position = part[1]
+		_lift.add_child(m)
+		var c := CollisionShape3D.new()
+		var b := BoxShape3D.new()
+		b.size = part[0]
+		c.shape = b
+		c.position = part[1]
+		_lift.add_child(c)
+	for k in 3:
+		var bar := Build.box_mesh(Vector3(0.04, 1.2, 0.04), rail_col)
+		bar.position = Vector3(0.53, 1.75, -0.4 + k * 0.4)
+		_lift.add_child(bar)
+	var roof := Build.box_mesh(Vector3(1.1, 0.06, 1.15), steel.darkened(0.2))
+	roof.position = Vector3(0, 2.35, 0)
+	_lift.add_child(roof)
+	var lamp := Build.box_mesh(Vector3(0.1, 0.1, 0.1), Color(1.0, 0.6, 0.1))
+	lamp.position = Vector3(0.3, 2.43, 0)
+	_lift.add_child(lamp)
+	_place_lift()
+
+
+func _lift_floor_y(t: float) -> float:
+	return lerpf(0.1, 0.6 + TOWER_H, t)
+
+
+func _place_lift() -> void:
+	if _lift != null:
+		_lift.position = Vector3(LIFT_X, _lift_floor_y(lift_t), 0)
+
+
+func _move_lift(delta: float) -> void:
+	if _lift == null or is_equal_approx(lift_t, lift_target):
+		return
+	lift_t = move_toward(lift_t, lift_target, LIFT_SPEED / (0.5 + TOWER_H) * delta)
+	_place_lift()
+	if is_equal_approx(lift_t, lift_target):
+		Sfx.play("clunk", _lift.global_position, -8.0, 0.1)
+
+
+## Somebody's at the lift's landings or standing in the car.
+func near_lift(p: Vector3) -> bool:
+	if not tower or _lift == null:
+		return false
+	var local := to_local(p)
+	var car := _lift.position
+	var bottom := Vector3(LIFT_X, 0.1, 0)
+	var at_top := Vector3(LIFT_X, 0.6 + TOWER_H, 0)
+	for spot in [car, bottom, at_top]:
+		var d: Vector3 = local - spot
+		if Vector2(d.x, d.z).length() < 1.3 and d.y > -0.6 and d.y < 2.4:
+			return true
+	return false
+
+
+## Sends the car the other way (it carries whoever's standing in it).
+func call_lift(p: Vector3) -> float:
+	var local := to_local(p)
+	var in_car := Vector2(local.x - LIFT_X, local.z).length() < 0.6 and absf(local.y - _lift.position.y - 0.9) < 1.0
+	if in_car:
+		return 1.0 - lift_target if absf(lift_t - lift_target) < 0.001 else lift_target
+	# from a landing, it comes to you
+	return 1.0 if local.y > 0.6 + TOWER_H * 0.5 else 0.0
+
+
 func tip_global() -> Vector3:
 	return turret.to_global(Vector3(0, MAST_HEIGHT, -boom_length))
 
@@ -1312,7 +1530,7 @@ func attach(body: RigidBody3D) -> void:
 	if multiplayer.is_server() and body.has_method("hook_position_global"):
 		# bare, the rope's measured to the top of the block, but rigged it's to
 		# the hook: let out the difference so the load isn't snatched up
-		rope_length = clampf(maxf(rope_length, tip_global().distance_to(body.call("hook_position_global"))), ROPE_MIN, ROPE_MAX)
+		rope_length = clampf(maxf(rope_length, tip_global().distance_to(body.call("hook_position_global"))), ROPE_MIN, rope_max())
 
 
 func detach() -> void:
@@ -1348,7 +1566,7 @@ func server_step(delta: float) -> void:
 		_update_env()
 		if cable_out <= 0.0:
 			cable_out = 0.0
-			rope_length = clampf(RESPOOL_ROPE, ROPE_MIN, ROPE_MAX)
+			rope_length = clampf(RESPOOL_ROPE, ROPE_MIN, rope_max())
 			reset_hook()
 		return
 
@@ -1374,7 +1592,7 @@ func server_step(delta: float) -> void:
 			# inside what the gear takes but off the load chart this far out:
 			# the limiter just holds the winch
 			reel = 0.0
-	rope_length = clampf(rope_length - reel * winch_speed * delta, _rope_min(), ROPE_MAX)
+	rope_length = clampf(rope_length - reel * winch_speed * delta, _rope_min(), rope_max())
 
 	_apply_turret()
 	_update_env()
@@ -1542,7 +1760,7 @@ func sling_parted() -> void:
 	_trip_t = SNAP_TRIP_SECONDS
 	_felt_kg = 0.0
 	if attached != null and attached.has_method("hook_position_global"):
-		rope_length = clampf(maxf(rope_length, tip_global().distance_to(attached.call("hook_position_global"))), _rope_min(), ROPE_MAX)
+		rope_length = clampf(maxf(rope_length, tip_global().distance_to(attached.call("hook_position_global"))), _rope_min(), rope_max())
 	else:
 		# nothing on it any more: the hook jumps
 		hook.linear_velocity = Vector3(randf_range(-1.5, 1.5), 4.0, randf_range(-1.5, 1.5))
@@ -1862,6 +2080,10 @@ func apply_snapshot(snap_yaw: float, snap_boom: float, snap_rope: float) -> void
 	_net_yaw = snap_yaw
 	_net_boom = snap_boom
 	rope_length = snap_rope
+
+
+func _physics_process(delta: float) -> void:
+	_move_lift(delta)
 
 
 func _process(delta: float) -> void:

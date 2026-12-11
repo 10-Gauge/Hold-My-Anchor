@@ -51,6 +51,13 @@ var _back: Node3D
 var _tools := Vector3i(-1, -1, -1)
 ## hands free: no shovel carried
 var empty_handed := false
+## the crew's shotgun when it's in their hands: shouldered, both hands on it
+var gun: Node3D
+## how the gun sits, in its own space: where the butt plate is, where the
+## right fist closes on the grip, and where the left hand cradles the fore-end
+const GUN_BUTT := Vector3(0.0, -0.02, 0.3)
+const GUN_GRIP := Vector3(0.0, -0.06, 0.04)
+const GUN_FORE := Vector3(0.0, -0.03, -0.4)
 
 
 static func create(seed_value: int, want_peg: bool, look: Dictionary, first_person: bool) -> SailorBody:
@@ -271,6 +278,7 @@ func follow(m: SailorModel, delta: float, dig_k: float, seat_k: float, air_k: fl
 
 	_back.visible = seat_k < 0.5 and ko_k < 0.3
 	_hold_shovel(delta, dig_k, seat_k)
+	_hold_gun(seat_k, ko_k)
 	_face(m, delta)
 	if _first_person and ko_k < 0.5:
 		# keep the collar just behind and below the eyes, however far they lean
@@ -279,7 +287,7 @@ func follow(m: SailorModel, delta: float, dig_k: float, seat_k: float, air_k: fl
 
 
 func _hold_shovel(delta: float, dig_k: float, seat_k: float) -> void:
-	_shovel.visible = seat_k < 0.5 and not empty_handed
+	_shovel.visible = seat_k < 0.5 and not empty_handed and not is_instance_valid(gun)
 	if not _shovel.visible:
 		return
 	var i: int = _bone["HandR"]
@@ -327,6 +335,29 @@ func _hold_shovel(delta: float, dig_k: float, seat_k: float) -> void:
 		reach = lerpf(reach, dig_reach, _dig_w)
 	var x := (Vector3.RIGHT - up * up.x).normalized()
 	_shovel.transform = Transform3D(Basis(x, up, x.cross(up)).scaled(Vector3.ONE * SHOVEL_SCALE), grip - up * reach)
+
+
+## The shotgun to the shoulder: stock in the pocket of the right shoulder,
+## right fist on the grip, left hand under the fore-end, pointing where
+## they're facing. It kicks back into the shoulder when fired.
+func _hold_gun(seat_k: float, ko_k: float) -> void:
+	if not is_instance_valid(gun):
+		gun = null
+		return
+	gun.visible = seat_k < 0.5 and ko_k < 0.5
+	if not gun.visible:
+		return
+	var sh_r := _at("ArmR")
+	var sh_l := _at("ArmL")
+	var across := sh_r - sh_l
+	var yaw := Basis(Vector3.UP, atan2(-across.z, across.x))
+	var fwd := yaw * Vector3.FORWARD
+	var kick := float(gun.get_meta("kick", 0.0))
+	var aim := yaw * Basis(Vector3.RIGHT, kick * 0.3)
+	var butt := sh_r - across * 0.18 + Vector3(0.0, -0.05, 0.0) - fwd * (0.02 + kick * 0.06)
+	gun.transform = Transform3D(aim, butt - aim * GUN_BUTT)
+	_reach("R", gun.transform * GUN_GRIP, fwd, yaw * Vector3(0.9, -0.7, 0.2), 1.0)
+	_reach("L", gun.transform * GUN_FORE, fwd, yaw * Vector3(-0.5, -0.9, 0.1), 1.0)
 
 
 ## How far down the shaft the left hand is from the right, in arm lengths.
