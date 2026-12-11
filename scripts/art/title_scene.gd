@@ -27,6 +27,7 @@ var _intro := -1.0
 var _menu_sent := false
 var _landed := true
 var _shake := 0.0
+var _skip_fade := 0.0
 var _overlay: CanvasLayer
 var _black: ColorRect
 var _caption: Label
@@ -122,7 +123,6 @@ func play_intro() -> void:
 	_skip_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_skip_hint.position += Vector2(-16, -12)
 	_overlay.add_child(_skip_hint)
-	Sfx.play_ui("waves", -12.0)
 	_process(0.0)
 
 
@@ -138,9 +138,7 @@ func skip_intro() -> void:
 		_landed = true
 		_place_car(0.0)
 		_hang_hook()
-	_black.color.a = 1.0
-	var tw := create_tween()
-	tw.tween_property(_black, "color:a", 0.0, 0.5)
+	_skip_fade = 0.5
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -172,7 +170,7 @@ func _process(delta: float) -> void:
 func _run_intro(delta: float) -> void:
 	_intro += delta
 	var t := _intro
-	var ease := func(x: float) -> float: return smoothstep(0.0, 1.0, clampf(x, 0.0, 1.0))
+	var smooth_k := func(x: float) -> float: return smoothstep(0.0, 1.0, clampf(x, 0.0, 1.0))
 
 	# the car comes down on the hook and lands with a thump
 	if not _landed:
@@ -196,17 +194,17 @@ func _run_intro(delta: float) -> void:
 	var car_look: Vector3 = _car.global_position + Vector3(0, 0.5, 0)
 	if t < 4.0:
 		# wide and low over the water, drifting in on the barge
-		var k: float = ease.call(t / 4.0)
+		var k: float = smooth_k.call(t / 4.0)
 		pos = Vector3(-40, 2.6, 32).lerp(Vector3(-25, 4.2, 19), k)
 		look = Vector3(0, 3.0, 0).lerp(Vector3(0, 3.6, 1.5), k)
 	elif t < 8.6:
 		# down on deck, looking up at the car coming in to land
-		var k: float = ease.call((t - 4.0) / 4.6)
+		var k: float = smooth_k.call((t - 4.0) / 4.6)
 		pos = Vector3(7.4, 3.0, 8.6).lerp(Vector3(5.6, 2.9, 7.2), k)
 		look = car_look
 	else:
 		# pull up and back to where the title camera picks it up
-		var k: float = ease.call((t - 8.6) / (INTRO_LEN - 8.6))
+		var k: float = smooth_k.call((t - 8.6) / (INTRO_LEN - 8.6))
 		pos = Vector3(5.6, 2.9, 7.2).lerp(_orbit_pos(0.0), k)
 		look = car_look.lerp(ORBIT_LOOK, k)
 	if _shake > 0.0:
@@ -218,8 +216,8 @@ func _run_intro(delta: float) -> void:
 	# fades: in from black, a quick dip on the cut, caption over the first shot
 	var a := 1.0 - clampf(t / 1.2, 0.0, 1.0)
 	a = maxf(a, 1.0 - clampf(absf(t - 4.0) / 0.25, 0.0, 1.0))
-	if _black.get_tree() != null and not _has_tween():
-		_black.color.a = a
+	_skip_fade = maxf(_skip_fade - delta, 0.0)
+	_black.color.a = maxf(a, _skip_fade / 0.5)
 	_caption.modulate.a = clampf(minf((t - 0.8) / 0.6, (3.6 - t) / 0.4), 0.0, 1.0)
 	_skip_hint.modulate.a = clampf((MENU_AT - t) / 0.5, 0.0, 1.0)
 
@@ -231,7 +229,3 @@ func _run_intro(delta: float) -> void:
 		_t = 0.0
 		_overlay.queue_free()
 		_overlay = null
-
-
-func _has_tween() -> bool:
-	return _intro >= MENU_AT and _black.color.a > 0.0 and _black.color.a < 1.0
