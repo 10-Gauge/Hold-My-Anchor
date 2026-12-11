@@ -135,8 +135,11 @@ func _run() -> void:
 		await _wait(0.4)
 		await _capture("%02d_hand_dug_trench" % i)
 		i += 1
-		digger.global_position = dcar.to_global(Vector3(3.2, 0.2, 0.6))
-		digger.look_at(dcar.to_global(Vector3(0.0, digger.global_position.y, 0.0)), Vector3.UP)
+		var stand: Vector3 = dcar.to_global(Vector3(2.4, 0.0, -2.6))
+		stand.y = world.dig_field().height_at(stand) + 0.05
+		digger.global_position = stand
+		var target: Vector3 = dcar.to_global(Vector3(1.2, 0.0, -1.2))
+		digger.look_at(Vector3(target.x, digger.global_position.y, target.z), Vector3.UP)
 		digger.camera.rotation.x = -0.55
 		digger.camera.make_current()
 		await _wait(0.5)

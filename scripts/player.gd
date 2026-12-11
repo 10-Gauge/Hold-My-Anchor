@@ -541,6 +541,14 @@ func _physics_process(delta: float) -> void:
 
 
 func _walk(delta: float, active: bool) -> void:
+	# spoil thrown down on top of us, or a heap slumping over our boots:
+	# climb out on top of it rather than drop through the mud
+	var field: DigField = world.dig_field()
+	if field != null and field.contains(global_position):
+		var ground := field.height_at(global_position)
+		if global_position.y < ground - 0.05 and global_position.y > ground - 1.5:
+			global_position.y = ground + 0.02
+			velocity.y = maxf(velocity.y, 0.0)
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
 	elif active and Input.is_action_just_pressed("jump"):

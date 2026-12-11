@@ -24,7 +24,7 @@ const HALF := Vector2(W * CELL * 0.5, D * CELL * 0.5)
 const CENTRE := Vector2(0.0, -10.0)
 const FLOOR := -3.4       # bedrock: nobody digs deeper than this
 const REPOSE := 0.24      # steepest step between neighbouring samples (~44 degrees)
-const HEAP_MAX := 0.9     # spoil heaps don't pile higher than this
+const HEAP_MAX := 0.6     # spoil heaps don't pile higher than this
 const CHUNK := 32         # cells per collision chunk (2^n so Jolt keeps a real heightfield)
 ## how far round a buried piece counts as "its sides" when working out how dug it is
 const RING := 0.6
@@ -223,7 +223,7 @@ func dig(at: Vector3, radius: float, depth: float) -> Array:
 
 
 ## Drops `volume` cubic metres of spoil in a heap round a point.
-func dump(at: Vector3, volume: float, radius: float = 0.7) -> Rect2i:
+func dump(at: Vector3, volume: float, radius: float = 0.95) -> Rect2i:
 	var g := _to_grid(at)
 	var r := radius / CELL
 	var x0 := maxi(int(floor(g.x - r)), 1)
