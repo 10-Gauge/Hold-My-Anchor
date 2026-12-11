@@ -2136,6 +2136,8 @@ func _apply_upgrades() -> void:
 	crane.winch_speed = Upgrades.value("winch", int(upgrades.get("winch", 0)))
 	crane.max_slings = maxi(int(Upgrades.value("rig", int(upgrades.get("rig", 0)))) - broken_slings, 1)
 	crane.level_assist = int(upgrades.get("rig", 0)) >= 3
+	# the top capacity upgrade is a proper tower crane, with a lift to the cab
+	crane.set_tower(int(upgrades.get("crane", 0)) >= Upgrades.max_level("crane"))
 	drones.set_level(int(upgrades.get("drone", 0)))
 	if rig_bin != null:
 		rig_bin.set_contents(spare_slings, spare_cables, bin_load(), bin_capacity())
@@ -2188,6 +2190,13 @@ func local_interact() -> void:
 	rpc_id(1, "request_interact")
 
 
+## Host: the tower crane's lift sets off. Every peer runs the car the same way.
+@rpc("authority", "call_local", "reliable")
+func _lift_go(target: float) -> void:
+	crane.lift_target = clampf(target, 0.0, 1.0)
+	Sfx.play("chain", crane.global_position + Vector3(crane.LIFT_X, 1.0, 0), -10.0, 0.1)
+
+
 @rpc("any_peer", "call_local", "reliable")
 func request_interact() -> void:
 	if not multiplayer.is_server():
@@ -2237,6 +2246,10 @@ func request_interact() -> void:
 		if hook_holder == id:
 			hook_holder = 0
 		_toast.rpc("%s took the wheel. Hold on to something." % who)
+		return
+
+	if crane.near_lift(p.global_position) and crane.operator_id != id:
+		_lift_go.rpc(crane.call_lift(p.global_position))
 		return
 
 	if crane.operator_id == 0 and p.global_position.distance_to(crane.cab_seat_global()) < CAB_REACH:
@@ -4901,6 +4914,10 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return "The curio shelves: %d of %d found. Rare finds glow in the mud, and every new kind pays a bonus." % [curios.size(), FindsScript.kind_count()]
 	if near_stash(pos) and my_bag_count == 0:
 		return "The finds crate. Walk up to it with a full bag to empty it."
+	if crane.near_lift(pos):
+		if crane.lift_t != crane.lift_target:
+			return "The lift's on its way..."
+		return "[E] Ride the lift up to the crane cab" if crane.call_lift(pos) > 0.5 else "[E] Ride the lift down to the deck"
 	if crane.operator_id == 0 and pos.distance_to(crane.cab_seat_global()) < CAB_REACH:
 		return "[E] Climb into the crane cab"
 	var hand := me.hand_position()
