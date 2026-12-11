@@ -50,6 +50,9 @@ func _capture(shot_name: String) -> void:
 func _run() -> void:
 	await _wait(1.5)
 	await _capture("00_title")
+	if "--walk" in OS.get_cmdline_user_args():
+		await _walk_only()
+		return
 	var loading: Control = load("res://scripts/ui/loading_screen.gd").new()
 	main.get("ui_layer").add_child(loading)
 	loading.set("progress", 0.6)
@@ -483,6 +486,28 @@ func _run() -> void:
 		world.get("_chart").queue_free()
 		world.set("_chart", null)
 	await _walkaround(world, sea_cam)
+	get_tree().quit(0)
+
+
+## Just the walkaround, at low tide with the dig site staged.
+func _walk_only() -> void:
+	main.call("_start_host")
+	await _wait(2.0)
+	var world: Node = main.get("world")
+	if world == null:
+		print("screenshot: world never started")
+		get_tree().quit(1)
+		return
+	_stage(world)
+	await _wait(2.0)
+	var me = world.local_player()
+	if me != null:
+		me.visible = false
+	var cam := Camera3D.new()
+	cam.fov = 70
+	world.add_child(cam)
+	cam.make_current()
+	await _walkaround(world, cam)
 	get_tree().quit(0)
 
 
