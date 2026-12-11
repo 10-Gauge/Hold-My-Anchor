@@ -108,6 +108,7 @@ func _ready() -> void:
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.35
 	capsule.height = 1.7
+	collision_mask = 1 | Solid.CREW_ONLY
 	shape.shape = capsule
 	shape.position = Vector3(0, 0.85, 0)
 	add_child(shape)

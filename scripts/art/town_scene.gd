@@ -141,7 +141,6 @@ static func _board(root: Node3D, done: Array, funds: Dictionary, landed: Array) 
 			var bar := Build.box_mesh(Vector3(0.025, 0.07, 0.9 * frac), Color(0.35, 0.75, 0.3))
 			bar.position = at + Vector3(-0.035, -0.34, -0.45 + 0.45 * frac)
 			b.add_child(bar)
-	b.add_child(Build.static_collider(Vector3(0.3, 3.3, 5.4), BOARD_POS + Vector3(0, 1.65, 0)))
 
 
 ## A little sign on a post by the board: storm season, for after the ending.
@@ -349,7 +348,6 @@ static func _square(root: Node3D, done: bool) -> void:
 		block.position = at + Vector3(sin(a) * 2.45, 0.3, cos(a) * 2.45)
 		block.rotation.y = a
 		root.add_child(block)
-	root.add_child(Build.static_collider(Vector3(4.4, 0.6, 4.4), at + Vector3(0, 0.3, 0)))
 	var water := Build.cylinder_mesh(2.3, 0.04, Color(0.25, 0.45, 0.5), 24)
 	water.material_override = Build.glass(Color(0.3, 0.55, 0.6, 0.75))
 	water.position = at + Vector3(0, 0.42, 0)
@@ -379,7 +377,6 @@ static func _bandstand(root: Node3D, done: bool) -> void:
 	var floor_mesh := Build.cylinder_mesh(3.0, 0.5, PLASTER[0], 8)
 	floor_mesh.position = at + Vector3(0, 0.25, 0)
 	root.add_child(floor_mesh)
-	root.add_child(Build.static_collider(Vector3(4.2, 0.5, 4.2), at + Vector3(0, 0.25, 0)))
 	for i in 8:
 		var a := TAU * (i + 0.5) / 8.0
 		var post := Build.cylinder_mesh(0.07, 2.8, Color(0.18, 0.3, 0.22), 8)

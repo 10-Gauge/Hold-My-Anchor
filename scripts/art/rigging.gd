@@ -43,6 +43,7 @@ const LEG_POINTS := 10
 const STAY_POINTS := 6
 const STRAND_BENDS := 3  # pieces a span of loose wire is drawn in where it bends
 const RING_HANG := 0.22  # from the hook's bowl to the far end of the ring
+const RING_FOOT := 0.248  # from the inside of the ring's top to the middle of the steel at its foot
 const BAR_REST := 0.2  # how high the bar's middle sits when it's lying on something
 
 enum { TIGHT, MEASURE, LOOSE }
@@ -170,6 +171,10 @@ func string_up(hook: Transform3D, eyes: Array, wire: bool, with_bar: bool, apex 
 	for c in get_children():
 		if c != _links and c != _strands:
 			(c as Node3D).visible = false
+	if eyes.size() == 1:
+		# no slings: the ring goes through the load's own eye
+		_ring.visible = true
+		_ring.global_transform = _ring_on(hook, _through(eyes[0], hook * BOWL))
 	_stamp += 1
 	_link_n = 0
 	_strand_n = 0
@@ -574,6 +579,18 @@ static func _bite(eye: Transform3D, hole: float, toward: Vector3, lowest: float)
 	var y := eye.basis * -pull
 	var z := eye.basis * Vector3(-pull.y, pull.x, 0)
 	return Transform3D(Basis(y.cross(z), y, z), eye.origin - y * hole)
+
+
+## Where the hook goes to hold a single eye by the ring, hanging along basis b.
+static func hook_over(eye: Array, b: Basis) -> Vector3:
+	var foot := _through(eye, (eye[0] as Transform3D).origin + b.y)
+	return foot + b.y * (RING_FOOT - BOWL_R) - b * BOWL
+
+
+## Where the ring's foot runs through an eye when it's pulled toward a spot.
+static func _through(eye: Array, toward: Vector3) -> Vector3:
+	var bite := _bite(eye[0], eye[1], toward, 0.0)
+	return bite.origin + bite.basis.y * RING_TUBE
 
 
 ## Where the ring sits: its top inside the hook's bowl, square across the

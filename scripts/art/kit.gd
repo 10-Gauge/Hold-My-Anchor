@@ -107,20 +107,6 @@ static func size_of(node: Node3D) -> Vector3:
 	return node.get_meta("kit_size", Vector3.ONE)
 
 
-## A solid box round a model made with make(), for things the crew bump into.
-static func solid(node: Node3D, shrink: float = 0.9) -> Node3D:
-	var sz := size_of(node) * shrink
-	var body := StaticBody3D.new()
-	var shape := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = sz
-	shape.shape = box
-	shape.position.y = sz.y * 0.5
-	body.add_child(shape)
-	node.add_child(body)
-	return node
-
-
 ## Every model in a folder (by file name), for picking at random.
 static func list(folder: String, prefix: String = "") -> PackedStringArray:
 	var out := PackedStringArray()

@@ -35,6 +35,7 @@ var dig_field: DigField
 ## sails somewhere else, and slid past during the trip.
 var _site_root: Node3D
 var site := -1
+var _solid_here := true
 var _wake: Array[CPUParticles3D] = []
 var _base_fog := 0.0022
 ## everything that belongs to the sea and the spot rather than the barge
@@ -1020,6 +1021,8 @@ func _build_wheelhouse(barge: Node3D) -> void:
 	roof.position.y = WALL_H + 0.08
 	house.add_child(roof)
 	barge.add_child(Build.static_collider(Vector3(hx * 2.0 + 0.5, 0.15, hz * 2.0 + 0.5), HOUSE_CENTER + Vector3(0, WALL_H + 0.08, 0)))
+	# the funnel on top
+	barge.add_child(Build.static_collider(Vector3(0.6, 1.2, 0.6), HOUSE_CENTER + Vector3(-0.97, WALL_H + 0.75, 0.48)))
 	var floor_mesh := Build.box_mesh(Vector3(hx * 2.0 - 0.1, 0.03, hz * 2.0 - 0.1), DECK_WOOD.lightened(0.1))
 	floor_mesh.position.y = 0.075
 	house.add_child(floor_mesh)
@@ -1209,6 +1212,9 @@ func _build_deck_clutter(barge: Node3D) -> void:
 	top.position = Vector3(-3.6, DECK_Y + 0.86, -7.05)
 	top.rotation.y = 0.4
 	barge.add_child(top)
+	var top_solid := Build.static_collider(Vector3(0.56, 0.5, 0.56), top.position + Vector3(0, 0.25, 0))
+	top_solid.rotation.y = 0.4
+	barge.add_child(top_solid)
 	# mooring ropes, the deck hose by the bow rail, bucket, shovels
 	for spot in [Vector3(4.0, 0, 6.2), Vector3(-4.2, 0, -5.6), Vector3(1.8, 0, -7.2)]:
 		var coil: Node3D = Props.custom_model("deck_hose") if is_equal_approx(spot.x, 1.8) else null
@@ -1222,6 +1228,7 @@ func _build_deck_clutter(barge: Node3D) -> void:
 		bucket = Kit.make("medieval/decoration/props/bucket_water.gltf", 0.45, Kit.HEIGHT)
 	bucket.position = Vector3(3.3, DECK_Y + 0.06, 7.3)
 	barge.add_child(bucket)
+	barge.add_child(Build.static_collider(Vector3(0.36, 0.42, 0.36), bucket.position + Vector3(0, 0.21, 0)))
 	# spare shovels stood in a rack against the starboard rail
 	var rack := Node3D.new()
 	rack.name = "ShovelRack"
@@ -1248,6 +1255,7 @@ func _build_deck_clutter(barge: Node3D) -> void:
 		sh.position = Vector3(-0.3 + i * 0.3, 0.2, 0.0)
 		sh.rotation = Vector3(-0.08, 0, 0)
 		rack.add_child(sh)
+	rack.add_child(Build.static_collider(Vector3(1.04, 1.0, 0.3), Vector3(0, 0.5, 0)))
 	# stern lamp posts
 	for sx in [-1, 1]:
 		var foot := Vector3(sx * (hx - 0.35), DECK_Y, hz - 0.35)
@@ -1257,6 +1265,7 @@ func _build_deck_clutter(barge: Node3D) -> void:
 			pole.position.y = 1.2
 		pole.position += foot
 		barge.add_child(pole)
+		barge.add_child(Build.static_collider(Vector3(0.14, 2.5, 0.14), foot + Vector3(0, 1.25, 0)))
 		var bulb := Build.sphere_mesh(0.14, Color(1, 0.85, 0.5), 8)
 		bulb.material_override = Build.emissive(Color(1.0, 0.8, 0.45), 4.0)
 		bulb.position = foot + Vector3(0, 2.45, 0)
@@ -1467,6 +1476,7 @@ func _rebuild_town() -> void:
 		_town_node.free()
 	_town_node = TownScene.build(_town_args[0], _town_args[1], _town_args[2], _town_args[3])
 	_dock_root.add_child(_town_node)
+	_make_solid(_town_node, DECK_Y)
 
 
 ## The captain's log chalk text on the quay, if we're tied up there.
@@ -1519,7 +1529,8 @@ func _flats_rocks_and_weed(dressing: Node3D) -> void:
 # --- Seabed clutter -------------------------------------------------------------------
 # Half-sunk junk, weed and a carpet of shells and worm casts around the dig
 # area, so the flats look like a tide has actually been going in and out.
-# None of it is collectable or solid; it's there to look at.
+# None of it is collectable. What stands higher than a boot is solid (see
+# Solid.scenery); the rest gets stepped over.
 
 func _seabed_spot(min_r: float, max_r: float, keep_clear_of_dig: bool) -> Vector3:
 	for attempt in 30:
@@ -1594,8 +1605,10 @@ func _build_seabed_junk() -> void:
 	var rocks := ["medieval/decoration/nature/rock_single_A.gltf", "medieval/decoration/nature/rock_single_B.gltf", "medieval/decoration/nature/rock_single_C.gltf",
 		"medieval/decoration/nature/rock_single_D.gltf", "medieval/decoration/nature/rock_single_E.gltf", "spacebase/rock_A.gltf", "spacebase/rock_B.gltf"]
 	for i in 150:
-		var r := Kit.make(rocks[_rng.randi() % rocks.size()], _rng.randf_range(0.3, 1.2))
-		r.position = _seabed_spot(8.0, 96.0, false) + Vector3(0, -0.05, 0)
+		var wide := _rng.randf_range(0.3, 1.2)
+		var r := Kit.make(rocks[_rng.randi() % rocks.size()], wide)
+		# nothing a load could jam under on its way up
+		r.position = _seabed_spot(8.0, 96.0, wide > 0.5) + Vector3(0, -0.05, 0)
 		r.rotation.y = _rng.randf() * TAU
 		_wet_stone(r)
 		junk.add_child(r)
@@ -1733,6 +1746,7 @@ func build_site(id: int) -> void:
 	if _site_root != null:
 		_site_root.free()
 	site = id
+	_solid_here = true
 	_site_root = Node3D.new()
 	_site_root.name = "Site"
 	world_root.add_child(_site_root)
@@ -1748,6 +1762,8 @@ func build_site(id: int) -> void:
 	if Sites.is_dock(id):
 		_build_dock()
 		_build_harbour()
+		_make_solid(_dock_root, DECK_Y)
+		_make_solid(_site_root.get_node("Harbour") as Node3D)
 		_apply_detail()
 		return
 	_build_tide_pools()
@@ -1760,6 +1776,9 @@ func build_site(id: int) -> void:
 		_: _build_harbour()
 	_build_flats_dressing()
 	_build_seabed_junk()
+	for group in _site_root.get_children():
+		if not group is GeometryInstance3D:
+			_make_solid(group as Node3D)
 	_apply_detail()
 
 
@@ -1783,6 +1802,19 @@ func water_at(x: float, z: float, pos: Vector2, yaw: float, water_y: float) -> f
 	return (rock * Vector3(x, water_y + Waves.height(sea, _sea_t, _sea_amp), z)).y
 
 
+func _make_solid(group: Node3D, ground := 0.0) -> void:
+	Solid.scenery(group, ground, func() -> bool: return _solid_here)
+
+
+## Nothing at the spot is solid while it's sliding past: only once we're there.
+func _set_solid_here(on: bool) -> void:
+	if on == _solid_here or _site_root == null:
+		return
+	_solid_here = on
+	for body in _site_root.find_children("Solid*", "StaticBody3D", true, false):
+		body.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
+
+
 ## Where the barge is on the open sea (see Sites.sea_pos) and which way she
 ## points. The spot's scenery, the seabed, the sun and the waves are all placed
 ## relative to her; at anchor everything sits exactly where it was built.
@@ -1793,6 +1825,7 @@ func set_boat(pos: Vector2, yaw: float, speed: float, _sailing: bool = false, wa
 	if site >= 0:
 		var here := Sites.sea_pos(site)
 		world_root.transform = inv * Transform3D(Basis(), Vector3(here.x, 0.0, here.y))
+		_set_solid_here(pos.distance_to(here) < 1.0)
 	if sun != null:
 		sun.basis = rock.basis * Basis(Vector3.UP, -yaw) * _sun_basis
 	if environment != null:
@@ -2642,6 +2675,7 @@ func _build_dock() -> void:
 		cap.position = bollard.position + Vector3(0, 0.3, 0)
 		root.add_child(cap)
 		var line := Build.cylinder_mesh(0.03, 1.0, Props.ROPE, 6)
+		line.set_meta("soft", true)
 		root.add_child(line)
 		Build.stretch_between(line, Vector3(4.9, DECK_Y + 0.8, z * 0.95), bollard.position + Vector3(0, 0.2, 0))
 	# lamp posts, crates, barrels and the odd parked car along the quay
@@ -2662,23 +2696,23 @@ func _build_dock() -> void:
 		var c := Kit.make(crate_models[i % crate_models.size()], _rng.randf_range(0.8, 1.2), Kit.WIDTH)
 		c.position = Vector3(QUAY_EDGE + _rng.randf_range(2.5, 4.5), DECK_Y, _rng.randf_range(17.0, 22.0) * (1 if i % 2 == 0 else -1))
 		c.rotation.y = _rng.randf() * TAU
-		root.add_child(Kit.solid(c))
+		root.add_child(c)
 	for i in 5:
 		var b := Kit.make(Props.PH + "wine_barrel_01/wine_barrel_01.gltf", 0.95, Kit.HEIGHT)
 		b.position = Vector3(QUAY_EDGE + 3.2 + (i % 2) * 0.75, DECK_Y, -11.0 - (i / 2) * 0.75)
-		root.add_child(Kit.solid(b))
+		root.add_child(b)
 	var pile := Kit.make("dungeon/barrel_small_stack.gltf.glb", 1.4, Kit.HEIGHT)
 	pile.position = Vector3(QUAY_EDGE + 4.4, DECK_Y, -13.2)
-	root.add_child(Kit.solid(pile))
+	root.add_child(pile)
 	for i in 2:
 		var car := Kit.make(["city/car_sedan.gltf", "city/car_stationwagon.gltf"][i], 4.3)
 		car.position = Vector3(QUAY_EDGE + 28.0 + i * 2.6, DECK_Y, 24.0 + i * 0.6)
 		car.rotation.y = 0.05 * i
-		root.add_child(Kit.solid(car))
+		root.add_child(car)
 	var bin := Kit.make("city/dumpster.gltf", 2.0)
 	bin.position = Vector3(QUAY_EDGE + 36.0, DECK_Y, -25.0)
 	bin.rotation.y = PI / 2
-	root.add_child(Kit.solid(bin))
+	root.add_child(bin)
 	for z in [-8.0, 4.0]:
 		var bench := Kit.make("city/bench.gltf", 1.9)
 		bench.position = Vector3(QUAY_EDGE + 2.6, DECK_Y, z)

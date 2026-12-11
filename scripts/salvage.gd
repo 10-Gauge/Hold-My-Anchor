@@ -75,6 +75,17 @@ const KINDS := {
 			[Vector3(-0.9, 0.9, -0.3), 0.0], [Vector3(0.9, 0.9, -0.3), 0.0]]},
 }
 
+## How each kind is cut up into hulls, across, up and along (see Solid.hulls).
+const HULL_CELLS := {
+	"car": Vector3i(1, 1, 8), "piano": Vector3i(1, 1, 3), "rowboat": Vector3i(3, 1, 6),
+	"wheelhouse": Vector3i(3, 4, 3), "bus": Vector3i(1, 1, 3), "clock": Vector3i(3, 1, 3),
+	"statue": Vector3i(1, 1, 8), "vault": Vector3i(3, 1, 3), "bandstand": Vector3i(4, 1, 5),
+	"bell": Vector3i(1, 1, 6), "whale": Vector3i(5, 2, 6),
+}
+## These stick out past their size, with masts and flippers; on the rest
+## that's only weed.
+const HULL_LOOSE := ["wheelhouse", "whale", "bus"]
+
 const BIG_KINDS := ["wheelhouse", "bus"]
 
 ## How much of the suction each sling count has to beat. Pulling from more
@@ -119,7 +130,8 @@ var center_y := 0.15
 var _model: Node3D
 ## the whale's own model, copied when one ends up as cargo (set by the world)
 static var carcass_source: Node3D
-var _shape: CollisionShape3D
+var _shapes: Array[CollisionShape3D] = []
+static var _hulls := {}
 ## where the top of a buried item sits relative to the flats (just under)
 const POKE_OUT := -0.08
 ## the mud has to be at least this dug before the crane can tear it out,
@@ -162,7 +174,7 @@ func set_kind(new_kind: String) -> void:
 	var k: Dictionary = KINDS[kind]
 	item_name = k["name"]
 	dry_mass = k["mass"]
-	mass = dry_mass
+	weigh(dry_mass)
 	max_suction = k["suction"]
 	value = k["value"]
 	size = k["size"]
@@ -175,8 +187,9 @@ func set_kind(new_kind: String) -> void:
 
 	if _model != null:
 		_model.queue_free()
-	if _shape != null:
-		_shape.queue_free()
+	for cs in _shapes:
+		cs.queue_free()
+	_shapes.clear()
 	match kind:
 		"piano": _model = _model_piano()
 		"safe": _model = _model_safe()
@@ -192,12 +205,41 @@ func set_kind(new_kind: String) -> void:
 		_: _model = _model_car()
 	_model.name = "Model"
 	add_child(_model)
-	_shape = Build.box_shape(size)
-	_shape.position = Vector3(0, center_y, 0)
-	add_child(_shape)
+	_build_shapes()
 	_build_rig_points()
 	_build_bed()
 	refresh_visuals()
+
+
+## Solid where the model is. It still balances and swings like the block of
+## stuff its size says, whatever shape it is.
+func _build_shapes() -> void:
+	if not _hulls.has(kind):
+		var within := AABB() if kind in HULL_LOOSE else AABB(Vector3(0, center_y, 0) - size * 0.5, size).grow(0.06)
+		_hulls[kind] = Solid.hulls(Solid.faces(_model, true), HULL_CELLS.get(kind, Vector3i.ONE), within)
+	for hull: ConvexPolygonShape3D in _hulls[kind]:
+		var cs := CollisionShape3D.new()
+		cs.shape = hull
+		_shapes.append(cs)
+	if _shapes.is_empty():
+		var box := Build.box_shape(size)
+		box.position = Vector3(0, center_y, 0)
+		_shapes.append(box)
+	for cs in _shapes:
+		add_child(cs)
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = Vector3(0, center_y, 0)
+	weigh(mass)
+
+
+func weigh(kg: float) -> void:
+	mass = kg
+	inertia = Vector3(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y) * kg / 12.0
+
+
+func _set_solid(on: bool) -> void:
+	for cs in _shapes:
+		cs.disabled = not on
 
 
 func _build_bed() -> void:
@@ -248,7 +290,7 @@ func _build_rig_points() -> void:
 func set_active(on: bool) -> void:
 	active = on
 	visible = on
-	_shape.disabled = not on
+	_set_solid(on)
 
 
 func bottom_offset() -> float:
@@ -262,7 +304,7 @@ func bury_at(ground_pos: Vector3, yaw: float) -> void:
 	needs_carve = true
 	rigged = []
 	slop_kg = 0.0
-	mass = dry_mass
+	weigh(dry_mass)
 	freeze = true
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
@@ -481,7 +523,7 @@ func server_step(delta: float) -> void:
 		var bottom := global_position.y + center_y - size.y * 0.5
 		if bottom > 0.08:
 			_ghost = false
-			_shape.disabled = false
+			_set_solid(true)
 		elif global_position.y < _buried_y:
 			# no ground under it yet: don't let it sink back past where it was
 			global_position.y = _buried_y
@@ -489,7 +531,7 @@ func server_step(delta: float) -> void:
 	if slop_kg <= 0.0:
 		return
 	slop_kg = maxf(slop_kg - max_slop / DRAIN_SECONDS * delta, 0.0)
-	mass = dry_mass + slop_kg
+	weigh(dry_mass + slop_kg)
 
 
 func _process(delta: float) -> void:
@@ -511,12 +553,12 @@ func break_free() -> void:
 	buried = false
 	freeze = false
 	slop_kg = max_slop
-	mass = dry_mass + slop_kg
+	weigh(dry_mass + slop_kg)
 	# it's sat inside the ground's collider, so let it come up through the
 	# ground and only turn collisions back on once it's out of the hole
 	_ghost = true
 	_buried_y = global_position.y
-	_shape.disabled = true
+	_set_solid(false)
 	linear_velocity = Vector3.ZERO
 	refresh_visuals()
 	broke_free.emit()

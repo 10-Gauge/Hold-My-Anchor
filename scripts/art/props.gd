@@ -131,6 +131,7 @@ static func rock(size: Vector3, color: Color, rng: RandomNumberGenerator) -> Nod
 
 static func seaweed_clump(rng: RandomNumberGenerator) -> Node3D:
 	var n := Node3D.new()
+	n.set_meta("soft", true)
 	for i in rng.randi_range(3, 6):
 		var h := rng.randf_range(0.25, 0.7)
 		var blade := Build.box_mesh(Vector3(0.06, h, 0.02), SEAWEED.lightened(rng.randf() * 0.2))
