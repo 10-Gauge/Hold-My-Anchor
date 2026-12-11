@@ -7,6 +7,11 @@ const SPRINT := 1.75  # no stamina, run as much as you like
 const JUMP_VELOCITY := 5.2
 const GRAVITY := 14.0
 const EYE_HEIGHT := 1.55
+## Deeper than this and you're swimming, not wading.
+const SWIM_DEPTH := 1.25
+const SWIM_SPEED := 2.6
+## seconds of air with your head under
+const BREATH_SECONDS := 15.0
 const SEND_RATE := 20.0
 const DIG_REACH := 3.6
 const SIGNALS := ["UP!", "DOWN!", "LEFT!", "RIGHT!", "STOP!", "WIGGLE IT!"]
@@ -33,6 +38,10 @@ const CHASE_HELM := [Vector3(0, 8.5, -18.0), Vector3(0, 3.0, 12.0)]  # eye, aim,
 const CHASE_DIGGER := [Vector3(0, 4.2, -8.0), Vector3(0, 1.2, 4.0)]
 var _was_digger := false
 var _was_wet := false
+var swimming := false
+## 0..1 of a lungful, while your head's under
+var breath := 1.0
+var _gasping := false
 var _ripple_t := 0.0
 var _has_net_state := false
 var _target_pos := Vector3.ZERO
@@ -661,6 +670,7 @@ func _physics_process(delta: float) -> void:
 	if global_position.y < -20.0:
 		global_position = world.spawn_point(peer_id)
 		velocity = Vector3.ZERO
+	_keep_above_ground()
 
 	_send_accum += delta
 	if _send_accum >= 1.0 / SEND_RATE:
@@ -670,6 +680,13 @@ func _physics_process(delta: float) -> void:
 
 
 func _walk(delta: float, active: bool) -> void:
+	var depth: float = world.water_level() - global_position.y
+	swimming = depth > SWIM_DEPTH and not is_on_floor() or depth > SWIM_DEPTH + 0.15
+	if swimming:
+		_swim(delta, active, depth)
+		return
+	breath = minf(breath + delta / 2.0, 1.0)
+	_gasping = false
 	# spoil thrown down on top of us, or a heap slumping over our boots:
 	# climb out on top of it rather than drop through the mud
 	var field: DigField = world.dig_field()
@@ -700,6 +717,46 @@ func _walk(delta: float, active: bool) -> void:
 		velocity.x = move_toward(velocity.x, 0, SPEED * 8.0 * delta)
 		velocity.z = move_toward(velocity.z, 0, SPEED * 8.0 * delta)
 	move_and_slide()
+
+
+## Out of your depth: float with your head above water and paddle about.
+## Ctrl dives along where you're looking, Space kicks back up; stay under
+## too long and you're made to surface for air.
+func _swim(delta: float, active: bool, _depth: float) -> void:
+	var level: float = world.water_level()
+	var input_dir := Vector2.ZERO
+	if active:
+		input_dir = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var look := -camera.global_basis.z if camera != null else -global_basis.z
+	var flat := (global_basis * Vector3(input_dir.x, 0, input_dir.y))
+	var diving := active and Input.is_action_pressed("dive") and not _gasping
+	var want := flat * SWIM_SPEED
+	if diving:
+		# head down the way you're facing
+		want = look.normalized() * SWIM_SPEED * maxf(-input_dir.y, 0.6)
+		want.y = minf(want.y, -0.8)
+	var float_y := level - SWIM_DEPTH
+	if not diving:
+		# bob up to tread water at the surface
+		var up := clampf((float_y - global_position.y) * 3.0, -2.0, 3.5)
+		if active and Input.is_action_pressed("jump"):
+			up = maxf(up, 2.5)
+		want.y = up + sin(_t * 2.2) * 0.12
+	velocity = velocity.lerp(want, 1.0 - exp(-delta * 4.0))
+	move_and_slide()
+	# air: only while your head's under
+	var head_under := global_position.y + EYE_HEIGHT < level - 0.05
+	if head_under:
+		breath = maxf(breath - delta / BREATH_SECONDS, 0.0)
+		if breath <= 0.0 and not _gasping:
+			_gasping = true
+			world.hud.toast("Out of breath! Kicking for the surface...")
+	else:
+		breath = minf(breath + delta / 2.0, 1.0)
+		if breath > 0.4:
+			_gasping = false
+	if _gasping:
+		velocity.y = maxf(velocity.y, 3.0)
 
 
 ## Splashes and rings of foam round anyone in the water. Runs on every machine
@@ -989,3 +1046,20 @@ func _build_bubble() -> void:
 	_bubble_label.position.y = 0.09  # sits in the body, above the tail
 	_bubble.add_child(_bubble_label)
 	_bubble.visible = false
+
+
+## Something heavy (the whale, a swinging load) can shove a sailor through the
+## thin skin of the dug mud. Anyone who ends up well under it is popped back
+## up onto it.
+func _keep_above_ground() -> void:
+	if world == null or world.sailing() or world.on_deck(global_position):
+		return
+	# only over the dig patch: everywhere else the seabed is a solid lump,
+	# and down the slope into the sea the ground's meant to be lower
+	var field: DigField = world.dig_field()
+	if field == null or not field.contains(global_position):
+		return
+	var ground := field.height_at(global_position)
+	if global_position.y < ground - 0.8:
+		global_position.y = ground + 0.1
+		velocity = Vector3.ZERO
