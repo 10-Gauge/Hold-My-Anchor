@@ -1558,7 +1558,7 @@ func request_dig(at: Vector3) -> void:
 ## How wide and deep one shovelful is with the crew's spades: [radius, depth].
 func shovel_bite() -> Vector2:
 	var k := Upgrades.value("shovel", int(upgrades.get("shovel", 0))) / 3.5
-	return Vector2(0.55 * pow(k, 0.35), 0.3 * pow(k, 0.3))
+	return Vector2(0.6 * pow(k, 0.35), 0.34 * pow(k, 0.3))
 
 
 ## Where a shovelful gets slung: behind the digger and a bit to the left,

@@ -419,7 +419,7 @@ func _area_round(box: Array, margin: float) -> Rect2i:
 func exposure(s: Variant) -> float:
 	var box := _box(s, s.size)
 	var top: float = s.top_y()
-	var deep: float = (s.size.y as float) * 0.6
+	var deep: float = (s.size.y as float) * 0.55
 	var top_sum := 0.0
 	var top_n := 0
 	var side_sum := 0.0
