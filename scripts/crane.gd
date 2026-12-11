@@ -498,8 +498,8 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 		tag.text = str(d[1])
 		tag.font_size = 22
 		tag.outline_size = 4
-		tag.pixel_size = 0.0022
-		tag.position = face.position + Vector3(0, 0.1, -0.05)
+		tag.pixel_size = 0.0014
+		tag.position = face.position + Vector3(0, 0.085, -0.045)
 		tag.rotation.x = -0.45
 		tag.modulate = Color(1.0, 0.95, 0.8)
 		cab.add_child(tag)
@@ -528,14 +528,14 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 	go_lamp.position = Vector3(-0.56, 1.04, -0.52)
 	cab.add_child(go_lamp)
 	# little green screen above the dials saying what's going on with the lift
-	var bezel_box := Build.box_mesh(Vector3(0.56, 0.16, 0.03), Color(0.08, 0.08, 0.08))
-	bezel_box.position = Vector3(0, 1.22, -0.66)
+	var bezel_box := Build.box_mesh(Vector3(0.38, 0.1, 0.03), Color(0.08, 0.08, 0.08))
+	bezel_box.position = Vector3(0, 1.13, -0.64)
 	bezel_box.rotation.x = -0.25
 	cab.add_child(bezel_box)
 	_screen = Label3D.new()
 	_screen.font_size = 30
 	_screen.outline_size = 0
-	_screen.pixel_size = 0.0016
+	_screen.pixel_size = 0.00105
 	_screen.modulate = Color(0.45, 1.0, 0.5)
 	_screen.shaded = false
 	_screen.position = bezel_box.position + Vector3(0, 0, 0.018)

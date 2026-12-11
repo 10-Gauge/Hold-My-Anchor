@@ -60,6 +60,8 @@ func _dress(look: Dictionary, first_person: bool) -> void:
 		var p := _skel.get_bone_parent(i)
 		_parent_inv[n] = (_skel.get_bone_global_rest(p).basis.inverse() if p >= 0 else Basis.IDENTITY)
 
+	_soften_cloth()
+
 	var face := int(look.get("face", 0))
 	_show("Patch", face == 1 or (who == "ned" and face != 2))
 	_show("Monocle", face == 2)
@@ -286,3 +288,25 @@ func _face(m: SailorModel, delta: float) -> void:
 		_turn("Eye" + s, look)
 		_turn("LidUp" + s, Basis(Vector3.RIGHT, -0.5 * _lid + m._pupil_off.y * 0.08))
 		_turn("LidLow" + s, Basis(Vector3.RIGHT, 0.12 * _lid))
+
+
+## The baked cloth bumps turn into a speckle at any distance; flat-shaded
+## fabric reads much better on these chunky lads. Shared materials are only
+## touched once.
+static var _softened := {}
+
+func _soften_cloth() -> void:
+	for m in find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var mat := mi.mesh.surface_get_material(s) as StandardMaterial3D
+			if mat == null or _softened.has(mat):
+				continue
+			_softened[mat] = true
+			if mat.normal_enabled:
+				mat.normal_enabled = false
+				mat.normal_texture = null
+			if mat.albedo_texture != null:
+				mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC

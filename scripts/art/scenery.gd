@@ -1644,6 +1644,7 @@ func _build_marks() -> void:
 		label.font_size = 64
 		label.outline_size = 14
 		label.pixel_size = 0.0006
+		label.line_spacing = 18.0
 		label.fixed_size = true
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		label.modulate = Color(1.0, 0.95, 0.8)
