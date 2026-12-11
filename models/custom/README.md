@@ -49,7 +49,7 @@ Each section is 4.4 m long, so they still overlap at the full 20 m.
 
 ## The crew
 
-Real heights, 1.52 m (Dot) to 1.86 m (Crumbs). Pete, Sue and Ned have the peg
+Short and stout caricatures, 1.28 m (Dot) to 1.80 m (Crumbs), hats not included. Pete, Sue and Ned have the peg
 leg, always on their right (+x). Left is -x.
 
 Bones: `Hips > Spine > Chest`, `Chest > Neck > Head > Jaw, EyeL/R, LidUpL/R,
