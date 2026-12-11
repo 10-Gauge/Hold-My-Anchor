@@ -156,6 +156,10 @@ var has_shotgun := false
 var shells := 0  # shared by the crew
 ## every kind of find the crew has ever picked up, for the curio cabinet
 var curios: Array = []
+## the wheelhouse radio: on or off, and which song
+var radio_on := true
+var radio_track := 0
+var _radio_gap := -1.0
 var _curio_spots: Array[Node3D] = []
 var _curios_shown := -1
 const CURIO_POS := Vector3(-3.7, DECK_Y, -3.4)  # in front of the wheelhouse shelves
@@ -269,6 +273,10 @@ func _ready() -> void:
 	_rng.randomize()
 	scenery = SceneryScript.new()
 	add_child(scenery)
+	Sfx.radio_finished.connect(_on_radio_finished)
+	if multiplayer.is_server():
+		radio_track = _rng.randi() % Sfx.radio_tracks().size()
+		Sfx.radio_play.call_deferred(radio_track, scenery.radio_spot)
 	_build_tide_water()
 	var critters := CrittersScript.new()
 	critters.name = "Critters"
@@ -596,6 +604,31 @@ func near_stash(pos: Vector3) -> bool:
 	return flat.length() < STASH_REACH and pos.y > DECK_Y - 0.3
 
 
+func near_radio(pos: Vector3) -> bool:
+	return scenery.radio_spot != null and pos.distance_to(scenery.radio_spot.global_position) < 0.9
+
+
+## Everyone's radio follows the host's: on or off, and the song.
+@rpc("authority", "call_local", "reliable")
+func _radio_state(on: bool, track: int) -> void:
+	radio_on = on
+	radio_track = track
+	Sfx.radio_play(track if on else -1, scenery.radio_spot)
+
+
+func _on_radio_finished() -> void:
+	if multiplayer.is_server() and radio_on:
+		_radio_gap = 4.0  # a breath between songs
+
+
+func _update_radio(delta: float) -> void:
+	if _radio_gap > 0.0:
+		_radio_gap -= delta
+		if _radio_gap <= 0.0 and radio_on:
+			radio_track = (radio_track + 1) % Sfx.radio_tracks().size()
+			_radio_state.rpc(radio_on, radio_track)
+
+
 func near_bell(pos: Vector3) -> bool:
 	return pos.distance_to(BELL_POS) < BELL_REACH
 
@@ -894,6 +927,7 @@ func _sync_players() -> void:
 				continue
 			_known_peers[id] = true
 			_upgrades_state.rpc_id(id, upgrades)
+			_radio_state.rpc_id(id, radio_on, radio_track)
 			_finds_state.rpc_id(id, _finds_seed, _finds_count, finds.taken_indices())
 			_bag_update.rpc_id(id, 0, 0)
 			if dig_field() != null:
@@ -1439,6 +1473,13 @@ func request_interact() -> void:
 			_fx.rpc("clunk", RACK_POS)
 		else:
 			_private_toast.rpc_id(id, "%s has the shotgun." % Net.player_name(gun_holder))
+		return
+
+	if near_radio(p.hand_position()):
+		radio_on = not radio_on
+		if radio_on:
+			radio_track = (radio_track + 1) % Sfx.radio_tracks().size()
+		_radio_state.rpc(radio_on, radio_track)
 		return
 
 	if near_bell(p.hand_position()):
@@ -3386,6 +3427,7 @@ func _process(delta: float) -> void:
 		_boat_ready = multiplayer.is_server()
 	_update_boat_visual(delta)
 	_update_fuel_gauges(delta)
+	_update_radio(delta)
 	_animate_ramp(delta)
 	_update_store()
 	var rects := PackedVector4Array()
@@ -3635,6 +3677,10 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 			return "[E] Rig a sling to this point (%d of %d slings used)" % [on_hook.rigged.size(), crane.max_slings]
 		if on_hook.rigged.size() > 1 and on_hook.nearest_exposed_point(hand, RIG_REACH, true) >= 0:
 			return "[E] Take this sling off"
+	if near_radio(hand):
+		if radio_on:
+			return "[E] Turn the radio off   (playing: %s)" % Sfx.radio_song_name(radio_track)
+		return "[E] Turn the radio on"
 	if near_bell(hand):
 		if tide_state == "high":
 			return "[E] Ring the tide bell (start low tide)"
@@ -3677,3 +3723,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	if my_bag_count >= bag_capacity() and tide_state == "low":
 		return "Bag full! Empty it into the FINDS crate by the ramp."
 	return ""
+
+
+func _exit_tree() -> void:
+	Sfx.radio_play(-1, null)

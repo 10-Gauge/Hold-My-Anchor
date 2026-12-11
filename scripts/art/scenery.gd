@@ -44,6 +44,8 @@ var water_mats: Array[ShaderMaterial] = []
 var _sun_basis := Basis()
 ## how the sea is tilted and lifted this frame, so the barge seems to roll and
 ## pitch on the swell while she's under way (the barge itself never moves)
+## the wheelhouse radio, where the barge's music plays from
+var radio_spot: Node3D
 var rock := Transform3D()
 var _rock_amp := 0.0
 var _trail: Array = []  # [MeshInstance3D, sea position, age, drift] foam left astern
@@ -889,7 +891,9 @@ func _build_wheelhouse(barge: Node3D) -> void:
 		house.add_child(dial)
 	var radio := Build.box_mesh(Vector3(0.4, 0.22, 0.25), Color(0.2, 0.2, 0.2))
 	radio.position = Vector3(1.05, 1.06, hz - 0.3)
+	radio.name = "Radio"
 	house.add_child(radio)
+	radio_spot = radio
 	var mug := Build.cylinder_mesh(0.045, 0.1, Color(0.9, 0.3, 0.25), 10)
 	mug.position = Vector3(0.55, 1.0, hz - 0.35)
 	house.add_child(mug)

@@ -56,8 +56,8 @@ var _streams: Dictionary = {}  # name -> Array of AudioStream
 var _last_take: Dictionary = {}
 const MUSIC := {
 	"title": ["res://music/master_of_the_feast.ogg"],
-	"game": ["res://music/fiddles_mcginty.ogg", "res://music/celtic_impulse.ogg",
-		"res://music/pippin_the_hunchback.ogg", "res://music/achaidh_cheide.ogg"],
+	# out on the barge the music comes from the wheelhouse radio instead
+	"game": [],
 	"hurry": ["res://music/scheming_weasel_faster.ogg"],
 }
 const MUSIC_FADE := 2.5
@@ -177,7 +177,13 @@ func music_mode(mode: String) -> void:
 	if mode == _music_mode or not MUSIC.has(mode):
 		return
 	_music_mode = mode
-	if _music_wanted:
+	if not _music_wanted:
+		return
+	if (MUSIC[mode] as Array).is_empty():
+		for i in _music_players.size():
+			if _music_players[i].playing:
+				_fade(i, SILENT_DB, MUSIC_FADE, true)
+	else:
 		_crossfade_to(_next_track(mode))
 
 
@@ -190,12 +196,16 @@ func music_volume(db: float) -> void:
 
 func _next_track(mode: String) -> String:
 	var list: Array = MUSIC[mode]
+	if list.is_empty():
+		return ""
 	var i := int(_music_next.get(mode, 0))
 	_music_next[mode] = (i + 1) % list.size()
 	return str(list[i % list.size()])
 
 
 func _crossfade_to(path: String) -> void:
+	if path.is_empty():
+		return
 	var stream := load(path) as AudioStream
 	if stream == null:
 		return
@@ -218,6 +228,69 @@ func _fade(i: int, db: float, seconds: float, stop_after: bool) -> void:
 	if stop_after:
 		t.tween_callback(_music_players[i].stop)
 	_music_tweens[i] = t
+
+
+# --- The barge radio ------------------------------------------------------------------
+
+const RADIO_DIR := "res://music/radio/"
+## played when the radio folder is empty
+const RADIO_FALLBACK := ["res://music/fiddles_mcginty.ogg", "res://music/celtic_impulse.ogg",
+	"res://music/pippin_the_hunchback.ogg", "res://music/achaidh_cheide.ogg"]
+
+var _radio: AudioStreamPlayer3D
+var _radio_list: Array[String] = []
+
+
+## Every song the radio can play, in a fixed order so the whole crew agrees
+## on what track N is.
+func radio_tracks() -> Array[String]:
+	if _radio_list.is_empty():
+		if DirAccess.dir_exists_absolute(RADIO_DIR):
+			for name in ResourceLoader.list_directory(RADIO_DIR):
+				if name.get_extension() in ["ogg", "mp3", "wav"]:
+					_radio_list.append(RADIO_DIR + name)
+		_radio_list.sort()
+		if _radio_list.is_empty():
+			for f in RADIO_FALLBACK:
+				_radio_list.append(f)
+	return _radio_list
+
+
+## Plays track index on a speaker stuck to parent (the wheelhouse radio), or
+## stops it with index < 0. Emits radio_finished when a song ends.
+signal radio_finished
+
+func radio_play(index: int, parent: Node3D) -> void:
+	if _radio == null or not is_instance_valid(_radio):
+		_radio = AudioStreamPlayer3D.new()
+		_radio.bus = "Music"
+		_radio.unit_size = 9.0
+		_radio.max_distance = 55.0
+		_radio.attenuation_filter_cutoff_hz = 6500.0
+		_radio.finished.connect(func() -> void: radio_finished.emit())
+	if parent != null and _radio.get_parent() != parent:
+		if _radio.get_parent() != null:
+			_radio.get_parent().remove_child(_radio)
+		parent.add_child(_radio)
+	if index < 0:
+		_radio.stop()
+		return
+	var list := radio_tracks()
+	var st := load(list[index % list.size()]) as AudioStream
+	if st == null:
+		return
+	if st is AudioStreamOggVorbis:
+		(st as AudioStreamOggVorbis).loop = false
+	_radio.stream = st
+	_radio.volume_db = _music_db + 2.0
+	_radio.play()
+
+
+func radio_song_name(index: int) -> String:
+	var list := radio_tracks()
+	if list.is_empty() or index < 0:
+		return ""
+	return list[index % list.size()].get_file().get_basename().replace("_", " ").capitalize()
 
 
 func _on_track_finished(i: int) -> void:
