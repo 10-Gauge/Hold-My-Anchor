@@ -534,8 +534,11 @@ func _city_only() -> void:
 		await _capture(sh[0])
 	# every landmark laid out on the mud
 	var kinds := ["clock", "statue", "vault", "bandstand", "bell"]
+	var shown: Array = []
 	for k in kinds.size():
-		var sv = world.salvage[k]
+		var sv = load("res://scripts/salvage.gd").new()
+		world.add_child(sv)
+		shown.append(sv)
 		sv.set_kind(kinds[k])
 		sv.set_active(true)
 		sv.buried = false
@@ -548,13 +551,13 @@ func _city_only() -> void:
 	await _wait(0.5)
 	await _capture("city_04_landmarks")
 	for k in kinds.size():
-		var at: Vector3 = world.salvage[k].global_position
+		var at: Vector3 = shown[k].global_position
 		cam.global_position = at + Vector3(2.6, 2.4, 3.6)
 		cam.look_at(at, Vector3.UP)
 		await _wait(0.4)
 		await _capture("city_05_%s" % kinds[k])
-	for k in kinds.size():
-		world.salvage[k].set_active(false)
+	for sv in shown:
+		sv.queue_free()
 	world._arrive_at(6)
 	await _wait(3.0)
 	cam.global_position = Vector3(8, 16, 18)

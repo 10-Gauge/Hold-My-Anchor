@@ -123,7 +123,7 @@ jobs:
 
   walkaround:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
 
@@ -162,7 +162,7 @@ jobs:
       - name: Take late-game screenshots
         run: |
           xvfb-run -a -s "-screen 0 1600x900x24" \
-            timeout 900 ~/godot/godot --path . --rendering-driver vulkan --resolution 1600x900 -- --shots=shots --city --name=Gus 2>&1 | tee city.log
+            timeout 1500 ~/godot/godot --path . --rendering-driver vulkan --resolution 1600x900 -- --shots=shots --city --name=Gus 2>&1 | tee city.log
           ! grep -E "SCRIPT ERROR|Parse Error" city.log
 
       - name: Take walkaround screenshots

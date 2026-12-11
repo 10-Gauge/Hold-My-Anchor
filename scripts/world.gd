@@ -2958,6 +2958,12 @@ func _build_sea_chest() -> void:
 	root.position = CHEST_POS
 	root.rotation.y = PI / 2  # front faces -x, into the deck
 	add_child(root)
+	var chest := Props.custom_model("sea_chest")
+	if chest != null:
+		chest.rotation.y = PI  # modelled facing +z
+		root.add_child(chest)
+		add_child(Build.static_collider(Vector3(0.64, 0.74, 1.08), CHEST_POS + Vector3(0, 0.37, 0)))
+		return
 	var wood := Build.mat(Color(0.42, 0.24, 0.13), 0.75, 0.0, Build.Pattern.WOOD)
 	var brass := Build.mat(Color(0.8, 0.6, 0.25), 0.35, 0.85)
 	var w := 1.1

@@ -1250,6 +1250,7 @@ func _build_flats_dressing() -> void:
 var _stone_mats: Array[Material] = []
 
 var _tinted := {}
+var _drowned_mat: ShaderMaterial
 var _dock_root: Node3D
 var _town_node: Node3D
 var _town_args: Array = [[], {}, [], {}]
@@ -1953,13 +1954,13 @@ func _build_high_street() -> void:
 	var x := -66.0
 	while x < 66.0:
 		var w := _rng.randf_range(7.0, 10.0)
-		_sunken_building(root, kinds[_rng.randi() % kinds.size()], Vector3(x + w * 0.5, -1.6, -46.0), 0.0, w)
+		_sunken_building(root, kinds[_rng.randi() % kinds.size()], Vector3(x + w * 0.5, -2.4, -46.0), 0.0, w)
 		x += w + _rng.randf_range(0.5, 2.5)
 	var z := -26.0
 	while z < 36.0:
 		var w := _rng.randf_range(7.0, 10.0)
-		_sunken_building(root, kinds[_rng.randi() % kinds.size()], Vector3(-41.0, -1.6, z + w * 0.5), PI / 2, w)
-		_sunken_building(root, kinds[_rng.randi() % kinds.size()], Vector3(36.0, -1.8, z + w * 0.5), -PI / 2, w)
+		_sunken_building(root, kinds[_rng.randi() % kinds.size()], Vector3(-41.0, -2.4, z + w * 0.5), PI / 2, w)
+		_sunken_building(root, kinds[_rng.randi() % kinds.size()], Vector3(36.0, -2.6, z + w * 0.5), -PI / 2, w)
 		z += w + _rng.randf_range(0.5, 3.0)
 	# lamp posts along the kerbs
 	for i in 12:
@@ -2098,14 +2099,17 @@ func _sunken_building(root: Node3D, kind: String, at: Vector3, yaw: float, width
 	var b := Kit.make("city/%s_withoutBase.gltf" % kind, width, Kit.WIDTH)
 	b.position = at
 	b.rotation = Vector3(_rng.randf_range(-0.04, 0.04), yaw, _rng.randf_range(-0.05, 0.05))
-	_tint_tree(b, Color(0.62, 0.66, 0.6))
+	_drown(b)
 	root.add_child(b)
-	# a tide line of mud and weed round the bottom
-	var foot := Kit.size_of(b)
-	var band := Build.box_mesh(Vector3(foot.x + 0.08, 1.0, foot.z + 0.08), Color(0.26, 0.22, 0.16))
-	band.position = at + Vector3(0, 1.4, 0)
-	band.rotation.y = yaw
-	root.add_child(band)
+
+
+## Lays the drowned look over a model (shaders/drowned.gdshader): grey-green
+## soak, a tide stain up from the mud, and rust streaks.
+func _drown(node: Node) -> void:
+	if _drowned_mat == null:
+		_drowned_mat = Build.shader_mat("res://shaders/drowned.gdshader")
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_overlay = _drowned_mat
 
 
 ## Sea-soaks a model: every material darkened towards a tint, keeping its texture.
