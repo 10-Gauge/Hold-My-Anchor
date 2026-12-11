@@ -396,6 +396,7 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 	# chequer-plate floor with a yellow lip
 	var tread := Build.box_mesh(Vector3(1.36, 0.02, 1.56), Color(0.32, 0.32, 0.34), 0.5)
 	tread.position = Vector3(0, 0.11, 0)
+	tread.set_meta("shell", true)
 	cab.add_child(tread)
 	for k in 7:
 		var bump := Build.box_mesh(Vector3(1.3, 0.012, 0.03), Color(0.4, 0.4, 0.42), 0.4)
@@ -403,11 +404,13 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 		cab.add_child(bump)
 	var lip := Build.box_mesh(Vector3(1.42, 0.06, 0.06), Color(0.98, 0.78, 0.15))
 	lip.position = Vector3(0, 0.12, -0.8)
+	lip.set_meta("shell", true)
 	cab.add_child(lip)
 	# half-height side panels with glass above
 	for sx in [-0.7, 0.7]:
 		var panel := Build.box_mesh(Vector3(0.06, 0.8, 1.5), steel.darkened(0.2))
 		panel.position = Vector3(sx, 0.5, 0)
+		panel.set_meta("shell", true)
 		cab.add_child(panel)
 		var side := MeshInstance3D.new()
 		var sm := BoxMesh.new()
@@ -415,6 +418,7 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 		side.mesh = sm
 		side.material_override = Build.glass(Color(0.6, 0.8, 0.9, 0.14))
 		side.position = Vector3(sx, 1.4, 0)
+		side.set_meta("shell", true)
 		cab.add_child(side)
 	# the operator's seat
 	var cushion_col := Color(0.15, 0.15, 0.17)
@@ -458,6 +462,7 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 	cab.add_child(desk)
 	var desk_front := Build.box_mesh(Vector3(1.26, 0.86, 0.06), steel.darkened(0.3))
 	desk_front.position = Vector3(0, 0.55, -0.72)
+	desk_front.set_meta("shell", true)
 	cab.add_child(desk_front)
 	var dials := [[-0.38, "LOAD"], [0.0, "BOOM"], [0.38, "WINCH"]]
 	for d in dials:
