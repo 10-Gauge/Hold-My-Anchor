@@ -993,15 +993,17 @@ func _build_bubble() -> void:
 
 
 ## Something heavy (the whale, a swinging load) can shove a sailor through the
-## thin skin of the mud. Out on the flats, anyone who ends up well under the
-## ground is popped back up onto it.
+## thin skin of the dug mud. Anyone who ends up well under it is popped back
+## up onto it.
 func _keep_above_ground() -> void:
 	if world == null or world.sailing() or world.on_deck(global_position):
 		return
+	# only over the dig patch: everywhere else the seabed is a solid lump,
+	# and down the slope into the sea the ground's meant to be lower
 	var field: DigField = world.dig_field()
-	var ground := 0.0
-	if field != null and field.contains(global_position):
-		ground = field.height_at(global_position)
+	if field == null or not field.contains(global_position):
+		return
+	var ground := field.height_at(global_position)
 	if global_position.y < ground - 0.8:
 		global_position.y = ground + 0.1
 		velocity = Vector3.ZERO
