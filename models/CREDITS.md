@@ -41,3 +41,8 @@ and roughness flattened so they sit with the rest of the art.
 https://quaternius.com - Toon Shooter Game Kit, public domain (CC0).
 
 - models/quaternius/shotgun.gltf - Shotgun
+
+## Made for Hold My Anchor
+
+Everything under `custom/` was modelled for this game. Sizes, origins and
+moving pieces are listed in `custom/README.md`.

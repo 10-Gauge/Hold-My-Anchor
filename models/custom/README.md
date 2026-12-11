@@ -1,0 +1,41 @@
+# Custom models
+
+One GLB per object, in metres, y up, at the size they're used in the game.
+Textures (colour, roughness/metal, normal) are inside each file. Origins and
+pivots match the nodes the code already builds, so colliders and animation
+values carry over. Where a file has more than one node, the extra nodes are
+the pieces that move.
+
+| File | Origin | Front | Pieces and notes |
+|---|---|---|---|
+| ships_safe | centre | door -z | 1.0 x 1.1 x 1.0 |
+| vending | centre | -z | |
+| piano | centre | keys -z | |
+| bus | centre | -z, door +x | |
+| trawler_wheelhouse | centre | bow windows -z | hollow; ships_wheel fits at (0, -0.75, -0.5), scale 0.9 |
+| rowboat | keel, y = 0 | bow +z | |
+| anchor | crown, y = 0 | arms along x | |
+| ships_wheel | foot of the stand | helmsman at +z | `Wheel` spins about its own z |
+| crane_hook | throat of the hook | | rope joins at y = 0.95 |
+| crane | base, y = 0 | boom -z | `Turret` turns about y. `Boom2` to `Boom5` and `Tip` slide along -z, see below. The cab is an empty shell for the seat, sticks and needles |
+| excavator | ground under the turntable | +z | `House` turns about y; `Boom`, `Stick`, `Bucket` turn about x; nested in that order |
+| drone_orange, _blue, _red, _green | bucket rim | -z | `Rotor0`-`Rotor3` spin about y, `Claw` swings, `Eye` slides, `Light` blinks, `Loot` (inside `Claw`) shows when it's carrying |
+| whale | belly, y = 0 | -z | `FinL` (-x), `FinR` (+x), `BrowL`, `BrowR`, `Tail`; show one of `MouthHappy` / `MouthGlum` |
+| barge_hull | barge origin | bow +z | hull, steel deck edge, tyres, rails, name on the stern. `BowRail` is separate so it can be hidden when the bow is extended |
+| barge_deck | centre of one panel, y = 0 is the deck plane | | 4.75 x 3.875 m of planks. Lay 2 across and 4 along: x = -2.375, 2.375 and z = -5.8125, -1.9375, 1.9375, 5.8125. Turn every other one 180 degrees |
+| barge_wheelhouse | HOUSE_CENTER on the deck plane | bow +z | walk-in, door gap open on +x, console and chart table built in. No wheel, flag, light or smoke |
+| barge_gangplank | hinge | runs out along +x | same 6.6 x 3.0 m as the ramp collider |
+| find_* | ground, y = 0 | | the fourteen small finds, named after their kind |
+
+## Crane boom
+
+`Boom1` stays put. As modelled the boom is 4 m long. For a boom of length L,
+with d = L - 4, move each piece from its starting place by
+
+    Boom2.z -= d * 0.25
+    Boom3.z -= d * 0.5
+    Boom4.z -= d * 0.75
+    Boom5.z -= d
+    Tip.z   -= d
+
+Each section is 4.4 m long, so they still overlap at the full 20 m.
