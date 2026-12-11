@@ -2044,28 +2044,35 @@ func _build_bell_tower() -> void:
 	tower.position = Vector3(-6.0, -1.5, -40.0)
 	tower.rotation = Vector3(0.06, 0.2, -0.09)
 	root.add_child(tower)
-	var body := Build.box_mesh(Vector3(7, 22, 7), stone)
-	body.material_override = stone_mat
-	body.position.y = 11.0
-	tower.add_child(body)
-	# the belfry: four stone corners and open arches where the bell hung
-	for cx in [-1, 1]:
-		for cz in [-1, 1]:
-			var corner := Build.box_mesh(Vector3(1.6, 6.0, 1.6), stone)
-			corner.material_override = stone_mat
-			corner.position = Vector3(cx * 2.7, 25.0, cz * 2.7)
-			tower.add_child(corner)
-	var lintel := Build.box_mesh(Vector3(7.6, 1.0, 7.6), stone.darkened(0.15))
-	lintel.position.y = 28.4
-	tower.add_child(lintel)
-	var beam := Build.box_mesh(Vector3(7.0, 0.5, 0.5), Props.WOOD_DARK)
-	beam.position.y = 27.2
-	beam.rotation.z = 0.12
-	tower.add_child(beam)
-	for k in 3:
-		var slit := Build.box_mesh(Vector3(0.6, 2.2, 0.1), Color(0.06, 0.06, 0.06))
-		slit.position = Vector3(0, 6.0 + k * 5.5, 3.52)
-		tower.add_child(slit)
+	# the quay's own bell tower model, scaled up and left a century under water
+	var model := Props.custom_model("town_belltower_open")
+	if model != null:
+		model.scale = Vector3.ONE * 1.6
+		tower.add_child(model)
+		_drown(model)
+	else:
+		var body := Build.box_mesh(Vector3(7, 22, 7), stone)
+		body.material_override = stone_mat
+		body.position.y = 11.0
+		tower.add_child(body)
+		# the belfry: four stone corners and open arches where the bell hung
+		for cx in [-1, 1]:
+			for cz in [-1, 1]:
+				var corner := Build.box_mesh(Vector3(1.6, 6.0, 1.6), stone)
+				corner.material_override = stone_mat
+				corner.position = Vector3(cx * 2.7, 25.0, cz * 2.7)
+				tower.add_child(corner)
+		var lintel := Build.box_mesh(Vector3(7.6, 1.0, 7.6), stone.darkened(0.15))
+		lintel.position.y = 28.4
+		tower.add_child(lintel)
+		var beam := Build.box_mesh(Vector3(7.0, 0.5, 0.5), Props.WOOD_DARK)
+		beam.position.y = 27.2
+		beam.rotation.z = 0.12
+		tower.add_child(beam)
+		for k in 3:
+			var slit := Build.box_mesh(Vector3(0.6, 2.2, 0.1), Color(0.06, 0.06, 0.06))
+			slit.position = Vector3(0, 6.0 + k * 5.5, 3.52)
+			tower.add_child(slit)
 	# the spire snapped off and lying across the flats
 	var spire := Build.cylinder_mesh(3.6, 14.0, Color(0.25, 0.3, 0.3), 4, 0.05)
 	spire.position = Vector3(30.0, 1.0, -28.0)
