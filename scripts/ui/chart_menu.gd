@@ -114,13 +114,15 @@ func _row(site: Dictionary) -> Control:
 	var extra := "" if pay == 0 else "   big hauls pay +%d%%" % pay
 	info.add_child(UIKit.label("%s%s" % [site["name"], extra], 18, UIKit.TEXT if open else UIKit.MUTED))
 	info.add_child(UIKit.label(str(site["blurb"]), 13, UIKit.MUTED))
+	if not open:
+		info.add_child(UIKit.label(Sites.gate_reason(id, _hauls), 13, Color(1.0, 0.6, 0.45)))
 	var label := "Mark course"
 	if id == _current:
 		label = "Moored here"
 	elif id == _course:
 		label = "Course set"
 	elif not open:
-		label = "Haul %d more" % (int(site["unlock"]) - _hauls)
+		label = "Locked"
 	var press := func() -> void:
 		sail_requested.emit(id)
 		close()
@@ -197,7 +199,7 @@ class _Chart extends Control:
 				draw_arc(p, 17.0, 0, TAU, 32, Color(0.65, 0.12, 0.08), 2.5, true)
 			var text := str(site["name"])
 			if not open:
-				text += "  (haul %d)" % int(site["unlock"])
+				text += "  (locked)"
 			var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 			draw_string(font, p + Vector2(-tw * 0.5, 32), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, col)
 			if id == current:

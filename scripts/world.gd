@@ -54,6 +54,8 @@ const FUEL_PRICE := 1.6  # $ per litre of marine diesel at the dock
 const SAIL_SPEED := 1.0  # m/s under the jury-rigged tarp sail (about 2 knots)
 const TOW_BASE := 9500  # the harbour tug's call-out fee...
 const TOW_PER_M := 14.0  # ...plus this per metre from the dock
+## the town's lost wages, still inside the bank vault door
+const VAULT_WAGES := 50000
 ## Bumped whenever all the prices are rescaled, so older saves can catch up.
 const PRICE_ERA := 2
 const FREE_FUEL := 250.0  # the dock never leaves a broke crew stranded
@@ -163,6 +165,10 @@ var curios: Array = []
 var radio_on := true
 ## Saltmere Ledger page numbers the crew has found
 var ledger: Array = []
+## one-off pieces of old Saltmere already landed (Sites.landmarks)
+var landmarks_landed: Array = []
+## host: spots on the chart the crew can already sail to, to announce new ones
+var _open_spots: Array = []
 var _ledger_ui: Control
 var _page_digs := 0
 var _page_due := 12
@@ -1107,6 +1113,10 @@ func _refresh_salvage() -> void:
 			if SalvageScript.BIG_KINDS.has(s.kind):
 				have_big = true
 	var barge_lvl := int(upgrades.get("barge", 0))
+	var landmark := _next_landmark()
+	for s in salvage:
+		if s.active and Sites.landmarks(site).has(s.kind):
+			landmark = ""
 	var big_kind := ""
 	if not have_big and barge_lvl >= 1 and _rng.randf() < BIG_CHANCE:
 		big_kind = "bus" if barge_lvl >= 2 and _rng.randf() < 0.5 else "wheelhouse"
@@ -1115,6 +1125,14 @@ func _refresh_salvage() -> void:
 		if s.active and not _delivering.has(i):
 			continue
 		_delivering.erase(i)
+		if landmark != "":
+			# a piece of the old town: one per visit, off the stern where the crane reaches
+			s.set_kind(landmark)
+			var lm_spot := _pick_big_spot(used)
+			used.append(lm_spot)
+			s.bury_at(lm_spot, PI / 2 if s.is_long() else _rng.randf_range(-0.4, 0.4))
+			landmark = ""
+			continue
 		if big_kind != "":
 			# the big piece claims the first free slot so it gets first pick of ground
 			s.set_kind(big_kind)
@@ -1131,6 +1149,48 @@ func _refresh_salvage() -> void:
 		var spot := _pick_burial_spot(used)
 		used.append(spot)
 		s.bury_at(spot, _rng.randf_range(-PI, PI))
+
+
+## The next one-off piece of Saltmere waiting at this spot, or "". The
+## bandstand roof only turns up once there's a deck long enough to take it.
+func _next_landmark() -> String:
+	for k in Sites.landmarks(site):
+		if landmarks_landed.has(k):
+			continue
+		if k == "bandstand" and int(upgrades.get("barge", 0)) < 2:
+			continue
+		return str(k)
+	return ""
+
+
+## Keeps Sites.progress (what the far spots on the chart ask for) up to date.
+func _sync_site_progress() -> void:
+	Sites.progress["tank"] = int(upgrades.get("tank", 0))
+	Sites.progress["barge"] = int(upgrades.get("barge", 0))
+	Sites.progress["pages"] = ledger.size()
+
+
+func _spots_open_now() -> Array:
+	var out: Array = []
+	for i in Sites.count():
+		if Sites.unlocked(i, hauls):
+			out.append(i)
+	return out
+
+
+## Host: banners any spot that's just opened up on the chart.
+func _check_new_spots() -> void:
+	_sync_site_progress()
+	var now := _spots_open_now()
+	if _open_spots.is_empty():
+		for i in Sites.count():
+			if int(Sites.get_site(i)["unlock"]) == 0 and not Sites.get_site(i).has("needs"):
+				_open_spots.append(i)
+	for i in now:
+		if not _open_spots.has(i):
+			_banner.rpc("NEW SPOT ON THE CHART!", "%s. Take the wheel at high tide to sail there." % Sites.site_name(i))
+			break
+	_open_spots = now
 
 
 ## Big pieces go off the stern, where the crane can reach them square-on.
@@ -1261,6 +1321,8 @@ func _server_check_delivery() -> void:
 		var bonus := 0
 		if s.kind == "safe":
 			bonus = _rng.randi_range(600, 4800)
+		elif s.kind == "vault" and not landmarks_landed.has("vault"):
+			bonus = VAULT_WAGES
 		var worth := int(roundf(s.value * Sites.pay_mult(site)))
 		var level_pay := 0
 		if s.uprightness() > 0.94:
@@ -1290,11 +1352,12 @@ func _server_check_delivery() -> void:
 					_fx.rpc("clunk", RACK_POS))
 		_fx.rpc("confetti", s.global_position + Vector3(0, 1.0, 0))
 		_cash_pop.rpc(s.global_position + Vector3(0, 2.0, 0), worth + bonus + level_pay)
-		for spot in Sites.SITES:
-			if int(spot["unlock"]) == hauls and hauls > 0:
-				var spot_name := str(spot["name"])
-				get_tree().create_timer(4.0).timeout.connect(func() -> void:
-					_banner.rpc("NEW SPOT ON THE CHART!", "%s. Take the wheel at high tide to sail there." % spot_name))
+		get_tree().create_timer(4.0).timeout.connect(_check_new_spots)
+		if Sites.landmarks(site).has(s.kind) and not landmarks_landed.has(s.kind):
+			landmarks_landed.append(s.kind)
+			var what := s.item_name
+			get_tree().create_timer(1.4).timeout.connect(func() -> void:
+				_banner.rpc("A PIECE OF SALTMERE!", "The %s is coming home. Take it to the Town Projects board at the dock." % what))
 		var page := Story.haul_page(site, s.kind, ledger)
 		if page > 0:
 			var at := s.global_position + Vector3(0, 1.0, 0)
@@ -1900,6 +1963,8 @@ func request_buy(track_id: String) -> void:
 		return
 	money -= cost
 	upgrades[track_id] = level + 1
+	if track_id == "tank" or track_id == "barge":
+		get_tree().create_timer(2.0).timeout.connect(_check_new_spots)
 	_upgrades_state.rpc(upgrades)
 	if track_id == "tank" and docked():
 		_refuel("The dockhand")
@@ -2691,6 +2756,8 @@ func _award_page(n: int, pos: Vector3) -> void:
 	ledger.append(n)
 	ledger.sort()
 	_ledger_new.rpc(n, ledger, pos)
+	_sync_site_progress()
+	get_tree().create_timer(4.5).timeout.connect(_check_new_spots)
 	save_now(false)
 
 
@@ -3304,6 +3371,7 @@ func get_save_data() -> Dictionary:
 		"fuel": fuel,
 		"curios": curios,
 		"ledger": ledger,
+		"landmarks": landmarks_landed,
 		"metal_hauls": _metal_hauls,
 		"tide_number": tide_number,
 		"upgrades": upgrades,
@@ -3348,6 +3416,11 @@ func _load_from_save() -> bool:
 	ledger = []
 	for n in w.get("ledger", []):
 		ledger.append(int(n))
+	landmarks_landed = []
+	for k in w.get("landmarks", []):
+		landmarks_landed.append(str(k))
+	_sync_site_progress()
+	_open_spots = _spots_open_now()
 	_metal_hauls = int(w.get("metal_hauls", 0))
 	stash_crate.set_total(finds_stashed)
 	tide_number = int(w.get("tide_number", 0))
@@ -3496,6 +3569,7 @@ func _snapshot(s: Array) -> void:
 # --- Presentation (all peers) ---------------------------------------------------------
 
 func _process(delta: float) -> void:
+	_sync_site_progress()
 	if _curios_shown != curios.size():
 		_refresh_curios()
 	if not multiplayer.is_server() and _has_snapshot:

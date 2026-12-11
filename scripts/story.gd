@@ -36,7 +36,8 @@ const PAGES := [
 ## Where the first eleven come from, by site id: pages turned up by digging,
 ## then pages that come out of something landed on deck there.
 const DIG_PAGES := {0: [1, 2], 1: [3], 3: [6]}
-const HAUL_PAGES := {"2:safe": [4, 5], "3:piano": [7]}
+const HAUL_PAGES := {"2:safe": [4, 5], "3:piano": [7],
+	"5:clock": [8], "5:statue": [9], "5:bandstand": [10], "5:vault": [11], "6:bell": [12]}
 
 
 static func title(n: int) -> String:

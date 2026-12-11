@@ -506,7 +506,7 @@ func _sail_phase() -> void:
 					_finish(false, "couldn't buy at the dock shop")
 					return
 				_log("tied up at the dock, %d stands in the shop, bought %s" % [world._stands.size(), Upgrades.tier_name("luck", int(world.upgrades["luck"]))])
-				world.money = maxi(world.money, 20000)
+				world.money = maxi(world.money, 200000)
 				world.request_buy("excavator")
 				if int(world.upgrades.get("excavator", 0)) != 0:
 					_finish(false, "sold an excavator to a barge too small to carry it")
@@ -529,6 +529,10 @@ func _sail_phase() -> void:
 				var digger_err := _check_excavator()
 				if not digger_err.is_empty():
 					_finish(false, digger_err)
+					return
+				var city_err := _check_city()
+				if not city_err.is_empty():
+					_finish(false, city_err)
 					return
 				var shells_before: int = world.shells
 				world.money = maxi(world.money, world.SHELL_COST)
@@ -578,10 +582,43 @@ func _check_weather() -> String:
 	return ""
 
 
+## The far Saltmere spots stay shut until the crew has the tank and the pages,
+## and every one-off landmark builds, can be rigged and fits on the deck.
+func _check_city() -> String:
+	var pages_before: Array = world.ledger.duplicate()
+	var tank_before := int(world.upgrades.get("tank", 0))
+	world.upgrades["tank"] = 0
+	world.ledger = []
+	world._sync_site_progress()
+	if Sites.unlocked(5, 99) or Sites.unlocked(6, 99):
+		return "Saltmere High Street or Bell Tower Deeps open without the tank and pages"
+	world.upgrades["tank"] = 3
+	world.ledger = range(1, 12)
+	world._sync_site_progress()
+	if not Sites.unlocked(5, 99) or not Sites.unlocked(6, 99):
+		return "Saltmere sites still shut with the Ocean bunker, Heavy-lift deck and 11 pages (%s)" % Sites.gate_reason(6, 99)
+	world.upgrades["tank"] = tank_before
+	world.ledger = pages_before
+	world._sync_site_progress()
+	var probe = load("res://scripts/salvage.gd").new()
+	world.add_child(probe)
+	for k in ["clock", "statue", "vault", "bandstand", "bell"]:
+		probe.set_kind(k)
+		if probe.get_node_or_null("Model") == null or probe.points.size() != 4:
+			return "landmark %s didn't build" % k
+		if probe.slings_needed() > 4:
+			return "landmark %s is too heavy for four slings (%d)" % [k, probe.slings_needed()]
+		if Story.haul_page(5 if k != "bell" else 6, k, []) <= 0:
+			return "landmark %s carries no Ledger page" % k
+	probe.queue_free()
+	_log("Saltmere sites gated by tank, deck and pages; 5 landmarks build and rig")
+	return ""
+
+
 ## Buys the mini excavator on the heavy-lift deck, drives it off the bow
 ## ramp onto the mud (as if at low tide) and runs one scoop.
 func _check_excavator() -> String:
-	world.money = maxi(world.money, 20000)
+	world.money = maxi(world.money, Upgrades.next_cost("excavator", 0))
 	world.request_buy("excavator")
 	var ex = world.excavator
 	if not ex.owned:

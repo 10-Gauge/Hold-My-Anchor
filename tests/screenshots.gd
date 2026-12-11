@@ -430,7 +430,7 @@ func _run() -> void:
 	world._chart.close()
 
 	# tied up at the harbour dock: ramp down onto the quay, and the shop
-	world.money = 640
+	world.money = 48250
 	world.tide_state = "high"
 	world.gulls.clear()
 	world._arrive_at(Sites.DOCK)

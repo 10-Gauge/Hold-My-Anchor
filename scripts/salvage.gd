@@ -48,6 +48,27 @@ const KINDS := {
 		"size": Vector3(2.5, 2.7, 8.0), "center_y": 0.0, "slop": 2500.0, "big": 2,
 		"points": [[Vector3(-1.0, 1.37, -3.4), 0.3], [Vector3(1.0, 1.37, 3.4), 0.35],
 			[Vector3(1.0, 1.37, -3.4), 0.4], [Vector3(-1.0, 1.37, 3.4), 0.45]]},
+	# one-off pieces of old Saltmere (Sites.landmarks): each lands once, for good
+	"clock": {"name": "town clock face", "mass": 2800.0, "suction": 9000.0, "value": 24000, "long": true,
+		"size": Vector3(2.7, 0.55, 2.7), "center_y": 0.0, "slop": 0.0, "landmark": true,
+		"points": [[Vector3(0.0, 0.3, -1.22), 0.3], [Vector3(0.0, 0.3, 1.22), 0.4],
+			[Vector3(-1.22, 0.3, 0.0), 0.5], [Vector3(1.22, 0.3, 0.0), 0.55]]},
+	"statue": {"name": "statue of Mayor Gullet", "mass": 3600.0, "suction": 14000.0, "value": 32000, "long": true,
+		"size": Vector3(1.4, 1.1, 3.8), "center_y": 0.0, "slop": 600.0, "landmark": true,
+		"points": [[Vector3(0.0, 0.58, -1.6), 0.3], [Vector3(0.0, 0.5, 1.45), 0.45],
+			[Vector3(-0.66, 0.3, -0.2), 0.6], [Vector3(0.66, 0.3, -0.2), 0.65]]},
+	"vault": {"name": "bank vault door", "mass": 4200.0, "suction": 13000.0, "value": 40000,
+		"size": Vector3(2.5, 0.75, 2.5), "center_y": 0.0, "slop": 0.0, "landmark": true,
+		"points": [[Vector3(-0.85, 0.4, -0.85), 0.3], [Vector3(0.85, 0.4, 0.85), 0.4],
+			[Vector3(0.85, 0.4, -0.85), 0.5], [Vector3(-0.85, 0.4, 0.85), 0.55]]},
+	"bandstand": {"name": "bandstand roof", "mass": 2200.0, "suction": 8000.0, "value": 20000, "long": true,
+		"size": Vector3(3.4, 1.5, 4.8), "center_y": 0.0, "slop": 700.0, "landmark": true,
+		"points": [[Vector3(0.0, -0.5, -2.3), 0.3], [Vector3(0.0, -0.5, 2.3), 0.4],
+			[Vector3(-1.62, -0.5, 0.0), 0.5], [Vector3(1.62, -0.5, 0.0), 0.55]]},
+	"bell": {"name": "Saltmere Bell", "mass": 5400.0, "suction": 18000.0, "value": 60000, "long": true,
+		"size": Vector3(2.1, 2.1, 2.6), "center_y": 0.0, "slop": 150.0, "landmark": true,
+		"points": [[Vector3(0.0, 0.3, -1.3), 0.3], [Vector3(0.0, 0.9, 1.2), 0.45],
+			[Vector3(-1.0, 0.2, 0.9), 0.55], [Vector3(1.0, 0.2, 0.9), 0.6]]},
 	"whale": {"name": "whale", "mass": 6500.0, "suction": 0.0, "value": 350000,
 		"size": Vector3(2.6, 2.3, 7.0), "center_y": 0.0, "slop": 0.0, "big": 3,
 		"points": [[Vector3(0.0, 1.1, -2.6), 0.0], [Vector3(0.0, 1.0, 2.2), 0.0],
@@ -157,6 +178,10 @@ func set_kind(new_kind: String) -> void:
 		"wheelhouse": _model = _model_wheelhouse()
 		"bus": _model = _model_bus()
 		"whale": _model = _model_carcass()
+		"clock", "statue", "vault", "bandstand", "bell":
+			_model = _custom_model("landmark_" + kind)
+			if _model == null:
+				_model = LandmarkModels.make(kind, size)
 		_: _model = _model_car()
 	_model.name = "Model"
 	add_child(_model)

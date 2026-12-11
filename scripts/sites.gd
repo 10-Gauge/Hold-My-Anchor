@@ -20,7 +20,7 @@ const SITES := [
 		"pool": ["car", "car", "car", "safe", "safe", "vending", "vending", "vending"],
 		"pay": 1.3, "finds": 1.1, "chart": Vector2(0.2, 0.35),
 		"mud_dark": Color(0.25, 0.22, 0.19), "mud_light": Color(0.46, 0.41, 0.34)},
-	{"id": 3, "name": "Saltmere Edge", "unlock": 15,
+	{"id": 3, "name": "Saltmere Edge", "unlock": 15, "needs": {"tank": 1},
 		"blurb": "The drowned edge of old Saltmere town. Posh junk, posher money.",
 		"pool": ["piano", "piano", "safe", "safe", "safe", "vending", "car"],
 		"pay": 1.6, "finds": 1.3, "chart": Vector2(0.55, 0.08),
@@ -29,7 +29,27 @@ const SITES := [
 		"blurb": "Tie up at the quay and shop at Harbour Supply Co. Nothing to dig here.",
 		"pool": [], "pay": 1.0, "finds": 0.0, "chart": Vector2(0.64, 0.8),
 		"mud_dark": Color(0.32, 0.25, 0.18), "mud_light": Color(0.58, 0.48, 0.35)},
+	# the drowned town itself, far out past the edge (see Story for the pages)
+	{"id": 5, "name": "Saltmere High Street", "unlock": 15, "needs": {"tank": 2, "pages": 7},
+		"blurb": "Cobbles, lamp posts and roofless shop fronts. Each visit there's one piece of the old town to raise.",
+		"pool": ["piano", "piano", "safe", "safe", "vending", "car", "car"],
+		"landmarks": ["clock", "statue", "vault", "bandstand"],
+		"pay": 1.9, "finds": 1.5, "chart": Vector2(0.86, 0.07),
+		"mud_dark": Color(0.26, 0.26, 0.22), "mud_light": Color(0.52, 0.5, 0.42)},
+	{"id": 6, "name": "Bell Tower Deeps", "unlock": 15, "needs": {"tank": 3, "barge": 2, "pages": 11},
+		"blurb": "The foot of the drowned church. Somewhere under the tower, the Saltmere Bell.",
+		"pool": ["piano", "safe", "safe", "vending", "car", "car"],
+		"landmarks": ["bell"],
+		"pay": 2.1, "finds": 1.6, "chart": Vector2(0.13, 0.05),
+		"mud_dark": Color(0.22, 0.23, 0.21), "mud_light": Color(0.45, 0.45, 0.4)},
 ]
+
+## What the crew has that the far spots ask for. World keeps this up to date:
+## tank and barge upgrade levels, and Ledger pages found.
+static var progress := {"tank": 0, "barge": 0, "pages": 0}
+
+const NEED_NAMES := {"tank": ["", "Spare jerrycans", "the Long-range tank", "the Ocean bunker"],
+	"barge": ["", "the Bow deck extension", "the Heavy-lift deck"]}
 
 const DOCK := 4
 
@@ -47,7 +67,27 @@ static func site_name(id: int) -> String:
 
 
 static func unlocked(id: int, hauls: int) -> bool:
-	return hauls >= int(get_site(id)["unlock"])
+	return gate_reason(id, hauls).is_empty()
+
+
+## Why the crew can't sail somewhere yet, or "" if they can.
+static func gate_reason(id: int, hauls: int) -> String:
+	var site := get_site(id)
+	if hauls < int(site["unlock"]):
+		return "Haul %d big lifts first" % int(site["unlock"])
+	var needs: Dictionary = site.get("needs", {})
+	for key in ["tank", "barge"]:
+		if int(progress.get(key, 0)) < int(needs.get(key, 0)):
+			return "Needs %s" % NEED_NAMES[key][int(needs[key])]
+	var pages := int(needs.get("pages", 0))
+	if int(progress.get("pages", 0)) < pages:
+		return "Needs %d Ledger pages (got %d)" % [pages, int(progress.get("pages", 0))]
+	return ""
+
+
+## One-off pieces of the old town still waiting at a spot, in the order they turn up.
+static func landmarks(id: int) -> Array:
+	return get_site(id).get("landmarks", [])
 
 
 static func pay_mult(id: int) -> float:

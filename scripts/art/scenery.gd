@@ -1245,6 +1245,9 @@ func _build_flats_dressing() -> void:
 ## flats they want to be dark, wet and a bit weedy.
 var _stone_mats: Array[Material] = []
 
+var _tinted := {}
+
+
 func _wet_stone(r: Node3D) -> void:
 	if _stone_mats.is_empty():
 		for c in [Color(0.36, 0.34, 0.31), Color(0.3, 0.29, 0.27), Color(0.4, 0.37, 0.32), Color(0.28, 0.3, 0.26)]:
@@ -1503,6 +1506,8 @@ func build_site(id: int) -> void:
 		1: _build_bonehulk()
 		2: _build_rustbucket()
 		3: _build_saltmere()
+		5: _build_high_street()
+		6: _build_bell_tower()
 		_: _build_harbour()
 	_build_flats_dressing()
 	_build_seabed_junk()
@@ -1889,6 +1894,219 @@ func _build_saltmere() -> void:
 	_backdrop_hills(root, 130.0, GRASS, Vector2(12, 24))
 
 
+## Old Saltmere's high street coming up out of the mud: rows of drowned shop
+## fronts either side of a cobbled road, lamp posts leaning every which way,
+## a phone box, the dry fountain, and the town hall with no clock in it.
+func _build_high_street() -> void:
+	var root := Node3D.new()
+	root.name = "HighStreet"
+	_site_root.add_child(root)
+	var cobble := Build.mat(Color(0.42, 0.4, 0.36), 0.7, 0.0, Build.Pattern.STONE)
+	# the road runs across the stern, then up the port side towards the shore
+	for seg in [[Vector3(0, 0.03, -36), Vector3(120, 0.06, 7)], [Vector3(-31, 0.03, 4), Vector3(7, 0.06, 70)]]:
+		var road := Build.box_mesh(seg[1], Color(0.42, 0.4, 0.36))
+		road.material_override = cobble
+		road.position = seg[0]
+		root.add_child(road)
+		var kerb := Build.box_mesh(Vector3(seg[1].x if seg[1].x > 20 else 0.3, 0.18, seg[1].z if seg[1].z > 20 else 0.3), STONE)
+		kerb.position = seg[0] + (Vector3(0, 0.05, seg[1].z * 0.5) if seg[1].x > 20 else Vector3(seg[1].x * 0.5, 0.05, 0))
+		root.add_child(kerb)
+	# shop fronts: the bottom floor's still full of mud, the roofs long gone
+	var kinds := ["building_A", "building_B", "building_C", "building_D", "building_E", "building_F", "building_G", "building_H"]
+	var x := -66.0
+	while x < 66.0:
+		var w := _rng.randf_range(7.0, 10.0)
+		_sunken_building(root, kinds[_rng.randi() % kinds.size()], Vector3(x + w * 0.5, -1.6, -46.0), 0.0, w)
+		x += w + _rng.randf_range(0.5, 2.5)
+	var z := -26.0
+	while z < 36.0:
+		var w := _rng.randf_range(7.0, 10.0)
+		_sunken_building(root, kinds[_rng.randi() % kinds.size()], Vector3(-41.0, -1.6, z + w * 0.5), PI / 2, w)
+		_sunken_building(root, kinds[_rng.randi() % kinds.size()], Vector3(36.0, -1.8, z + w * 0.5), -PI / 2, w)
+		z += w + _rng.randf_range(0.5, 3.0)
+	# lamp posts along the kerbs
+	for i in 12:
+		var lamp := Kit.make("city/streetlight.gltf", 5.0)
+		var along := -55.0 + i * 10.0
+		lamp.position = Vector3(along, -0.4, -32.2) if i < 10 else Vector3(-27.5, -0.4, -10.0 + (i - 10) * 22.0)
+		lamp.rotation = Vector3(_rng.randf_range(-0.2, 0.2), PI if i < 10 else PI / 2, _rng.randf_range(-0.25, 0.25))
+		_tint_tree(lamp, Color(0.55, 0.6, 0.55))
+		root.add_child(lamp)
+	# a phone box on its side and a postbox, both still red under the weed
+	var phone := Build.box_mesh(Vector3(1.1, 2.6, 1.1), Color(0.62, 0.12, 0.08))
+	phone.position = Vector3(18.0, 0.4, -31.0)
+	phone.rotation = Vector3(0.0, 0.3, 1.35)
+	root.add_child(phone)
+	var post := Build.cylinder_mesh(0.3, 1.5, Color(0.65, 0.12, 0.08), 12)
+	post.position = Vector3(-22.0, 0.55, -31.5)
+	post.rotation.x = 0.18
+	root.add_child(post)
+	var cap := Build.dome_mesh(0.32, 0.2, Color(0.65, 0.12, 0.08), 12)
+	cap.position = Vector3(0, 0.75, 0)
+	post.add_child(cap)
+	# the town square's fountain, bone dry at low tide
+	var basin := Build.cylinder_mesh(3.2, 0.7, STONE, 24)
+	basin.position = Vector3(-31.0, 0.15, 30.0)
+	root.add_child(basin)
+	var water := Build.cylinder_mesh(2.9, 0.1, Color(0.22, 0.3, 0.28), 24)
+	water.position = Vector3(0, 0.33, 0)
+	basin.add_child(water)
+	var plinth := Build.box_mesh(Vector3(1.4, 1.6, 1.4), STONE.lightened(0.05))
+	plinth.position = Vector3(0, 1.0, 0)
+	basin.add_child(plinth)
+	# the town hall, big and grand and missing its clock
+	var hall := Node3D.new()
+	hall.position = Vector3(8.0, -1.0, -60.0)
+	root.add_child(hall)
+	var hall_mat := Build.mat(Color(0.72, 0.68, 0.6), 0.85, 0.0, Build.Pattern.STONE)
+	var front := Build.box_mesh(Vector3(18, 10, 6), STONE)
+	front.material_override = hall_mat
+	front.position.y = 5.0
+	hall.add_child(front)
+	for cx in [-6.0, -2.0, 2.0, 6.0]:
+		var col := Build.cylinder_mesh(0.45, 7.0, Color(0.8, 0.77, 0.7), 12)
+		col.position = Vector3(cx, 3.5, 3.6)
+		hall.add_child(col)
+	var pediment := Build.cylinder_mesh(9.5, 1.5, Color(0.75, 0.72, 0.65), 3)
+	pediment.rotation = Vector3(PI / 2, 0, 0)
+	pediment.scale = Vector3(1.0, 1.0, 0.22)
+	pediment.position = Vector3(0, 10.8, 3.0)
+	hall.add_child(pediment)
+	var clock_tower := Build.box_mesh(Vector3(4.5, 7.0, 4.5), STONE)
+	clock_tower.material_override = hall_mat
+	clock_tower.position = Vector3(0, 13.5, 0)
+	hall.add_child(clock_tower)
+	var hole := Build.cylinder_mesh(1.4, 0.2, Color(0.08, 0.08, 0.08), 24)
+	hole.rotation.x = PI / 2
+	hole.position = Vector3(0, 14.0, 2.27)
+	hall.add_child(hole)
+	var hall_sign := Label3D.new()
+	hall_sign.text = "SALTMERE TOWN HALL"
+	hall_sign.font_size = 96
+	hall_sign.pixel_size = 0.012
+	hall_sign.outline_size = 0
+	hall_sign.modulate = Color(0.25, 0.22, 0.18)
+	hall_sign.position = Vector3(0, 8.3, 3.05)
+	hall.add_child(hall_sign)
+	_saltmere_backdrop(root)
+
+
+## The foot of Saltmere's church: the tower itself towering over the flats with
+## an empty belfry, the broken spire lying in the mud, the nave's ribs and
+## a graveyard of leaning stones. The bell's under the barge somewhere.
+func _build_bell_tower() -> void:
+	var root := Node3D.new()
+	root.name = "BellTower"
+	_site_root.add_child(root)
+	var stone := STONE.darkened(0.12)
+	var stone_mat := Build.mat(stone, 0.9, 0.0, Build.Pattern.STONE)
+	var tower := Node3D.new()
+	tower.position = Vector3(-6.0, -1.5, -40.0)
+	tower.rotation = Vector3(0.06, 0.2, -0.09)
+	root.add_child(tower)
+	var body := Build.box_mesh(Vector3(7, 22, 7), stone)
+	body.material_override = stone_mat
+	body.position.y = 11.0
+	tower.add_child(body)
+	# the belfry: four stone corners and open arches where the bell hung
+	for cx in [-1, 1]:
+		for cz in [-1, 1]:
+			var corner := Build.box_mesh(Vector3(1.6, 6.0, 1.6), stone)
+			corner.material_override = stone_mat
+			corner.position = Vector3(cx * 2.7, 25.0, cz * 2.7)
+			tower.add_child(corner)
+	var lintel := Build.box_mesh(Vector3(7.6, 1.0, 7.6), stone.darkened(0.15))
+	lintel.position.y = 28.4
+	tower.add_child(lintel)
+	var beam := Build.box_mesh(Vector3(7.0, 0.5, 0.5), Props.WOOD_DARK)
+	beam.position.y = 27.2
+	beam.rotation.z = 0.12
+	tower.add_child(beam)
+	for k in 3:
+		var slit := Build.box_mesh(Vector3(0.6, 2.2, 0.1), Color(0.06, 0.06, 0.06))
+		slit.position = Vector3(0, 6.0 + k * 5.5, 3.52)
+		tower.add_child(slit)
+	# the spire snapped off and lying across the flats
+	var spire := Build.cylinder_mesh(3.6, 14.0, Color(0.25, 0.3, 0.3), 4, 0.05)
+	spire.position = Vector3(30.0, 1.0, -28.0)
+	spire.rotation = Vector3(0.0, 0.5, PI / 2 - 0.08)
+	root.add_child(spire)
+	var cockerel := Build.box_mesh(Vector3(0.9, 0.7, 0.12), Color(0.55, 0.42, 0.2))
+	cockerel.position = Vector3(37.0, 0.9, -24.5)
+	cockerel.rotation = Vector3(1.2, 0.4, 0.3)
+	root.add_child(cockerel)
+	# the nave: two long walls of pointed windows, roof gone
+	for side in [-1, 1]:
+		var wall := Build.box_mesh(Vector3(1.2, 7.0, 30.0), stone)
+		wall.material_override = stone_mat
+		wall.position = Vector3(-6.0 + side * 9.0 - 30.0, 1.5, -20.0)
+		wall.rotation.z = side * 0.05
+		root.add_child(wall)
+		for k in 5:
+			var arch := Build.box_mesh(Vector3(1.3, 3.4, 2.0), Color(0.08, 0.09, 0.09))
+			arch.position = wall.position + Vector3(0, 1.2, -12.0 + k * 6.0)
+			root.add_child(arch)
+	# the graveyard, everyone long since moved up the hill
+	for i in 22:
+		var g := Build.box_mesh(Vector3(0.7, _rng.randf_range(0.7, 1.3), 0.16), stone.lightened(0.12))
+		g.position = Vector3(28.0 + _rng.randf_range(-9, 9), 0.25, 8.0 + _rng.randf_range(-12, 12))
+		g.rotation = Vector3(_rng.randf_range(-0.35, 0.35), _rng.randf_range(-0.5, 0.5), _rng.randf_range(-0.3, 0.3))
+		root.add_child(g)
+	_saltmere_backdrop(root)
+
+
+## A drowned building from the city kit: the ground floor sunk in the mud,
+## the paint gone grey-green, leaning a touch.
+func _sunken_building(root: Node3D, kind: String, at: Vector3, yaw: float, width: float) -> void:
+	var b := Kit.make("city/%s_withoutBase.gltf" % kind, width, Kit.WIDTH)
+	b.position = at
+	b.rotation = Vector3(_rng.randf_range(-0.04, 0.04), yaw, _rng.randf_range(-0.05, 0.05))
+	_tint_tree(b, Color(0.62, 0.66, 0.6))
+	root.add_child(b)
+	# a tide line of mud and weed round the bottom
+	var foot := Kit.size_of(b)
+	var band := Build.box_mesh(Vector3(foot.x + 0.08, 1.0, foot.z + 0.08), Color(0.26, 0.22, 0.16))
+	band.position = at + Vector3(0, 1.4, 0)
+	band.rotation.y = yaw
+	root.add_child(band)
+
+
+## Sea-soaks a model: every material darkened towards a tint, keeping its texture.
+func _tint_tree(node: Node, tint: Color) -> void:
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null:
+			continue
+		for si in m.mesh.get_surface_count():
+			var src := m.get_active_material(si) as StandardMaterial3D
+			if src == null:
+				continue
+			var key := "%d:%s" % [src.get_instance_id(), tint.to_html()]
+			if not _tinted.has(key):
+				var dup := src.duplicate() as StandardMaterial3D
+				dup.albedo_color = src.albedo_color * tint
+				dup.roughness = maxf(src.roughness, 0.8)
+				_tinted[key] = dup
+			m.set_surface_override_material(si, _tinted[key])
+
+
+## The new town up on the cliff, looking down on the old one.
+func _saltmere_backdrop(root: Node3D) -> void:
+	var cliff := Build.box_mesh(Vector3(220, 12, 50), Color(0.5, 0.48, 0.42))
+	cliff.position = Vector3(-15, 4, 100)
+	root.add_child(cliff)
+	var walls := [Color(0.85, 0.8, 0.7), Color(0.7, 0.72, 0.7), Color(0.8, 0.7, 0.6)]
+	var x := -70.0
+	while x < 50.0:
+		var w := _rng.randf_range(5.0, 8.0)
+		var hs := Props.house(w, _rng.randf_range(4.0, 6.5), 6.0, walls[_rng.randi() % walls.size()], Color(0.28, 0.3, 0.32))
+		hs.position = Vector3(x + w * 0.5, 10.0, 84.0)
+		hs.rotation = Vector3(0, PI, _rng.randf_range(-0.04, 0.04))
+		root.add_child(hs)
+		x += w + _rng.randf_range(1.0, 5.0)
+	_backdrop_hills(root, 130.0, GRASS, Vector2(12, 24))
+
+
 ## Just the model from a salvage kind, for dressing the flats.
 func _salvage_model(kind: String) -> Node3D:
 	var sv: Node = load("res://scripts/salvage.gd").new()
@@ -2030,16 +2248,16 @@ func _build_store(root: Node3D) -> void:
 	var board := Build.box_mesh(Vector3(0.15, 1.1, 9.0), Color(0.12, 0.2, 0.25))
 	board.position = Vector3(-0.15, h + 0.3, 0)
 	store.add_child(board)
-	var sign := Label3D.new()
-	sign.text = "HARBOUR SUPPLY CO."
-	sign.font = UIKit.heading_font()
-	sign.font_size = 120
-	sign.outline_size = 16
-	sign.outline_modulate = Color(0.1, 0.05, 0.02)
-	sign.modulate = Color(1.0, 0.84, 0.35)
-	sign.pixel_size = 0.006
-	sign.position = Vector3(-0.25, h + 0.3, 0)
-	sign.rotation.y = -PI / 2
+	var hall_sign := Label3D.new()
+	hall_sign.text = "HARBOUR SUPPLY CO."
+	hall_sign.font = UIKit.heading_font()
+	hall_sign.font_size = 120
+	hall_sign.outline_size = 16
+	hall_sign.outline_modulate = Color(0.1, 0.05, 0.02)
+	hall_sign.modulate = Color(1.0, 0.84, 0.35)
+	hall_sign.pixel_size = 0.006
+	hall_sign.position = Vector3(-0.25, h + 0.3, 0)
+	hall_sign.rotation.y = -PI / 2
 	store.add_child(sign)
 	var sub := Label3D.new()
 	sub.text = "if it floats, sinks or rusts, we've got a bit for it"
