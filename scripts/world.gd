@@ -4032,27 +4032,28 @@ func _update_hud() -> void:
 		hud.set_crane(helm_readout(), false)
 	elif crane.operator_id == my_id:
 		var lines := PackedStringArray([
-			"CRANE      [A] [D] swing     [W] [S] boom     [R] raise hook     [F] lower hook",
-			"[X] let go of the load     [E] climb out",
-			"Load %.1f t / %.1f t    Boom %.1f m    Rope %.1f m" % [crane.tension_kg / 1000.0, minf(crane.capacity_kg, _sling_limit()) / 1000.0, crane.boom_length, crane.rope_length],
+			"[A] [D] swing     [W] [S] boom",
+			"[R] raise hook     [F] lower hook",
+			"[X] let go     [E] climb out",
+			"Load %.1f t / %.1f t\nBoom %.1f m    Rope %.1f m" % [crane.tension_kg / 1000.0, minf(crane.capacity_kg, _sling_limit()) / 1000.0, crane.boom_length, crane.rope_length],
 		])
 		var hauling := crane.attached as SalvageScript
 		if hauling != null:
-			var rig_line := "Rigged %d of %d points (%d slings)    Balance %d%%" % [
+			var rig_line := "Rigged %d of %d points (%d slings)\nBalance %d%%" % [
 				hauling.rigged.size(), hauling.points.size(), crane.max_slings, int(hauling.balance() * 100.0)]
 			if hauling.slop_kg > 1.0:
 				rig_line += "    Mud inside %d kg" % int(hauling.slop_kg)
 			if _sling_limit() < crane.capacity_kg:
-				rig_line += "    Slings hold %.1f t" % (_sling_limit() / 1000.0)
+				rig_line += "\nSlings hold %.1f t" % (_sling_limit() / 1000.0)
 			if not hauling.ends_rigged():
-				rig_line += "    HOOK BOTH ENDS"
+				rig_line += "\nHOOK BOTH ENDS"
 			lines.append(rig_line)
 		if crane.stalled:
 			if hauling != null and not hauling.buried and hauling.slop_kg > 1.0:
-				lines.append("WINCH STALLED: hold her up and let the mud drain.")
+				lines.append("WINCH STALLED\nHold her up, let the mud drain")
 			else:
-				lines.append("WINCH STALLED: too heavy. Tell 'em to dig!")
-		hud.set_crane("\n".join(lines), crane.stalled)
+				lines.append("WINCH STALLED\nToo heavy. Tell 'em to dig!")
+		hud.set_crane("\n".join(lines), crane.stalled, true)
 	else:
 		hud.set_crane("", false)
 	hud.set_hint(_context_hint(me, my_id) if Settings.show_hints() else "")

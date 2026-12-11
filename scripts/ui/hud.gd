@@ -781,7 +781,16 @@ func _set_rich(r: RichTextLabel, text: String, font_size: int) -> void:
 		r.custom_minimum_size.x = widest * 1.12 + 16.0
 
 
-func set_crane(text: String, stalled: bool) -> void:
+## Controls for whoever's at the wheel or in the crane. In the crane they sit
+## on the left, clear of the dash and its load screen.
+func set_crane(text: String, stalled: bool, on_left := false) -> void:
+	_crane_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT if on_left else Control.PRESET_CENTER_BOTTOM)
+	_crane_panel.grow_horizontal = Control.GROW_DIRECTION_END if on_left else Control.GROW_DIRECTION_BOTH
+	# no size of its own, so it always shrinks back to fit the text
+	_crane_panel.offset_left = 20.0 if on_left else 0.0
+	_crane_panel.offset_right = _crane_panel.offset_left
+	_crane_panel.offset_top = -20.0 if on_left else -104.0
+	_crane_panel.offset_bottom = _crane_panel.offset_top
 	_set_rich(_crane_label, text, CRANE_FONT)
 	_crane_panel.visible = not text.is_empty()
 	_crane_label.add_theme_color_override("default_color", Color(1, 0.55, 0.45) if stalled else UIKit.TEXT)
