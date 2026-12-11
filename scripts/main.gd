@@ -9,6 +9,7 @@ extends Node3D
 ##   --join=127.0.0.1     join straight away
 ##   --name=Gus           sailor name for this run only
 ##   --quit-after=SECS    exit after a while (CI)
+##   --no-intro           skip the loading screen and opening shot
 ##   --autotest           (with --host) run the scripted crane lift check and quit
 ##   (--host, --autotest and --shots skip the crew lobby: sailors are handed out
 ##   automatically and the voyage starts at once)
@@ -17,6 +18,8 @@ const WorldScript := preload("res://scripts/world.gd")
 const TitleScreen := preload("res://scripts/ui/title_screen.gd")
 const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
 const TitleScene := preload("res://scripts/art/title_scene.gd")
+const LoadingScreen := preload("res://scripts/ui/loading_screen.gd")
+const MIN_LOADING_MS := 2500
 
 var world: Node3D
 var ui_layer: CanvasLayer
@@ -30,7 +33,9 @@ func _ready() -> void:
 	get_tree().auto_accept_quit = false
 	get_tree().root.theme = UIKit.theme()
 	_setup_input_map()
-	_show_title_scene(true)
+	var quick := _quick_boot()
+	if quick:
+		_show_title_scene(true)
 
 	ui_layer = CanvasLayer.new()
 	ui_layer.name = "UI"
@@ -59,6 +64,60 @@ func _ready() -> void:
 	Net.session_ended.connect(_on_session_ended)
 	Net.connection_failed.connect(func(reason: String) -> void: title.set_status(reason))
 	_handle_cmdline.call_deferred()
+	if not quick:
+		title.visible = false
+		_boot.call_deferred()
+
+
+## Tests, servers and straight-into-a-game launches skip the loading screen
+## and the opening shot.
+func _quick_boot() -> bool:
+	if DisplayServer.get_name() == "headless":
+		return true
+	for arg in OS.get_cmdline_user_args():
+		if arg in ["--host", "--autotest", "--continue", "--no-intro"] or arg.begins_with("--shots=") \
+				or arg.begins_with("--join=") or arg.begins_with("--new-save="):
+			return true
+	return false
+
+
+## Loading screen while the models load, then the opening shot into the menu.
+func _boot() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	var loading: Control = LoadingScreen.new()
+	layer.add_child(loading)
+	var start := Time.get_ticks_msec()
+	await loading.preload_assets(func(k: float) -> void: loading.progress = k * 0.85)
+	loading.set_status("Rigging the barge...")
+	loading.progress = 0.92
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if world != null:
+		layer.queue_free()
+		return
+	_show_title_scene(true)
+	loading.progress = 1.0
+	while not loading.caught_up() or Time.get_ticks_msec() - start < MIN_LOADING_MS:
+		await get_tree().process_frame
+	if world == null and title_scene != null:
+		title_scene.intro_finished.connect(_reveal_title)
+		title_scene.play_intro()
+	var tw := loading.create_tween()
+	tw.tween_property(loading, "modulate:a", 0.0, 0.45)
+	await tw.finished
+	layer.queue_free()
+
+
+func _reveal_title() -> void:
+	if world != null:
+		return
+	title.visible = true
+	title.modulate.a = 0.0
+	title.show_main()
+	var tw := title.create_tween()
+	tw.tween_property(title, "modulate:a", 1.0, 0.8)
 
 
 func _handle_cmdline() -> void:

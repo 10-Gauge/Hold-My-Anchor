@@ -50,6 +50,23 @@ func _capture(shot_name: String) -> void:
 func _run() -> void:
 	await _wait(1.5)
 	await _capture("00_title")
+	var loading: Control = load("res://scripts/ui/loading_screen.gd").new()
+	main.get("ui_layer").add_child(loading)
+	loading.set("progress", 0.6)
+	await _wait(1.2)
+	await _capture("00c_loading")
+	loading.queue_free()
+	var title_ui: Control = main.get("title")
+	title_ui.visible = false
+	main.get("title_scene").call("play_intro")
+	await _wait(2.2)
+	await _capture("00d_intro_sea")
+	await _wait(3.8)
+	await _capture("00e_intro_lowering")
+	await _wait(2.6)
+	await _capture("00f_intro_landed")
+	await _wait(4.0)
+	title_ui.visible = true
 
 	main.call("_start_host")
 	await _wait(2.0)

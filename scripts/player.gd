@@ -118,7 +118,7 @@ func _process(delta: float) -> void:
 	# knocked flat: tip over backwards with stars going round
 	_knock_k = move_toward(_knock_k, 1.0 if knocked else 0.0, delta * (3.0 if knocked else 2.0))
 	if _model != null:
-		_model.rotation.x = _knock_k * 1.45
+		_model.rotation.x = (_knock_k if _model._body != null else -_knock_k) * 1.45
 		_model.position.y = -_knock_k * 0.25
 	if _stars != null:
 		_stars.visible = _knock_k > 0.5

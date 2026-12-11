@@ -12,6 +12,8 @@ const OWN_HAT := {"pete": 4, "mags": 3, "bill": 4, "sue": 1, "gus": 1, "ned": 0,
 const HATS := ["beanie", "captain", "souwester", "bandana", "bowler", "cone", "bucket", "tricorn", "bicorne", "diving"]
 ## Height of each hat above the brow, for anything that lands on it.
 const HAT_TOPS := [0.108, 0.082, 0.1, 0.087, 0.114, 0.465, 0.178, 0.095, 0.14, 0.205]
+## Off until the restyled crew models are in; the built sailors are used meanwhile.
+const ENABLED := false
 const SHOVEL_SCALE := 0.9
 const SHOVEL_REACH := 0.56
 const BLADE_TIP := 0.216
@@ -33,6 +35,8 @@ var _first_person := false
 
 
 static func create(seed_value: int, want_peg: bool, look: Dictionary, first_person: bool) -> SailorBody:
+	if not ENABLED:
+		return null
 	var name_key: String = FILES.get(seed_value, "")
 	if name_key.is_empty():
 		name_key = "pete" if want_peg else DECKHANDS[absi(seed_value) % DECKHANDS.size()]
