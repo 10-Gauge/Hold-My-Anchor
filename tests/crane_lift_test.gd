@@ -508,6 +508,10 @@ func _check_excavator() -> String:
 		return "couldn't buy the excavator once the heavy-lift deck was on"
 	if not ex.on_deck(ex.position):
 		return "excavator isn't parked on the deck (%s)" % str(ex.position)
+	if world._in_drop_zone(ex.position + Vector3(0, 0.5, 0)):
+		return "excavator parks inside the drop zone (%s)" % str(ex.position)
+	if not world._in_drop_zone(Vector3(0, world.DECK_Y + 1.0, world.BARGE_SIZE.z * 0.5 + 4.0)):
+		return "the digger bay ate the heavy-lift drop zone"
 	ex.operator_id = 1
 	ex.set_operator_input(Vector2(0, 1))
 	for i in 600:

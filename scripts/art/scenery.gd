@@ -409,7 +409,11 @@ func _build_barge() -> void:
 ## Lengthens the barge by `extra` metres with a new bow section (0 takes it
 ## off again). Its own
 ## hull section, planks, rails, colliders and a striped heavy-lift drop zone.
-func set_extension(extra: float) -> void:
+## extra: the drop-zone deck from the barge upgrades. bay: a digger bay
+## beyond it, for the excavator to live in (0 if there isn't one).
+func set_extension(extra: float, bay: float = 0.0) -> void:
+	var zone := extra
+	extra += bay
 	var barge := get_node_or_null("Barge") as Node3D
 	if barge == null:
 		return
@@ -477,8 +481,8 @@ func set_extension(extra: float) -> void:
 		ext.add_child(bar)
 	# heavy-lift drop zone: black and yellow hazard border
 	var zx := 8.8
-	var zz := extra - 0.8
-	var zc := Vector3(0, DECK_Y + 0.08, (z0 + z1) * 0.5)
+	var zz := zone - 0.8
+	var zc := Vector3(0, DECK_Y + 0.08, z0 + zone * 0.5)
 	for side in 4:
 		var length := zx if side < 2 else zz
 		var n := int(round(length / 0.5))
@@ -500,6 +504,31 @@ func set_extension(extra: float) -> void:
 	label.rotation.x = -PI / 2
 	label.position = zc + Vector3(0, 0.005, 0)
 	ext.add_child(label)
+	if bay > 0.0:
+		# the digger bay: a painted box on the plate, beyond the drop zone
+		var bc := Vector3(RAMP_GAP_X - 0.9, DECK_Y + 0.08, z0 + zone + bay * 0.5)
+		var bx := 4.6
+		var bz := bay - 0.7
+		for side in 4:
+			var length := bx if side < 2 else bz
+			var strip := Build.box_mesh(Vector3(length if side < 2 else 0.12, 0.012, 0.12 if side < 2 else length), Color(0.95, 0.95, 0.9), 0.7)
+			if side < 2:
+				strip.position = bc + Vector3(0, 0, (bz * 0.5) * (1 if side == 0 else -1))
+			else:
+				strip.position = bc + Vector3((bx * 0.5) * (1 if side == 2 else -1), 0, 0)
+			ext.add_child(strip)
+		var bay_label := Label3D.new()
+		bay_label.text = "DIGGER BAY"
+		bay_label.font_size = 48
+		bay_label.outline_size = 0
+		bay_label.pixel_size = 0.01
+		bay_label.modulate = Color(0.95, 0.95, 0.9, 0.85)
+		bay_label.rotation.x = -PI / 2
+		bay_label.position = Vector3(-2.6, DECK_Y + 0.09, z0 + zone + bay * 0.5)
+		ext.add_child(bay_label)
+		# a waist-high rail between the bay and the drop zone, port side only,
+		# so loads don't roll into the digger
+		_rail_run(ext, Vector3(-hx + 0.1, 0, z0 + zone), Vector3(-0.6, 0, z0 + zone), Color(0.85, 0.8, 0.68))
 	# rails round the new section and walls to match
 	var rail_col := Color(0.85, 0.8, 0.68)
 	_rail_run(ext, Vector3(-hx + 0.1, 0, z0 - 0.1), Vector3(-hx + 0.1, 0, z1 - 0.1), rail_col)

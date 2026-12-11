@@ -176,6 +176,8 @@ var scenery: Node3D
 var _dig_streak := {}  # peer id -> digs in a row
 var _streak_ms := {}
 var _deck_extra := 0.0
+var _zone_extra := 0.0       # the part of _deck_extra that's drop zone (the rest is the digger bay)
+const DIGGER_BAY := 5.0
 ## crane boom reach for each barge level
 const BOOM_BY_BARGE := [12.0, 16.0, 20.0]
 ## chance that a tide turns up one of the huge pieces, once the deck can take it
@@ -520,8 +522,8 @@ func _in_drop_zone(p: Vector3) -> bool:
 	if absf(p.x) < 3.6 and p.z > -0.1 and p.z < 5.3:
 		return true
 	# the heavy-lift zone on the bow extension
-	return _deck_extra > 0.0 and absf(p.x) < 4.4 and p.z > BARGE_SIZE.z * 0.5 + 0.4 \
-		and p.z < BARGE_SIZE.z * 0.5 + _deck_extra - 0.4
+	return _zone_extra > 0.0 and absf(p.x) < 4.4 and p.z > BARGE_SIZE.z * 0.5 + 0.4 \
+		and p.z < BARGE_SIZE.z * 0.5 + _zone_extra - 0.4
 
 
 func on_deck(p: Vector3) -> bool:
@@ -1286,9 +1288,11 @@ func _apply_upgrades() -> void:
 	var barge_lvl := clampi(int(upgrades.get("barge", 0)), 0, BOOM_BY_BARGE.size() - 1)
 	crane.boom_max = BOOM_BY_BARGE[barge_lvl]
 	var extra := float(Upgrades.value("barge", barge_lvl)) - BARGE_SIZE.z
-	if not is_equal_approx(extra, _deck_extra):
-		_deck_extra = extra
-		scenery.set_extension(extra)
+	var bay := DIGGER_BAY if int(upgrades.get("excavator", 0)) >= 1 else 0.0
+	if not is_equal_approx(extra + bay, _deck_extra):
+		_deck_extra = extra + bay
+		_zone_extra = extra
+		scenery.set_extension(extra, bay)
 	excavator.set_deck(BARGE_SIZE.x * 0.5, -BARGE_SIZE.z * 0.5, BARGE_SIZE.z * 0.5 + _deck_extra)
 	excavator.set_owned(int(upgrades.get("excavator", 0)) >= 1)
 	if _shop != null and is_instance_valid(_shop):
