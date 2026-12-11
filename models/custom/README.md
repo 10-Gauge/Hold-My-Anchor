@@ -152,3 +152,15 @@ The bought tools as the crew carry them, picked by tier in `props.gd`.
 | held_shovel_1 to 3 | Sharpened spade, steel spade, water jet lance | tip of the blade or nozzle, handle going up +y, 1.33 to 1.39 m long |
 | worn_bag_1 to 3 | Duffel, fish crate, barrow, for the sailor's back | middle of the back panel |
 | worn_rake_1, worn_rake_2 | Magnet rakes, slung across the back | middle of the handle |
+
+## Barge deck
+
+| file | what | origin |
+| --- | --- | --- |
+| deck_crate_a, _b, _c | Cargo crates, 0.8 m: red, plain with straps, blue | middle of the bottom |
+| deck_crate_small | Cream tea crate, 0.6 m | middle of the bottom |
+| deck_rope | Mooring rope coil, 0.7 m across, 0.22 m high | middle, on the deck |
+| deck_hose | Deck hose coil with brass nozzle, 0.67 m across | middle, on the deck |
+| deck_bucket | Galvanised bucket and scrubbing brush, bucket 0.38 m high | middle of the bottom |
+| deck_rack | Rack for three spare shovels, 1 m wide, front toward +z | middle, on the deck |
+| deck_lamp | Stern lamp post; the light goes 2.45 m up, inside the cage | foot of the post |
