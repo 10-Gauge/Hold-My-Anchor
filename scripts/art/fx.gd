@@ -227,11 +227,106 @@ static func small_cash(parent: Node, pos: Vector3, text: String, color: Color = 
 	tw.chain().tween_callback(label.queue_free)
 
 
-## A bucket of seawater thrown over something.
+## Something big going into the sea: a crown of spray streaks thrown up
+## and falling back, a few heavier drops, and a patch of foam left on top.
 static func splash_water(parent: Node, pos: Vector3) -> void:
-	_burst(parent, pos, 40, 1.0, _blob_mesh(0.08),
-		_grad([Color(0.75, 0.9, 1.0, 0.9), Color(0.55, 0.75, 0.85, 0.7)]),
-		Vector2(2.0, 5.0), 60.0, Vector3(0, -12, 0), Vector2(0.6, 1.6))
+	var p := _burst(parent, pos, 46, 1.1, spray_mesh(0.05, 0.5),
+		_grad([Color(0.9, 0.97, 1.0, 0.85), Color(0.75, 0.9, 0.95, 0.6)]),
+		Vector2(3.0, 7.0), 38.0, Vector3(0, -11, 0), Vector2(0.7, 1.5))
+	p.particle_flag_align_y = true
+	p.angular_velocity_min = 0.0
+	p.angular_velocity_max = 0.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+	p.emission_ring_axis = Vector3.UP
+	p.emission_ring_radius = 0.6
+	p.emission_ring_inner_radius = 0.3
+	p.emission_ring_height = 0.05
+	_burst(parent, pos, 14, 0.9, _blob_mesh(0.05, true),
+		_grad([Color(0.9, 0.97, 1.0, 0.8), Color(0.7, 0.88, 0.95, 0.6)]),
+		Vector2(1.5, 4.0), 50.0, Vector3(0, -11, 0), Vector2(0.5, 1.2))
+	foam_patch(parent, pos + Vector3(0, -0.45, 0), 2.6, 3.0)
+
+
+## A thin streak of spray that stretches along the way it's flying (give the
+## particles particle_flag_align_y), soft at both ends.
+static func spray_mesh(width: float, length: float) -> Mesh:
+	var q := QuadMesh.new()
+	q.size = Vector2(width, length)
+	var tex := GradientTexture2D.new()
+	tex.width = 16
+	tex.height = 64
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	tex.gradient = _grad([Color(1, 1, 1, 1), Color(1, 1, 1, 0.6), Color(1, 1, 1, 0)])
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = tex
+	q.material = m
+	return q
+
+
+static var _foam_mat: ShaderMaterial
+
+
+## The white-water material (shaders/foam.gdshader): one noise for the
+## big shapes of the foam, one for the lace at its edges.
+static func foam_material() -> ShaderMaterial:
+	if _foam_mat == null:
+		_foam_mat = ShaderMaterial.new()
+		_foam_mat.shader = load("res://shaders/foam.gdshader")
+		var big := FastNoiseLite.new()
+		big.noise_type = FastNoiseLite.TYPE_CELLULAR
+		big.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+		big.frequency = 0.03
+		big.fractal_type = FastNoiseLite.FRACTAL_FBM
+		big.fractal_octaves = 3
+		# warped, so the cells smear into streaks and lace, not bubbles
+		big.domain_warp_enabled = true
+		big.domain_warp_type = FastNoiseLite.DOMAIN_WARP_SIMPLEX
+		big.domain_warp_amplitude = 40.0
+		big.domain_warp_frequency = 0.02
+		var lace := FastNoiseLite.new()
+		lace.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		lace.frequency = 0.06
+		lace.fractal_octaves = 4
+		for e in [["noise_tex", big], ["detail_tex", lace]]:
+			var t := NoiseTexture2D.new()
+			t.width = 256
+			t.height = 256
+			t.seamless = true
+			t.normalize = true
+			t.noise = e[1]
+			t.generate_mipmaps = true
+			_foam_mat.set_shader_parameter(e[0], t)
+	return _foam_mat
+
+
+## A flat square of white water lying on the sea (y up), one metre across.
+static func foam_mesh() -> PlaneMesh:
+	var m := PlaneMesh.new()
+	m.size = Vector2(1.0, 1.0)
+	m.material = foam_material()
+	return m
+
+
+## A patch of foam on the water that spreads, tears up and goes.
+static func foam_patch(parent: Node, pos: Vector3, size: float = 2.0, life: float = 2.5) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = foam_mesh()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	mi.global_position = pos
+	mi.rotation.y = randf() * TAU
+	mi.scale = Vector3.ONE * size * 0.5
+	mi.set_instance_shader_parameter("seed", randf() * 10.0)
+	var tw := mi.create_tween().set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3.ONE * size, life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.tween_method(func(v: float) -> void: mi.set_instance_shader_parameter("age", v), 0.0, 1.0, life)
+	tw.chain().tween_callback(mi.queue_free)
 
 
 ## Fine muddy spray where the water jet cuts in, close enough to be in your face.
