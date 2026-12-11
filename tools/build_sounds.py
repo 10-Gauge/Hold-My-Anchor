@@ -117,14 +117,15 @@ GU = O + 'gulls/%s.wav'
 # --- digging and the flats -------------------------------------------------------
 digs = []
 for j, t in enumerate([16.34, 24.44, 28.70, 32.48, 38.92, 45.04, 49.20, 60.62]):
-    stab = one(B + '1305.ogg', t - 0.03, 0.8, hp=60, fo=0.25)
+    # soft and wet, not the crunch of a spade in gravel: the top's cut off
+    stab = one(B + '1305.ogg', t - 0.03, 0.8, hp=60, lp=2200, fo=0.25)
     wet = one(MUD % [3, 4, 12, 16, 18, 19, 13, 5][j], 0, None, 0.85)
     digs.append(mix([(stab, 0, 0), (wet, 0.02, -7)]))
-emit('dig', digs)
+emit('dig', digs, loud=-18.0)
 
-steps = [one(B + '0495.ogg', t - 0.02, 0.42, fo=0.12, hp=80) for t in [0.44, 1.18, 2.50, 3.88, 4.54, 6.48, 7.06, 7.84]]
-steps += [one(MUD % n, 0, None, 1.0, hp=80) for n in (6, 8, 10, 11, 22, 25)]
-emit('step_mud', steps, peak=-3.0)
+steps = [one(B + '0495.ogg', t - 0.02, 0.42, fo=0.12, hp=80, lp=1300) for t in [0.44, 1.18, 2.50, 3.88, 4.54, 6.48, 7.06, 7.84]]
+steps += [one(MUD % n, 0, None, 1.0, hp=80, lp=2600) for n in (6, 8, 10, 11, 22, 25)]
+emit('step_mud', steps, peak=-3.0, loud=-20.0)
 deck = [one(B + '1845.ogg', t - 0.02, 0.32, fo=0.12, hp=70) for t in [0.34, 1.60, 2.80, 4.06, 4.70, 5.36]]
 deck += [one(B + '0165.ogg', t - 0.02, 0.30, fo=0.12, hp=70) for t in [1.12, 1.74, 2.96, 3.58, 4.20, 4.86]]
 emit('step_deck', deck, peak=-3.0)
