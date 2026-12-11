@@ -248,6 +248,7 @@ func _run() -> void:
 	var car = world.salvage[0]
 	car.add_dig(1.0)
 	car.rigged = [2]
+	world.rig_slip = false
 	crane.attach(car)
 	car.break_free()
 	crane.rope_length = crane.tip_global().y - car.hook_position_global().y - 2.2
@@ -274,6 +275,7 @@ func _run() -> void:
 	# bigger barge: the heavy-lift stern deck with a bus parked on it, and a
 	# wheelhouse half dug out off the bow
 	crane.detach()
+	world.rig_slip = true
 	car.set_active(false)
 	world.upgrades["barge"] = 2
 	world._apply_upgrades()

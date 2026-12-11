@@ -20,7 +20,7 @@ signal broke_free
 ## mud slopping about inside once it's free (kg), and rigging points as
 ## [local position, how dug it has to be before that point shows]
 const KINDS := {
-	"car": {"name": "rusty hatchback", "mass": 1200.0, "suction": 4800.0, "value": 600,
+	"car": {"name": "rusty hatchback", "mass": 1200.0, "suction": 4800.0, "value": 600, "long": true,
 		"size": Vector3(1.8, 1.3, 4.1), "center_y": 0.15, "slop": 900.0,
 		"points": [[Vector3(-0.55, 0.98, -0.35), 0.3], [Vector3(0.55, 0.98, -0.35), 0.35],
 			[Vector3(0.0, 0.25, -2.12), 0.6], [Vector3(0.0, 0.3, 2.08), 0.7]]},
@@ -34,7 +34,7 @@ const KINDS := {
 	"vending": {"name": "vending machine", "mass": 450.0, "suction": 3000.0, "value": 500,
 		"size": Vector3(1.0, 1.9, 0.85), "center_y": 0.0, "slop": 400.0,
 		"points": [[Vector3(-0.36, 1.0, 0.0), 0.3], [Vector3(0.36, 1.0, 0.0), 0.4]]},
-	"rowboat": {"name": "sunken rowboat", "mass": 280.0, "suction": 3600.0, "value": 350,
+	"rowboat": {"name": "sunken rowboat", "mass": 280.0, "suction": 3600.0, "value": 350, "long": true,
 		"size": Vector3(1.2, 0.75, 3.8), "center_y": 0.0, "slop": 900.0,
 		"points": [[Vector3(0.0, 0.3, -1.95), 0.45], [Vector3(0.0, 0.3, 1.9), 0.55],
 			[Vector3(-0.6, 0.28, 0.0), 0.65], [Vector3(0.6, 0.28, 0.0), 0.65]]},
@@ -43,7 +43,7 @@ const KINDS := {
 		"size": Vector3(3.0, 2.6, 2.6), "center_y": 0.0, "slop": 1200.0, "big": 1,
 		"points": [[Vector3(-1.3, 1.32, -1.1), 0.25], [Vector3(1.3, 1.32, 1.1), 0.3],
 			[Vector3(1.3, 1.32, -1.1), 0.35], [Vector3(-1.3, 1.32, 1.1), 0.4]]},
-	"bus": {"name": "old bus", "mass": 5200.0, "suction": 15000.0, "value": 3500,
+	"bus": {"name": "old bus", "mass": 5200.0, "suction": 15000.0, "value": 3500, "long": true,
 		"size": Vector3(2.5, 2.7, 8.0), "center_y": 0.0, "slop": 2500.0, "big": 2,
 		"points": [[Vector3(-1.0, 1.37, -3.4), 0.3], [Vector3(1.0, 1.37, 3.4), 0.35],
 			[Vector3(1.0, 1.37, -3.4), 0.4], [Vector3(-1.0, 1.37, 3.4), 0.45]]},
@@ -58,6 +58,9 @@ const BIG_KINDS := ["wheelhouse", "bus"]
 ## How much of the suction each sling count has to beat. Pulling from more
 ## points breaks the mud's grip more evenly.
 const RIG_SUCTION := [1.0, 1.0, 0.8, 0.7, 0.6]
+## Working load of one sling (or the bare hook). The pull is shared between
+## the rigged points, so heavy loads need several slings however well dug.
+const SLING_WLL_KG := 1400.0
 ## Rain softens the flats and everything buried sucks down harder (Weather).
 static var weather_suction := 1.0
 ## How far above the rigging points the slings meet at the hook.
@@ -245,6 +248,52 @@ func required_pull_with(slings: int) -> float:
 	if not buried:
 		return dry_mass + slop_kg
 	return dry_mass + max_suction * weather_suction * (1.0 - dig) * RIG_SUCTION[clampi(slings, 0, RIG_SUCTION.size() - 1)]
+
+
+## Most the rigging can hold with this many slings on (whales don't care).
+func sling_limit_kg(slings: int) -> float:
+	if kind == "whale":
+		return INF
+	return maxi(slings, 1) * SLING_WLL_KG
+
+
+## Slings it takes to hold this up once it's out of the mud.
+func slings_needed() -> int:
+	if kind == "whale":
+		return 1
+	return int(ceilf((dry_mass + slop_kg) / SLING_WLL_KG))
+
+
+## Long loads tip end over end and slide out of a single sling unless
+## they're hooked near both ends.
+func is_long() -> bool:
+	return bool(KINDS.get(kind, {}).get("long", false))
+
+
+func ends_rigged() -> bool:
+	return ends_covered(rigged)
+
+
+func ends_covered(pts: Array) -> bool:
+	if not is_long():
+		return true
+	var half: float = KINDS[kind]["size"].z * 0.25
+	var fore := false
+	var aft := false
+	for i in pts:
+		var z: float = points[int(i)][0].z
+		fore = fore or z < -half
+		aft = aft or z > half
+	return fore and aft
+
+
+## Whether both ends have hook points dug out far enough to rig.
+func ends_exposed() -> bool:
+	var shown: Array = []
+	for i in points.size():
+		if point_exposed(i):
+			shown.append(i)
+	return ends_covered(shown)
 
 
 func attach_point_global() -> Vector3:

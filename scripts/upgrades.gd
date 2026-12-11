@@ -17,7 +17,7 @@ const TRACKS := [
 		"desc": "The heaviest pull the crane can manage. Bigger means less digging.",
 		"base": 2.0, "tiers": [[250, "Steel cable", 3.0], [750, "Hydraulic boost", 4.5], [2000, "Twin rams", 8.0]]},
 	{"id": "rig", "name": "Rigging", "unit": "slings",
-		"desc": "How many rigging points you can hook up at once. More slings break the mud's grip sooner and let you lift things level. The spreader bar keeps a load from swinging about.",
+		"desc": "How many rigging points you can hook up at once. Each sling holds about 1.4 t, so heavy loads need several, and long ones like cars and boats need hooking at both ends. More slings also break the mud's grip sooner and let you lift things level. The spreader bar keeps a load from swinging about.",
 		"base": 1, "tiers": [[180, "Two-leg sling", 2], [550, "Four-leg bridle", 4], [1400, "Spreader bar", 4]]},
 	{"id": "barge", "name": "Bigger Barge", "unit": "m of deck",
 		"desc": "Lengthens the barge with a new bow section and its own big drop zone, and a longer crane boom to reach it. Opens up huge salvage: trawler wheelhouses, then whole buses.",

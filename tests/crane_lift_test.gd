@@ -101,6 +101,12 @@ func _physics_process(delta: float) -> void:
 				_finish(false, "one tow ring on the end counted as balanced (%.2f)" % car.balance())
 				return
 			var one_sling: float = car.required_pull_kg()
+			if car.ends_rigged():
+				_finish(false, "one tow ring counted as hooking both ends of a long car")
+				return
+			if car.sling_limit_kg(1) > 1500.0 or car.sling_limit_kg(4) < 5000.0:
+				_finish(false, "sling ratings off (%.0f / %.0f kg)" % [car.sling_limit_kg(1), car.sling_limit_kg(4)])
+				return
 			# then rig the other three points through the normal interact path
 			for pt in [3, 0, 1]:
 				if not world._try_rig(1, car.point_global(pt)):
@@ -108,6 +114,9 @@ func _physics_process(delta: float) -> void:
 					return
 			if car.rigged.size() != 4:
 				_finish(false, "expected 4 slings, got %d" % car.rigged.size())
+				return
+			if not car.ends_rigged():
+				_finish(false, "tow rings at both ends didn't count as hooking both ends")
 				return
 			if car.balance() < 0.85:
 				_finish(false, "four slings still lopsided (%.2f)" % car.balance())

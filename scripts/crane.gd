@@ -37,6 +37,8 @@ var tension_kg := 0.0
 var stalled := false
 ## how many points can be rigged to the hook at once (Rigging upgrades)
 var max_slings := 1
+## what the slings on the current load can hold (set by the world each tick)
+var sling_limit_kg := INF
 var boom_max := BOOM_MAX
 ## the spreader bar keeps a properly rigged load riding level
 var level_assist := false
@@ -642,7 +644,7 @@ func server_step(delta: float) -> void:
 	boom_length = clampf(boom_length + inp.y * BOOM_SPEED * delta, BOOM_MIN, boom_max)
 
 	var reel := inp.z  # +1 raises the hook, -1 lowers it
-	stalled = reel > 0.0 and tension_kg > capacity_kg
+	stalled = reel > 0.0 and tension_kg > minf(capacity_kg, sling_limit_kg)
 	if stalled:
 		reel = 0.0
 	rope_length = clampf(rope_length - reel * winch_speed * delta, ROPE_MIN, ROPE_MAX)

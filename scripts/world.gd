@@ -92,6 +92,7 @@ const HOOK_REACH := 2.5
 const CLIP_REACH := 2.0
 const RIG_REACH := 1.6     # hand to a rigging point to put a sling on it
 const SLING_REACH := 5.0   # slings only stretch so far from the hook
+const SLIP_SECONDS := 2.5  # how long a long load hangs off one end before it slides out
 const LEVEL_BONUS := 0.2   # extra pay for setting a load down the right way up
 const CAB_REACH := 2.2
 const BELL_REACH := 2.3
@@ -235,6 +236,9 @@ var _snap_accum := 0.0
 var _autosave_accum := 0.0
 var _check_accum := 0.0
 var _last_dig_ms: Dictionary = {}
+## off in the screenshot run so it can show a load hanging off one end
+var rig_slip := true
+var _slip_t := 0.0
 var _last_stall_bark_ms := 0
 var _last_full_msg_ms: Dictionary = {}
 var _delivering: Dictionary = {}  # salvage index -> true while paying out
@@ -964,10 +968,12 @@ func _physics_process(delta: float) -> void:
 	_server_boat(delta)
 	for s in salvage:
 		s.server_step(delta)
+	crane.sling_limit_kg = _sling_limit()
 	crane.server_step(delta)
 	_server_excavator(delta)
 	_server_hook_guiding()
 	_server_check_break_free()
+	_server_check_slip(delta)
 	drones.server_step(delta)
 	_server_gulls(delta)
 	if whale.server_step(delta, _player_nodes()):
@@ -1186,12 +1192,49 @@ func _server_check_break_free() -> void:
 	var s := crane.attached as SalvageScript
 	if s == null or not s.buried:
 		return
-	var pull := minf(crane.tension_kg, crane.capacity_kg)
+	var pull := minf(crane.tension_kg, minf(crane.capacity_kg, crane.sling_limit_kg))
 	if pull >= s.required_pull_kg():
 		s.break_free()
 	elif crane.stalled and Time.get_ticks_msec() - _last_stall_bark_ms > 5000:
 		_last_stall_bark_ms = Time.get_ticks_msec()
-		_toast.rpc(BARKS_STALL.pick_random())
+		if crane.sling_limit_kg < crane.capacity_kg:
+			_toast.rpc(_sling_bark(s))
+		else:
+			_toast.rpc(BARKS_STALL.pick_random())
+
+
+func _sling_limit() -> float:
+	var s := crane.attached as SalvageScript
+	if s == null:
+		return INF
+	return s.sling_limit_kg(s.rigged.size())
+
+
+func _sling_bark(s: SalvageScript) -> String:
+	var need := int(ceilf(s.required_pull_kg() / SalvageScript.SLING_WLL_KG))
+	if need > crane.max_slings:
+		return "The slings are creaking! That %s wants %d slings and we've only got %d. Dig more or buy better rigging." % [s.item_name, need, crane.max_slings]
+	return "The slings are creaking! Rig more points on the %s (%d on, wants %d)." % [s.item_name, s.rigged.size(), need]
+
+
+## Host only. A long load hung off one end tips up and slides out of the
+## sling after a moment. Hook both ends to keep it.
+func _server_check_slip(delta: float) -> void:
+	var s := crane.attached as SalvageScript
+	if not rig_slip or s == null or s.buried or s.ends_rigged():
+		_slip_t = 0.0
+		return
+	_slip_t += delta
+	if _slip_t == delta:
+		_toast.rpc("She's tipping up on end! Hook the other end, quick!")
+	if _slip_t < SLIP_SECONDS:
+		return
+	_slip_t = 0.0
+	var at := s.attach_point_global()
+	crane.detach()
+	s.apply_central_impulse(Vector3.DOWN * s.mass * 0.5)
+	_fx.rpc("clunk", at)
+	_toast.rpc("The %s tipped and slid right out of the sling! Long loads need hooking at both ends." % s.item_name)
 
 
 func _server_check_delivery() -> void:
@@ -1283,7 +1326,7 @@ func _on_salvage_broke_free(i: int) -> void:
 	if s.max_slop > 0.0:
 		get_tree().create_timer(1.6).timeout.connect(func() -> void:
 			_toast.rpc("The %s is full of mud! Hold her up a minute and let it pour out." % s.item_name))
-	if s.rigged.size() == 1 and s.balance() < 0.5:
+	if s.rigged.size() == 1 and s.balance() < 0.5 and not s.is_long():
 		get_tree().create_timer(3.2).timeout.connect(func() -> void:
 			if crane.attached == s and s.rigged.size() == 1:
 				_toast.rpc("She's hanging off one end! Rig another point to level her out."))
@@ -3381,7 +3424,7 @@ func _update_hud() -> void:
 	elif crane.operator_id == my_id:
 		var lines := PackedStringArray([
 			"CRANE   [A] [D] swing   [W] [S] boom   [R] raise hook   [F] lower hook   [X] let go   [E] climb out",
-			"Load %.1f t / %.1f t    Boom %.1f m    Rope %.1f m" % [crane.tension_kg / 1000.0, crane.capacity_kg / 1000.0, crane.boom_length, crane.rope_length],
+			"Load %.1f t / %.1f t    Boom %.1f m    Rope %.1f m" % [crane.tension_kg / 1000.0, minf(crane.capacity_kg, _sling_limit()) / 1000.0, crane.boom_length, crane.rope_length],
 		])
 		var hauling := crane.attached as SalvageScript
 		if hauling != null:
@@ -3389,6 +3432,10 @@ func _update_hud() -> void:
 				hauling.rigged.size(), hauling.points.size(), crane.max_slings, int(hauling.balance() * 100.0)]
 			if hauling.slop_kg > 1.0:
 				rig_line += "    Mud inside %d kg" % int(hauling.slop_kg)
+			if _sling_limit() < crane.capacity_kg:
+				rig_line += "    Slings hold %.1f t" % (_sling_limit() / 1000.0)
+			if not hauling.ends_rigged():
+				rig_line += "    HOOK BOTH ENDS"
 			lines.append(rig_line)
 		if crane.stalled:
 			if hauling != null and not hauling.buried and hauling.slop_kg > 1.0:
@@ -3506,9 +3553,19 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 			return "A buried %s. It's underwater until low tide." % s.item_name
 		var slings := mini(crane.max_slings, maxi(s.exposed_count(), 1))
 		var need := s.required_pull_with(slings)
-		var verdict := "the crane can pull it!" if need <= crane.capacity_kg else "too stuck, keep digging"
-		return "[Hold click] Dig the %s   ·   %.1f t stuck with %d sling%s vs %.1f t crane (%s)   ·   %d%% dug, %d of %d hook points showing" % [
-			s.item_name, need / 1000.0, slings, "" if slings == 1 else "s", crane.capacity_kg / 1000.0, verdict,
+		var limit := minf(crane.capacity_kg, s.sling_limit_kg(slings))
+		var verdict := "the crane can pull it!"
+		if need > limit:
+			if s.sling_limit_kg(slings) < crane.capacity_kg and s.slings_needed() > crane.max_slings:
+				verdict = "needs %d slings, buy better rigging" % s.slings_needed()
+			elif s.sling_limit_kg(slings) < crane.capacity_kg:
+				verdict = "too much for %d sling%s, keep digging" % [slings, "" if slings == 1 else "s"]
+			else:
+				verdict = "too stuck, keep digging"
+		elif s.is_long() and (crane.max_slings < 2 or not s.ends_exposed()):
+			verdict = "it's long, so hook both ends" if crane.max_slings >= 2 else "it's long, needs two slings to hook both ends"
+		return "[Hold click] Dig the %s   ·   %.1f t stuck with %d sling%s vs %.1f t lift (%s)   ·   %d%% dug, %d of %d hook points showing" % [
+			s.item_name, need / 1000.0, slings, "" if slings == 1 else "s", limit / 1000.0, verdict,
 			int(s.dig * 100.0), s.exposed_count(), s.points.size()]
 	if my_bag_count >= bag_capacity() and tide_state == "low":
 		return "Bag full! Empty it into the FINDS crate by the ramp."
