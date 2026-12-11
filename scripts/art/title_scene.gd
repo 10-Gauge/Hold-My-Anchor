@@ -208,12 +208,12 @@ func _run_intro(delta: float) -> void:
 	elif t < 8.6:
 		# down on deck, looking up at the car coming in to land
 		var k: float = smooth_k.call((t - 4.0) / 4.6)
-		pos = Vector3(7.4, 3.0, 8.6).lerp(Vector3(5.6, 2.9, 7.2), k)
+		pos = Vector3(-4.3, 2.9, 0.6).lerp(Vector3(-3.5, 2.8, 1.3), k)
 		look = car_look
 	else:
 		# pull up and back to where the title camera picks it up
 		var k: float = smooth_k.call((t - 8.6) / (INTRO_LEN - 8.6))
-		pos = Vector3(5.6, 2.9, 7.2).lerp(_orbit_pos(0.0), k)
+		pos = Vector3(-3.5, 2.8, 1.3).lerp(_orbit_pos(0.0), k)
 		look = car_look.lerp(ORBIT_LOOK, k)
 	if _shake > 0.0:
 		_shake = maxf(_shake - delta, 0.0)
