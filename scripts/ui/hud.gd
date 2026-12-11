@@ -602,6 +602,7 @@ func picked_up(item: String, value: int, color: Color = Color(1, 0.95, 0.85)) ->
 		for k in _feed_rows.keys():
 			if _feed_rows[k][0] == old:
 				_feed_rows.erase(k)
+		_feed.remove_child(old)
 		old.queue_free()
 
 

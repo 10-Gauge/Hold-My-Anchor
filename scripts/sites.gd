@@ -10,17 +10,17 @@ const SITES := [
 		"pool": ["car", "car", "piano", "piano", "safe", "vending", "rowboat", "rowboat"],
 		"pay": 1.0, "finds": 1.0, "chart": Vector2(0.36, 0.64),
 		"mud_dark": Color(0.32, 0.25, 0.18), "mud_light": Color(0.58, 0.48, 0.35)},
-	{"id": 1, "name": "Bonehulk Shoal", "unlock": 3,
+	{"id": 1, "name": "Bonehulk Shoal", "unlock": 3, "needs": {"boat": 2},
 		"blurb": "A graveyard of old fishing boats. Rowboats galore, and pianos (nobody knows why).",
 		"pool": ["rowboat", "rowboat", "rowboat", "rowboat", "piano", "piano", "car"],
 		"pay": 1.15, "finds": 1.2, "chart": Vector2(0.75, 0.42),
 		"mud_dark": Color(0.38, 0.32, 0.23), "mud_light": Color(0.68, 0.59, 0.44)},
-	{"id": 2, "name": "Rustbucket Reach", "unlock": 8,
+	{"id": 2, "name": "Rustbucket Reach", "unlock": 8, "needs": {"boat": 2},
 		"blurb": "Where the scrapyard barge went down. Cars, safes and vending machines. Heavy metal.",
 		"pool": ["car", "car", "car", "safe", "safe", "vending", "vending", "vending"],
 		"pay": 1.3, "finds": 1.1, "chart": Vector2(0.2, 0.35),
 		"mud_dark": Color(0.25, 0.22, 0.19), "mud_light": Color(0.46, 0.41, 0.34)},
-	{"id": 3, "name": "Saltmere Edge", "unlock": 15, "needs": {"tank": 1},
+	{"id": 3, "name": "Saltmere Edge", "unlock": 15, "needs": {"boat": 3, "tank": 1},
 		"blurb": "The drowned edge of old Saltmere town. Posh junk, posher money.",
 		"pool": ["piano", "piano", "safe", "safe", "safe", "vending", "car"],
 		"pay": 1.6, "finds": 1.3, "deep": 0.8, "chart": Vector2(0.55, 0.08),
@@ -30,13 +30,13 @@ const SITES := [
 		"pool": [], "pay": 1.0, "finds": 0.0, "chart": Vector2(0.64, 0.8),
 		"mud_dark": Color(0.32, 0.25, 0.18), "mud_light": Color(0.58, 0.48, 0.35)},
 	# the drowned town itself, far out past the edge (see Story for the pages)
-	{"id": 5, "name": "Saltmere High Street", "unlock": 15, "needs": {"tank": 2, "pages": 7},
+	{"id": 5, "name": "Saltmere High Street", "unlock": 15, "needs": {"boat": 3, "tank": 2, "pages": 7},
 		"blurb": "Cobbles, lamp posts and roofless shop fronts. Each visit there's one piece of the old town to raise.",
 		"pool": ["piano", "piano", "safe", "safe", "vending", "car", "car"],
 		"landmarks": ["clock", "statue", "vault", "bandstand"],
 		"pay": 1.9, "finds": 1.5, "deep": 1.6, "chart": Vector2(0.86, 0.07),
 		"mud_dark": Color(0.26, 0.26, 0.22), "mud_light": Color(0.52, 0.5, 0.42)},
-	{"id": 6, "name": "Bell Tower Deeps", "unlock": 15, "needs": {"tank": 3, "barge": 2, "pages": 11},
+	{"id": 6, "name": "Bell Tower Deeps", "unlock": 15, "needs": {"boat": 3, "tank": 3, "barge": 2, "pages": 11},
 		"blurb": "The foot of the drowned church. Somewhere under the tower, the Saltmere Bell.",
 		"pool": ["piano", "safe", "safe", "vending", "car", "car"],
 		"landmarks": ["bell"],
@@ -46,9 +46,10 @@ const SITES := [
 
 ## What the crew has that the far spots ask for. World keeps this up to date:
 ## tank and barge upgrade levels, and Ledger pages found.
-static var progress := {"tank": 0, "barge": 0, "pages": 0}
+static var progress := {"boat": 3, "tank": 0, "barge": 0, "pages": 0}
 
-const NEED_NAMES := {"tank": ["", "Spare jerrycans", "the Long-range tank", "the Ocean bunker"],
+const NEED_NAMES := {"boat": ["", "a dinghy", "the fishing boat", "the salvage barge"],
+	"tank": ["", "Spare jerrycans", "the Long-range tank", "the Ocean bunker"],
 	"barge": ["", "the Bow deck extension", "the Heavy-lift deck"]}
 
 const DOCK := 4
@@ -76,7 +77,7 @@ static func gate_reason(id: int, hauls: int) -> String:
 	if hauls < int(site["unlock"]):
 		return "Haul %d big lifts first" % int(site["unlock"])
 	var needs: Dictionary = site.get("needs", {})
-	for key in ["tank", "barge"]:
+	for key in ["boat", "tank", "barge"]:
 		if int(progress.get(key, 0)) < int(needs.get(key, 0)):
 			return "Needs %s" % NEED_NAMES[key][int(needs[key])]
 	var pages := int(needs.get("pages", 0))
@@ -169,9 +170,12 @@ static func land_rects(id: int) -> Array[Rect2]:
 
 
 ## True if this point (barge centre) would put her hull on the land at spot `id`.
-static func on_land(id: int, pos: Vector2) -> bool:
+static func on_land(id: int, pos: Vector2, reach: float = HULL_REACH) -> bool:
 	var local := pos - sea_pos(id)
-	for r in land_rects(id):
-		if r.grow(HULL_REACH).has_point(local):
+	var rects := land_rects(id)
+	for i in rects.size():
+		# the dock's quay is the last one: she ties up right alongside it
+		var grow := 0.5 if is_dock(id) and i == rects.size() - 1 else reach
+		if rects[i].grow(grow).has_point(local):
 			return true
 	return false

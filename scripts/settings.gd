@@ -353,7 +353,7 @@ func _keep_window() -> bool:
 ## Test and screenshot runs play silent; --mute does it for any run.
 func test_run_muted() -> bool:
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--shots") or arg in ["--autotest", "--mute", "--walk", "--strain", "--city", "--boot-test"]:
+		if arg.begins_with("--shots") or arg in ["--autotest", "--newstart", "--mute", "--walk", "--strain", "--city", "--boot-test"]:
 			return true
 	return false
 

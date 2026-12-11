@@ -159,6 +159,10 @@ func _handle_cmdline() -> void:
 	var lobby := SteamLink.take_launch_lobby()
 	if lobby != 0:
 		_join_steam(lobby)
+	if "--newstart" in args:
+		var first: Node = load("res://tests/new_start_test.gd").new()
+		first.name = "NewStartTest"
+		add_child(first)
 	if "--autotest" in args:
 		var test: Node = load("res://tests/crane_lift_test.gd").new()
 		test.name = "Autotest"

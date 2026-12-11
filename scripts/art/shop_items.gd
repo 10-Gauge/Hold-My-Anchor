@@ -24,6 +24,7 @@ static func model(id: String, tier: int = 1) -> Node3D:
 		"drone": return _drone()
 		"rig": return _slings()
 		"barge": return _plans()
+		"boat": return _book("BOATS FOR SALE", Color(0.15, 0.4, 0.5))
 		"shells": return _shells()
 		"tank": return _jerrycan()
 		"excavator": return _excavator()
