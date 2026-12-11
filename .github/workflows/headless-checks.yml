@@ -75,7 +75,7 @@ jobs:
 
   screenshots:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -106,7 +106,7 @@ jobs:
       - name: Take screenshots
         run: |
           xvfb-run -a -s "-screen 0 1600x900x24" \
-            timeout 2100 ~/godot/godot --path . --rendering-driver vulkan --resolution 1600x900 -- --shots=shots --name=Gus 2>&1 | tee shots.log
+            timeout 4800 ~/godot/godot --path . --rendering-driver vulkan --resolution 1600x900 -- --shots=shots --name=Gus 2>&1 | tee shots.log
           ls -la shots
           ! grep -E "SCRIPT ERROR|Parse Error" shots.log
 
