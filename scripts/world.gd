@@ -1835,7 +1835,27 @@ func request_buy(track_id: String) -> void:
 	var t := Upgrades.track(track_id)
 	_toast.rpc("%s bought %s! (%s)" % [Net.player_name(_sender()), Upgrades.tier_name(track_id, level + 1), t.get("name", "")])
 	_fx.rpc("buy", _buyer_fx_pos())
+	_bought.rpc(track_id, Upgrades.tier_name(track_id, level + 1))
 	save_now(false)
+
+
+## The stand jumps when something comes off it, so everyone on the dock
+## sees what just got bought.
+@rpc("authority", "call_local", "reliable")
+func _bought(track_id: String, tier: String) -> void:
+	for st in _stands:
+		if st[0] != track_id:
+			continue
+		var item: Node3D = st[3]
+		if not is_instance_valid(item):
+			continue
+		var base := item.scale
+		item.scale = base * 0.2
+		var tw := item.create_tween()
+		tw.tween_property(item, "scale", base * 1.35, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(item, "scale", base, 0.25).set_trans(Tween.TRANS_SINE)
+		Fx.confetti(self, item.global_position + Vector3(0, 0.4, 0))
+		Fx.small_cash(self, item.global_position + Vector3(0, 1.0, 0), "UPGRADED!  " + tier, Color(0.55, 1.0, 0.6))
 
 
 # --- Messages from the host (run everywhere) ------------------------------------------
