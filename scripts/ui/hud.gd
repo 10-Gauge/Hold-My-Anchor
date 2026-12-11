@@ -659,6 +659,9 @@ func _next_card() -> void:
 		_card_busy = false
 		return
 	_card_busy = true
+	# a big find's banner has the middle of the screen: wait for it to clear
+	while _banner.visible:
+		await get_tree().create_timer(0.2).timeout
 	var c: Array = _cards.pop_front()
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", UIArt.box_from(UIArt.parchment(420, 160, 7), 14, Vector4(18, 12, 22, 12)))

@@ -74,6 +74,8 @@ const PRICE_ERA := 2
 const FREE_FUEL := 250.0  # the dock never leaves a broke crew stranded
 const HELM_STOOL := 0.42  # height of the step stool behind the wheel: the crew are too short to see over it
 const HELM_STAND := Vector3(-2.9, DECK_Y + HELM_STOOL + 0.02, -1.62)  # where the helmsman stands, on the stool behind the wheel
+## Host: anchored out at sea, away from any salvage site
+var sea_anchored := false
 const LEVER_POS := Vector3(4.35, DECK_Y, 2.25)  # ramp lever, by the starboard gangway
 const LEVER_REACH := 1.6
 const RAMP_SPEED := 0.9  # rad/s
@@ -2731,7 +2733,7 @@ func _picked(index: int) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _curio_new(kind: String, item: String, have: int, total: int, bonus: int, pos: Vector3) -> void:
-	Fx.small_cash(self, pos + Vector3(0, 1.4, 0), "NEW CURIO! +%s" % UIKit.cash(bonus), Color(0.75, 0.6, 1.0))
+	Fx.small_cash(self, pos + Vector3(0, 2.1, 0), "NEW CURIO! +%s" % UIKit.cash(bonus), Color(0.75, 0.6, 1.0))
 	Sfx.play("coin", pos, -2.0, 0.0, "SFX", 1.3)
 	hud.discovery(kind, item, have, total, bonus)
 	if have == total:
@@ -3718,6 +3720,7 @@ func request_sail(to: int) -> void:
 ## Host only. Puts the barge on autopilot for `to` and casts off if moored.
 ## The crew can always grab the wheel back.
 func start_sail(to: int, who: String) -> void:
+	sea_anchored = false
 	if not Sites.unlocked(to, hauls) and who != "Autotest":
 		return
 	course_to = to
@@ -3730,6 +3733,7 @@ func start_sail(to: int, who: String) -> void:
 ## Host only. Leaves the current spot: whatever's still out on the mud waits
 ## for us to come back.
 func _cast_off(who: String) -> void:
+	sea_anchored = false
 	_excavator_home("")
 	sail_to = site
 	moor_t = -1.0
@@ -3773,6 +3777,8 @@ func helm_input(steer: float) -> void:
 func helm_order(telegraph: int, anchor: bool) -> void:
 	if not multiplayer.is_server() or _sender() != helm_id:
 		return
+	if telegraph != 0 and sea_anchored:
+		_weigh_sea_anchor()
 	if telegraph != 0:
 		_autopilot = -1
 		var want := clampi(throttle + telegraph, -1, THROTTLE_SPEEDS.size() - 2)
@@ -3791,6 +3797,13 @@ func helm_order(telegraph: int, anchor: bool) -> void:
 		_try_anchor(helm_id)
 
 
+## Host only: up comes the open-water anchor.
+func _weigh_sea_anchor() -> void:
+	sea_anchored = false
+	_fx.rpc("telegraph", WHEEL_POS + Vector3(0, 1.2, 0))
+	_toast.rpc("Anchor's up.")
+
+
 ## Host only.
 func _try_anchor(id: int) -> void:
 	if not sailing():
@@ -3799,8 +3812,19 @@ func _try_anchor(id: int) -> void:
 		return
 	var near := Sites.nearest(boat_pos)
 	var d := boat_pos.distance_to(Sites.sea_pos(near))
+	if sea_anchored:
+		_weigh_sea_anchor()
+		return
+	if absf(boat_speed) > ANCHOR_MAX_SPEED:
+		_private_toast.rpc_id(id, "Too fast to drop the hook! Slow her down first [S].")
+		return
 	if d > Sites.ANCHOR_RADIUS:
-		_private_toast.rpc_id(id, "Nothing here worth anchoring for. %s is %d m off; check the chart [M]." % [Sites.site_name(near), int(d)])
+		# open water: she just stops and rides to her chain
+		sea_anchored = true
+		throttle = 0
+		_autopilot = -1
+		_fx.rpc("anchor", WHEEL_POS)
+		_toast.rpc("Anchor down in open water. Nothing to dig here; %s is %d m off. [X] or [W] to weigh anchor." % [Sites.site_name(near), int(d)])
 		return
 	if absf(boat_speed) > ANCHOR_MAX_SPEED:
 		_private_toast.rpc_id(id, "Too fast to drop the hook! Slow her down first [S].")
@@ -3851,6 +3875,16 @@ func _boat_step(delta: float) -> void:
 		_boat_accel = 0.0
 		if moor_t >= 1.0:
 			_arrive_at(_moor_site)
+		return
+	if sea_anchored:
+		# riding to her anchor: the way comes off and she stays put
+		throttle = 0
+		boat_speed = move_toward(boat_speed, 0.0, BOAT_ACCEL * 2.0 * delta)
+		_yaw_rate = lerpf(_yaw_rate, 0.0, 1.0 - exp(-delta))
+		_slide *= exp(-delta)
+		_boat_accel = 0.0
+		boat_yaw = wrapf(boat_yaw + _yaw_rate * delta, -PI, PI)
+		boat_pos += Vector2(sin(boat_yaw), cos(boat_yaw)) * boat_speed * delta
 		return
 	if _autopilot >= 0:
 		_steer_autopilot()
@@ -4024,6 +4058,7 @@ func request_tow() -> void:
 
 
 func _arrive_at(id: int) -> void:
+	sea_anchored = false
 	site = id
 	sail_to = -1
 	moor_t = -1.0
@@ -4196,6 +4231,8 @@ func helm_state() -> Dictionary:
 	var telegraph: String = THROTTLE_NAMES[throttle + 1]
 	if fuel <= 0.0 and sailing():
 		telegraph = "TARP SAIL" if throttle > 0 else "BECALMED"
+	if sea_anchored:
+		telegraph = "AT ANCHOR"
 	var info := PackedStringArray()
 	var fuel_line := "Fuel %d / %d L" % [int(fuel), int(fuel_max())]
 	if sea_amp() > 0.02:
