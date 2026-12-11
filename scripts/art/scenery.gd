@@ -271,10 +271,15 @@ func _build_ground() -> void:
 		mud_mat.set_shader_parameter("sand_albedo", Build.texture("sand", "albedo"))
 		mud_mat.set_shader_parameter("sand_normal", Build.texture("sand", "normal"))
 	_mud_mats.append(mud_mat)
-	# the open flats leave a hole for the diggable patch, which has its own mesh
+	dig_field = DigField.new()
+	# the open flats leave a hole wherever the soft mud's been dug, which has its own mesh
 	var flats_mat := mud_mat.duplicate() as ShaderMaterial
 	var cut := DigField.rect()
-	flats_mat.set_shader_parameter("field_cut", Vector4(cut.position.x + 0.05, cut.position.y + 0.05, cut.end.x - 0.05, cut.end.y - 0.05))
+	var soft := Vector4(cut.position.x, cut.position.y, cut.end.x, cut.end.y)
+	flats_mat.set_shader_parameter("field_cut", soft)
+	flats_mat.set_shader_parameter("use_field_mask", true)
+	flats_mat.set_shader_parameter("field_mask", dig_field.mask)
+	flats_mat.set_shader_parameter("soft_rect", soft)
 	flats_mat.set_shader_parameter("cut_offset", Vector2(0, 20))
 	_mud_mats.append(flats_mat)
 	var plane := PlaneMesh.new()
@@ -287,8 +292,8 @@ func _build_ground() -> void:
 	ground.material_override = flats_mat
 	ground.position = Vector3(0, 0, 20)
 	world_root.add_child(ground)
-	dig_field = DigField.new()
 	var field_mat := mud_mat.duplicate() as ShaderMaterial
+	field_mat.set_shader_parameter("soft_rect", soft)
 	_mud_mats.append(field_mat)
 	dig_field.set_material(field_mat)
 	world_root.add_child(dig_field)
@@ -375,9 +380,12 @@ func _build_tide_pools() -> void:
 	wet.roughness = 0.45
 	var deep := Color(0.1, 0.24, 0.25)
 	var mud := Color(0.2, 0.14, 0.09)
+	var pools := Node3D.new()
+	pools.name = "TidePools"
+	_site_root.add_child(pools)
 	for i in 26:
 		var pos := Vector3(_rng.randf_range(-70, 70), 0.025, _rng.randf_range(-55, 50))
-		if _near_play_area(pos, 9.0) or _in_dig_field(pos, 6.0):
+		if _near_play_area(pos, 9.0):
 			continue
 		var r := _rng.randf_range(1.2, 4.5)
 		var turn := _rng.randf() * TAU
@@ -385,11 +393,13 @@ func _build_tide_pools() -> void:
 		var soak := _pool_mesh(r, i, [[0.0, Color(mud, 0.85)], [1.0, Color(mud, 0.8)], [1.45, Color(mud, 0.0)]], wet)
 		soak.position = pos - Vector3(0, 0.01, 0)
 		soak.rotation.y = turn
-		_site_root.add_child(soak)
+		pools.add_child(soak)
 		var pool := _pool_mesh(r, i, [[0.0, Color(deep, 0.92)], [0.7, Color(deep, 0.85)], [0.96, Color(deep.lightened(0.15), 0.5)], [1.04, Color(deep.lightened(0.15), 0.0)]], water)
 		pool.position = pos
 		pool.rotation.y = turn
-		_site_root.add_child(pool)
+		pools.add_child(pool)
+	# dig into one and it's gone with the mud
+	_follow_field(pools)
 
 
 ## A flat wobbly puddle: rings of [how far out, colour] from the middle.
@@ -1620,7 +1630,7 @@ func _wet_stone(r: Node3D) -> void:
 func _flats_rocks_and_weed(dressing: Node3D) -> void:
 	for i in 60:
 		var pos := Vector3(_rng.randf_range(-90, 90), 0, _rng.randf_range(-60, 60))
-		if _near_play_area(pos, 2.0) or _in_dig_field(pos, 1.5):
+		if _near_play_area(pos, 2.0):
 			continue
 		var r := Kit.make("medieval/decoration/nature/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][_rng.randi() % 5], _rng.randf_range(0.5, 2.6))
 		r.rotation.y = _rng.randf() * TAU
@@ -1648,7 +1658,7 @@ func _flats_rocks_and_weed(dressing: Node3D) -> void:
 # None of it is collectable. What stands higher than a boot is solid (see
 # Solid.scenery); the rest gets stepped over.
 
-func _seabed_spot(min_r: float, max_r: float, keep_clear_of_dig: bool) -> Vector3:
+func _seabed_spot(min_r: float, max_r: float, _solid: bool) -> Vector3:
 	for attempt in 30:
 		var a := _rng.randf() * TAU
 		var r := sqrt(_rng.randf_range(min_r * min_r, max_r * max_r))
@@ -1657,8 +1667,6 @@ func _seabed_spot(min_r: float, max_r: float, keep_clear_of_dig: bool) -> Vector
 			continue  # the barge and right round it
 		if p.x > 4.0 and p.x < 13.5 and absf(p.z) < 3.0:
 			continue  # the ramp
-		if keep_clear_of_dig and _in_dig_field(p, 1.0):
-			continue  # diggable mud: only small stuff that can ride on it
 		return p
 	return Vector3(40, 0, 40)
 
@@ -1673,7 +1681,7 @@ func _in_dig_field(p: Vector3, margin: float = 0.0) -> bool:
 const SWEPT_BELOW := 0.1
 const SWEPT_ABOVE := 0.25
 var _followers: Array = []  # [Node3D, Vector3 as built]
-var _field_carpets: Array = []  # [MultiMesh, Array of Transform3D as built]
+var _field_carpets: Array = []  # [MultiMesh, Array of Transform3D as built, Rect2 it covers]
 
 
 func _follow_field(parent: Node3D) -> void:
@@ -1681,22 +1689,57 @@ func _follow_field(parent: Node3D) -> void:
 		var n3 := n as Node3D
 		if n3 == null or n3.has_meta("carpet") or not _in_dig_field(n3.position, 0.5):
 			continue
+		# anything standing proud of the mud sits in it for good: the ground
+		# under it is packed solid and the spade won't go in
+		var box := _box_in(parent, n3)
+		if dig_field != null and box.end.y > 0.25 and maxf(box.size.x, box.size.z) > 0.4:
+			var c := box.get_center()
+			dig_field.pin(Vector3(c.x, 0.0, c.z), clampf(maxf(box.size.x, box.size.z) * 0.5 + 0.15, 0.3, 6.0))
+			continue
 		n3.set_meta("soft", true)
 		_followers.append([n3, n3.position])
+
+
+## A piece's mesh bounds in its parent's space.
+func _box_in(parent: Node3D, n: Node3D) -> AABB:
+	var out := AABB(n.position, Vector3.ZERO)
+	var first := true
+	var meshes: Array = n.find_children("*", "MeshInstance3D", true, false)
+	if n is MeshInstance3D:
+		meshes.append(n)
+	for m in meshes:
+		var mi := m as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var xf := Transform3D()
+		var walk: Node = mi
+		while walk != null and walk != parent:
+			if walk is Node3D:
+				xf = (walk as Node3D).transform * xf
+			walk = walk.get_parent()
+		var b: AABB = xf * mi.get_aabb()
+		out = b if first else out.merge(b)
+		first = false
+	return out
 
 
 func _settle_on_field() -> void:
 	if dig_field == null:
 		return
+	var moved := dig_field.changed_rect().grow(0.5)
 	for f in _followers:
 		var n: Node3D = f[0]
 		if not is_instance_valid(n):
 			continue
 		var at: Vector3 = f[1]
+		if not moved.has_point(Vector2(at.x, at.z)):
+			continue
 		var h := dig_field.height_local(at)
 		n.position = at + Vector3(0, h, 0)
 		n.visible = h > -SWEPT_BELOW and h < SWEPT_ABOVE
 	for c in _field_carpets:
+		if not moved.intersects(c[2]):
+			continue
 		var mm: MultiMesh = c[0]
 		var built: Array = c[1]
 		for i in built.size():
@@ -1817,9 +1860,8 @@ func _scatter(parent: Node3D, mesh: Mesh, count: int, colors: Array, min_s: floa
 		var s := _rng.randf_range(min_s, max_s)
 		var b := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s, s))
 		var col: Color = colors[_rng.randi() % colors.size()]
-		var key := Vector2i(floori(p.x / CARPET_CELL), floori(p.z / CARPET_CELL))
-		if _in_dig_field(p, 0.5):
-			key = Vector2i(9999, 9999)  # the diggable patch gets its own, kept on the mud
+		# the ones on the diggable mud ride it, square by square
+		var key := Vector3i(floori(p.x / CARPET_CELL), floori(p.z / CARPET_CELL), 1 if _in_dig_field(p, 0.5) else 0)
 		if not cells.has(key):
 			cells[key] = []
 		cells[key].append([Transform3D(b, p + Vector3(0, 0.01, 0)), col])
@@ -1838,8 +1880,9 @@ func _scatter(parent: Node3D, mesh: Mesh, count: int, colors: Array, min_s: floa
 		mmi.set_meta("carpet", true)
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(mmi)
-		if key == Vector2i(9999, 9999):
-			_field_carpets.append([mm, here.map(func(e: Array) -> Transform3D: return e[0])])
+		if key.z == 1:
+			var cell := Rect2(Vector2(key.x, key.y) * CARPET_CELL, Vector2(CARPET_CELL, CARPET_CELL)).grow(0.5)
+			_field_carpets.append([mm, here.map(func(e: Array) -> Transform3D: return e[0]), cell])
 
 
 func _scatter_mat() -> StandardMaterial3D:
@@ -1929,6 +1972,7 @@ func build_site(id: int) -> void:
 		set_mud_param("mud_light", (info["mud_light"] as Color).lerp(warm.lightened(0.15), 0.3))
 	if dig_field != null:
 		dig_field.reset()
+		dig_field.clear_pins()
 	if Sites.is_dock(id):
 		_build_dock()
 		_build_harbour()
