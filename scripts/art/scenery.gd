@@ -708,7 +708,7 @@ func _build_drop_zone(barge: Node3D) -> void:
 ## Strings of flags from the wheelhouse roof out to the rails, plus a pennant
 ## on a pole. They flap about in _process.
 func _build_bunting(barge: Node3D) -> void:
-	var top := Vector3(-2.9, DECK_Y + 3.6, -1.55)
+	var top := HOUSE_CENTER + Vector3(0, 3.6, 0)
 	var pole := Build.cylinder_mesh(0.04, 1.2, Color(0.9, 0.88, 0.82), 6)
 	pole.position = top - Vector3(0, 0.6, 0)
 	barge.add_child(pole)
@@ -767,9 +767,12 @@ func _build_bunting(barge: Node3D) -> void:
 ## Walk-in wheelhouse: glass all round so whoever's at the wheel can see where
 ## the barge is going, a door on the starboard side, the wheel and a little
 ## console inside.
-const HOUSE_CENTER := Vector3(-2.9, DECK_Y, -1.55)
-const HOUSE_HALF := Vector2(1.7, 1.45)  # x, z
-const HOUSE_DOOR := Vector2(0.25, 1.15)  # z range of the door gap, local (clear of the bell)
+const HOUSE_CENTER := Vector3(-2.9, DECK_Y, -2.25)
+const HOUSE_HALF := Vector2(1.7, 2.15)  # x, z
+## the corner by the crane is cut off between (hx, y) and (x, -hz), so the cab
+## can swing past
+const HOUSE_CUT := Vector2(0.05, -0.45)
+const HOUSE_DOOR := Vector2(0.83, 1.98)  # z range of the door gap, local (clear of the bell)
 const WALL_H := 2.4
 
 
@@ -792,10 +795,10 @@ func _build_wheelhouse(barge: Node3D) -> void:
 	var head := 2.12
 	# walls as runs of panels: solid below the sill and above the head, glass between
 	var runs := [
-		[Vector3(-hx, 0, -hz), Vector3(hx, 0, -hz)],   # stern
+		[Vector3(-hx, 0, -hz), Vector3(HOUSE_CUT.x, 0, -hz)],   # stern
 		[Vector3(-hx, 0, hz), Vector3(hx, 0, hz)],     # bow
 		[Vector3(-hx, 0, -hz), Vector3(-hx, 0, hz)],   # port
-		[Vector3(hx, 0, -hz), Vector3(hx, 0, HOUSE_DOOR.x)],  # starboard, ahead of the door
+		[Vector3(hx, 0, HOUSE_CUT.y), Vector3(hx, 0, HOUSE_DOOR.x)],  # starboard, ahead of the door
 		[Vector3(hx, 0, HOUSE_DOOR.y), Vector3(hx, 0, hz)],   # starboard, behind it
 	]
 	for r in runs:
@@ -837,6 +840,17 @@ func _build_wheelhouse(barge: Node3D) -> void:
 		else:
 			solid.z -= 0.08
 		barge.add_child(Build.static_collider(solid, HOUSE_CENTER + mid + Vector3(0, WALL_H * 0.5, 0)))
+	# the cut corner
+	var cut_a := Vector3(HOUSE_CUT.x, 0, -hz)
+	var cut_b := Vector3(hx, 0, HOUSE_CUT.y)
+	var cut := Build.static_collider(Vector3(cut_a.distance_to(cut_b), WALL_H, 0.12), HOUSE_CENTER + (cut_a + cut_b) * 0.5 + Vector3(0, WALL_H * 0.5, 0))
+	cut.rotation.y = -atan2(cut_b.z - cut_a.z, cut_b.x - cut_a.x)
+	barge.add_child(cut)
+	# curio shelves: across the stern, then round the corner to port
+	barge.add_child(Build.static_collider(Vector3(1.75, 2.2, 0.36), HOUSE_CENTER + Vector3(-0.82, 1.1, -hz + 0.22)))
+	barge.add_child(Build.static_collider(Vector3(0.36, 2.2, 1.05), HOUSE_CENTER + Vector3(-hx + 0.22, 1.1, -1.27)))
+	# chart table
+	barge.add_child(Build.static_collider(Vector3(0.7, 0.98, 1.1), HOUSE_CENTER + Vector3(-hx + 0.4, 0.49, -0.13)))
 	# door frame and an open door swung back against the wall
 	var door_mid := (HOUSE_DOOR.x + HOUSE_DOOR.y) * 0.5
 	var lintel := Build.box_mesh(Vector3(0.14, WALL_H - 2.0, HOUSE_DOOR.y - HOUSE_DOOR.x + 0.1), white)
@@ -940,6 +954,9 @@ func _build_wheelhouse(barge: Node3D) -> void:
 			var c := house.get_child(i)
 			if c is GeometryInstance3D:
 				(c as GeometryInstance3D).visible = false
+		# the model has its own funnel, mast, horn, rings and lamp
+		for extra in [bulb, funnel, band, mast, horn, lb, lb2]:
+			(extra as Node3D).visible = false
 		house.add_child(custom)
 
 

@@ -282,7 +282,7 @@ func play_shot() -> void:
 
 func muzzle_position() -> Vector3:
 	if _gun != null:
-		return _gun.global_transform * Vector3(0, 0.04, -0.82)
+		return _gun.global_transform * Vector3(0, 0.047, -0.86)
 	return hand_position()
 
 

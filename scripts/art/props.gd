@@ -303,6 +303,9 @@ static func custom_model(file: String) -> Node3D:
 
 
 static func shotgun() -> Node3D:
+	var custom := custom_model("shotgun")
+	if custom != null:
+		return custom
 	# held at the grip (origin), muzzle pointing down -z
 	var n := Node3D.new()
 	var ps := Kit.scene("res://models/quaternius/shotgun.gltf")

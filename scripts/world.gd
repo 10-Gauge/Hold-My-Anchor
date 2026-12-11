@@ -24,7 +24,7 @@ const CrittersScript := preload("res://scripts/art/critters.gd")
 const DECK_Y := 2.0
 const BARGE_SIZE := Vector3(10.0, 2.0, 16.0)
 const CRANE_POS := Vector3(0.0, DECK_Y, -5.0)
-const BELL_POS := Vector3(-1.15, DECK_Y + 1.5, -1.68)
+const BELL_POS := Vector3(-1.15, DECK_Y + 1.5, -1.64)
 const STASH_POS := Vector3(3.95, DECK_Y + 0.02, -2.5)
 const HEAP_POS := Vector3(0.2, DECK_Y + 0.05, 6.75)
 const STASH_REACH := 2.4
@@ -156,10 +156,10 @@ var has_shotgun := false
 var shells := 0  # shared by the crew
 ## every kind of find the crew has ever picked up, for the curio cabinet
 var curios: Array = []
-var _cabinet: Node3D
-var _cabinet_shown := -1
-const CABINET_POS := Vector3(-4.55, DECK_Y, 4.4)  # against the port rail, facing in
-const CABINET_REACH := 2.2
+var _curio_spots: Array[Node3D] = []
+var _curios_shown := -1
+const CURIO_POS := Vector3(-3.7, DECK_Y, -3.4)  # in front of the wheelhouse shelves
+const CURIO_REACH := 1.3
 const CHEST_POS := Vector3(3.95, DECK_Y, 3.5)  # sea chest against the starboard rail, between the lever and the shovel rack
 const CHEST_REACH := 1.9
 const SHELLS_START := 12
@@ -282,7 +282,7 @@ func _ready() -> void:
 	# crew, and one on the console in front of the helmsman
 	var house_c: Vector3 = SceneryScript.HOUSE_CENTER
 	var house_h: Vector2 = SceneryScript.HOUSE_HALF
-	_fuel_gauges.append(_build_fuel_gauge(Vector3(house_c.x + house_h.x + 0.08, DECK_Y + 1.62, -2.52), PI / 2, 0.36))
+	_fuel_gauges.append(_build_fuel_gauge(Vector3(house_c.x + house_h.x + 0.08, DECK_Y + 1.62, -2.2), PI / 2, 0.32))
 	_fuel_gauges.append(_build_fuel_gauge(Vector3(-2.25, DECK_Y + 1.17, -0.62), PI, 0.15))
 	add_child(_wheel)
 	add_child(Build.static_collider(Vector3(0.34, 1.0, 0.34), WHEEL_POS + Vector3(0, 0.5, 0), "WheelCollider"))
@@ -301,7 +301,7 @@ func _ready() -> void:
 	stash_crate.rotation.y = -PI / 2
 	add_child(stash_crate)
 	add_child(Build.static_collider(Vector3(1.0, 0.7, 1.1), STASH_POS + Vector3(0, 0.35, 0), "StashCollider"))
-	_build_cabinet()
+	_build_curio_shelves()
 	_build_sea_chest()
 	drones = DronesScript.new()
 	drones.name = "Drones"
@@ -440,20 +440,21 @@ func _build_bell_and_shop() -> void:
 	kit_label.position = MEDKIT_POS + Vector3(0, 0.27, 0.08)
 	add_child(kit_label)
 
-	# gun rack: two pegs, and the shotgun on them once somebody finds it
+	# gun rack with hooks, and the shotgun on them once somebody finds it
 	var rack := Node3D.new()
 	rack.name = "GunRack"
 	rack.position = RACK_POS
 	add_child(rack)
-	var board2 := Build.box_mesh(Vector3(0.9, 0.26, 0.04), Props.WOOD_DARK)
-	rack.add_child(board2)
-	for sx in [-0.32, 0.32]:
-		var peg := Build.box_mesh(Vector3(0.05, 0.06, 0.16), Props.WOOD)
-		peg.position = Vector3(sx, -0.04, 0.09)
-		rack.add_child(peg)
+	var board2 := Props.custom_model("gun_rack")
+	if board2 != null:
+		board2.position.z = -0.065  # flat against the wheelhouse boards
+		rack.add_child(board2)
+	else:
+		var plain := Build.box_mesh(Vector3(0.9, 0.26, 0.04), Props.WOOD_DARK)
+		rack.add_child(plain)
 	_rack_gun = Props.shotgun()
 	_rack_gun.rotation.y = -PI / 2
-	_rack_gun.position = Vector3(-0.21, 0.02, 0.12)
+	_rack_gun.position = Vector3(-0.25, 0.02, 0.055)
 	_rack_gun.visible = false
 	rack.add_child(_rack_gun)
 	var rack_label := Label3D.new()
@@ -1148,10 +1149,15 @@ func _sling_limit() -> float:
 	var s := crane.attached as SalvageScript
 	if s == null:
 		return INF
+	if not s.ends_rigged():
+		# a long load hooked at one end just tips up: nothing comes off the ground
+		return 0.0
 	return s.sling_limit_kg(s.rigged.size())
 
 
 func _sling_bark(s: SalvageScript) -> String:
+	if not s.ends_rigged():
+		return "She just tips up on end! Hook the other end of the %s before you lift." % s.item_name
 	var need := int(ceilf(s.required_pull_kg() / SalvageScript.SLING_WLL_KG))
 	if need > crane.max_slings:
 		return "The slings are creaking! That %s wants %d slings and we've only got %d. Dig more or buy better rigging." % [s.item_name, need, crane.max_slings]
@@ -1749,9 +1755,9 @@ func request_pick(index: int) -> void:
 func _curio_new(item: String, have: int, total: int, bonus: int, pos: Vector3) -> void:
 	Fx.small_cash(self, pos + Vector3(0, 1.4, 0), "NEW CURIO! +$%d" % bonus, Color(0.75, 0.6, 1.0))
 	Sfx.play("coin", pos, -2.0, 0.0, "SFX", 1.3)
-	hud.toast("New for the curio cabinet: %s (%d of %d) +$%d" % [item, have, total, bonus])
+	hud.toast("New for the curio shelves: %s (%d of %d) +$%d" % [item, have, total, bonus])
 	if have == total:
-		hud.banner("CABINET COMPLETE!", "Every last curio on the flats. You absolute magpies.")
+		hud.banner("COLLECTION COMPLETE!", "Every last curio on the flats. You absolute magpies.")
 
 
 func _buyer_fx_pos() -> Vector3:
@@ -2157,114 +2163,76 @@ func _stashed(from: Vector3, count: int, total: int, worth: int) -> void:
 	Fx.cash_text(self, STASH_POS + Vector3(0, 1.6, 0), worth)
 
 
-## A glass-fronted display case on deck with a slot for every kind of find.
-const CABINET_COLS := 6
-const CABINET_ROWS := 4
+## Shelves built into the wheelhouse, with a spot for every kind of find. The
+## spots are the Curio00, Curio01... nodes in the wheelhouse model.
+const CURIO_SLOT := Vector3(0.25, 0.33, 0.24)  # room in each spot
 
 
-func _build_cabinet() -> void:
-	_cabinet = Node3D.new()
-	_cabinet.name = "CurioCabinet"
-	_cabinet.position = CABINET_POS
-	_cabinet.rotation.y = PI / 2  # front faces +x, into the deck
-	add_child(_cabinet)
-	var wood := Build.mat(Color(0.36, 0.22, 0.14), 0.7, 0.0, Build.Pattern.WOOD)
-	var w := 2.5
-	var h := 2.0
-	var d := 0.45
-	var back := Build.box_mesh(Vector3(w, h, 0.05), Color(0.36, 0.22, 0.14))
-	back.material_override = wood
-	back.position = Vector3(0, h * 0.5 + 0.1, -d * 0.5)
-	_cabinet.add_child(back)
-	var felt := Build.box_mesh(Vector3(w - 0.12, h - 0.12, 0.02), Color(0.35, 0.1, 0.12))
-	felt.position = Vector3(0, h * 0.5 + 0.1, -d * 0.5 + 0.04)
-	_cabinet.add_child(felt)
-	for sx in [-1, 1]:
-		var side := Build.box_mesh(Vector3(0.06, h + 0.1, d), Color(0.36, 0.22, 0.14))
-		side.material_override = wood
-		side.position = Vector3(sx * w * 0.5, h * 0.5 + 0.1, 0)
-		_cabinet.add_child(side)
-	for r in CABINET_ROWS + 1:
-		var shelf := Build.box_mesh(Vector3(w, 0.05, d), Color(0.36, 0.22, 0.14))
-		shelf.material_override = wood
-		shelf.position = Vector3(0, 0.1 + r * (h / CABINET_ROWS), 0)
-		_cabinet.add_child(shelf)
-	var crest := Build.box_mesh(Vector3(w + 0.2, 0.22, d + 0.1), Color(0.3, 0.18, 0.1))
-	crest.material_override = wood
-	crest.position = Vector3(0, h + 0.22, 0)
-	_cabinet.add_child(crest)
-	var title := Label3D.new()
-	title.text = "CURIOS"
-	title.font = UIKit.heading_font()
-	title.font_size = 64
-	title.outline_size = 10
-	title.pixel_size = 0.004
-	title.modulate = Color(1.0, 0.85, 0.35)
-	title.position = Vector3(0, h + 0.22, d * 0.5 + 0.06)
-	_cabinet.add_child(title)
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.8, 0.92, 1.0, 0.12)
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.roughness = 0.02
-	glass.metallic = 0.3
-	var pane := MeshInstance3D.new()
-	var pm := BoxMesh.new()
-	pm.size = Vector3(w - 0.06, h, 0.02)
-	pane.mesh = pm
-	pane.material_override = glass
-	pane.position = Vector3(0, h * 0.5 + 0.1, d * 0.5)
-	pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_cabinet.add_child(pane)
-	var light := OmniLight3D.new()
-	light.light_color = Color(1.0, 0.9, 0.7)
-	light.light_energy = 0.8
-	light.omni_range = 2.0
-	light.position = Vector3(0, h - 0.1, 0.1)
-	_cabinet.add_child(light)
-	var slots := Node3D.new()
-	slots.name = "Slots"
-	_cabinet.add_child(slots)
-	add_child(Build.static_collider(Vector3(d, h + 0.3, w), CABINET_POS + Vector3(0, (h + 0.3) * 0.5, 0)))
-
-
-func _refresh_cabinet() -> void:
-	if _cabinet == null:
-		return
-	_cabinet_shown = curios.size()
-	var slots := _cabinet.get_node("Slots")
-	for c in slots.get_children():
-		c.queue_free()
-	var w := 2.5
-	var h := 2.0
+func _build_curio_shelves() -> void:
 	for i in FindsScript.KINDS.size():
+		var spot := scenery.find_child("Curio%02d" % i, true, false) as Node3D
+		if spot != null:
+			_curio_spots.append(spot)
+	for at in [Vector3(-3.55, DECK_Y + 2.0, -3.7), Vector3(-4.0, DECK_Y + 2.0, -3.2)]:
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.88, 0.68)
+		light.light_energy = 0.45
+		light.omni_range = 1.8
+		light.position = at
+		add_child(light)
+
+
+func _refresh_curios() -> void:
+	_curios_shown = curios.size()
+	for i in _curio_spots.size():
+		var spot := _curio_spots[i]
+		for c in spot.get_children():
+			c.queue_free()
 		var k: Array = FindsScript.KINDS[i]
-		var col := i % CABINET_COLS
-		var row := CABINET_ROWS - 1 - int(i / CABINET_COLS)
-		var spot := Vector3(-w * 0.5 + (col + 0.5) * (w / CABINET_COLS), 0.13 + row * (h / CABINET_ROWS), 0.02)
 		if curios.has(str(k[3])):
+			var holder := Node3D.new()
+			spot.add_child(holder)
 			var m := FindsScript.model(str(k[3]))
-			m.scale = Vector3.ONE * 2.2
-			m.position = spot + Vector3(0, 0.06, 0)
-			m.rotation = Vector3(0.5, 0.3, 0)
-			slots.add_child(m)
-			var tier := FindsScript.tier_of_value(int(k[1]))
-			if tier >= 2:
-				var glow := OmniLight3D.new()
-				glow.light_color = FindsScript.TIER_COLORS[tier]
-				glow.light_energy = 0.4
-				glow.omni_range = 0.5
-				glow.position = spot + Vector3(0, 0.15, 0.1)
-				slots.add_child(glow)
+			m.rotation.y = 0.35
+			holder.add_child(m)
+			# as big as the spot allows, stood on the shelf; flat things lean back
+			# so they can be seen from below
+			var box := _bounds(holder)
+			if box.size.y < box.size.x * 0.4:
+				m.rotation = Vector3(1.05, 0.0, 0.3)
+				box = _bounds(holder)
+			var s := minf(2.2, minf(CURIO_SLOT.x / maxf(box.size.x, 0.01), minf(CURIO_SLOT.y / maxf(box.size.y, 0.01), CURIO_SLOT.z / maxf(box.size.z, 0.01))))
+			holder.scale = Vector3.ONE * s
+			var mid := box.get_center()
+			holder.position = -Vector3(mid.x, box.position.y, mid.z) * s
 		else:
 			var q := Label3D.new()
 			q.text = "?"
 			q.font = UIKit.heading_font()
 			q.font_size = 64
 			q.outline_size = 0
-			q.pixel_size = 0.004
+			q.pixel_size = 0.0026
 			q.modulate = Color(0.9, 0.8, 0.6, 0.35)
-			q.position = spot + Vector3(0, 0.15, 0)
-			slots.add_child(q)
+			q.position = Vector3(0, 0.17, 0)
+			spot.add_child(q)
+
+
+## Box round everything visible under a node, in that node's own space.
+static func _bounds(root: Node3D) -> AABB:
+	var out := AABB()
+	var first := true
+	for n in root.find_children("*", "VisualInstance3D", true, false):
+		if not n is GeometryInstance3D:
+			continue
+		var t := Transform3D.IDENTITY
+		var p: Node = n
+		while p != root:
+			t = (p as Node3D).transform * t
+			p = p.get_parent()
+		var b: AABB = t * (n as VisualInstance3D).get_aabb()
+		out = b if first else out.merge(b)
+		first = false
+	return out
 
 
 ## Camera shake for the local sailor, stronger the closer they are.
@@ -3304,8 +3272,8 @@ func _snapshot(s: Array) -> void:
 # --- Presentation (all peers) ---------------------------------------------------------
 
 func _process(delta: float) -> void:
-	if _cabinet_shown != curios.size():
-		_refresh_cabinet()
+	if _curios_shown != curios.size():
+		_refresh_curios()
 	if not multiplayer.is_server() and _has_snapshot:
 		var t := 1.0 - exp(-15.0 * delta)
 		crane.hook.global_transform = crane.hook.global_transform.interpolate_with(_net_hook_xf, t)
@@ -3540,8 +3508,8 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return "[Click] Shoot the gulls (%d left)   ·   %d shells   ·   Put it back on the rack to dig" % [gulls.alive_count(), shells]
 	if whale.active and not whale.leaving and whale._skin_distance(pos) < 4.0:
 		return "THE WHALE!  Walk into it to push it toward the sea (%d pushing)   ·   [E] Splash it with water (%d%% wet)" % [whale.pushers, int(whale.wetness * 100.0)]
-	if pos.distance_to(CABINET_POS + Vector3(0.6, 0, 0)) < CABINET_REACH:
-		return "The curio cabinet: %d of %d found. Rare finds glow in the mud, and every new kind pays a bonus." % [curios.size(), FindsScript.kind_count()]
+	if pos.distance_to(CURIO_POS) < CURIO_REACH:
+		return "The curio shelves: %d of %d found. Rare finds glow in the mud, and every new kind pays a bonus." % [curios.size(), FindsScript.kind_count()]
 	if near_stash(pos) and my_bag_count == 0:
 		return "The finds crate. Walk up to it with a full bag to empty it."
 	if crane.operator_id == 0 and pos.distance_to(crane.cab_seat_global()) < CAB_REACH:

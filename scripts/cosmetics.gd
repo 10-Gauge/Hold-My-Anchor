@@ -1,7 +1,7 @@
 class_name Cosmetics
 ## Things to wear, kept in the sea chest on deck. None of it is for sale:
 ## every piece is earned by the crew (hauls landed, tides worked, curios in
-## the cabinet, whales put back), and once it's earned anyone aboard can
+## the shelves, whales put back), and once it's earned anyone aboard can
 ## wear it.
 ##
 ## A look is a Dictionary: {"hat": int, "pet": int, "face": int}. Hat -1 means
@@ -35,7 +35,7 @@ const FACES := [
 const STAT_WORDS := {
 	"hauls": "Land %d big hauls",
 	"tides": "Work %d tides",
-	"curios": "Put %d curios in the cabinet",
+	"curios": "Put %d curios on the shelves",
 	"whales": "Save %d whale",
 }
 
