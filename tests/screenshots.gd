@@ -109,14 +109,6 @@ func _run() -> void:
 	cam.fov = 60
 	world.add_child(cam)
 	var i := 2
-	for spot in SPOTS:
-		cam.global_position = spot[1]
-		cam.look_at(spot[2], Vector3.UP)
-		cam.make_current()
-		await _wait(0.8)
-		await _capture("%02d_%s" % [i, spot[0]])
-		i += 1
-
 	# first person with the spade: a trench dug down the car's side by hand,
 	# then the swing itself (raised, blade biting, clod flung)
 	var digger = world.local_player()
@@ -136,8 +128,7 @@ func _run() -> void:
 		cam.look_at(dcar.to_global(Vector3(0.6, -0.4, 0.0)), Vector3.UP)
 		cam.make_current()
 		await _wait(0.4)
-		await _capture("%02d_hand_dug_trench" % i)
-		i += 1
+		await _capture("01b_hand_dug_trench")
 		var stand: Vector3 = dcar.to_global(Vector3(2.4, 0.0, -2.6))
 		stand.y = world.dig_field().height_at(stand) + 0.05
 		digger.global_position = stand
@@ -147,23 +138,27 @@ func _run() -> void:
 		digger.camera.rotation.x = -0.55
 		digger.camera.make_current()
 		await _wait(0.5)
-		await _capture("%02d_fp_spade_rest" % i)
-		i += 1
+		await _capture("01c_fp_spade_rest")
 		var aim: Vector3 = digger._dig_target()
 		digger._dig_aim = aim
 		digger._view.swing(aim)
 		await _wait(ShovelView.SWING_TIME * 0.17)
-		await _capture("%02d_fp_spade_raised" % i)
-		i += 1
+		await _capture("01d_fp_spade_raised")
 		await _wait(ShovelView.SWING_TIME * 0.14)
-		await _capture("%02d_fp_spade_bite" % i)
-		i += 1
+		await _capture("01e_fp_spade_bite")
 		await _wait(ShovelView.SWING_TIME * 0.3)
-		await _capture("%02d_fp_spade_lift" % i)
-		i += 1
+		await _capture("01f_fp_spade_lift")
 		await _wait(0.5)
 		digger.visible = false
 		cam.make_current()
+
+	for spot in SPOTS:
+		cam.global_position = spot[1]
+		cam.look_at(spot[2], Vector3.UP)
+		cam.make_current()
+		await _wait(0.8)
+		await _capture("%02d_%s" % [i, spot[0]])
+		i += 1
 
 	# every playable sailor lined up on deck, for checking faces
 	for k in Crew.count():
