@@ -26,6 +26,7 @@ const CrittersScript := preload("res://scripts/art/critters.gd")
 
 const DECK_Y := 2.0
 const BARGE_SIZE := Vector3(10.0, 2.0, 16.0)
+const DROP_Z := 3.3  # middle of the drop zone, clear of the wheelhouse front
 const CRANE_POS := Vector3(0.0, DECK_Y, -5.0)
 const BELL_POS := Vector3(-1.15, DECK_Y + 1.5, -1.64)
 const STASH_POS := Vector3(3.95, DECK_Y + 0.02, -2.5)
@@ -552,7 +553,7 @@ func _build_bell_and_shop() -> void:
 func _in_drop_zone(p: Vector3) -> bool:
 	if p.y < DECK_Y - 0.5 or p.y > DECK_Y + 4.0:
 		return false
-	if absf(p.x) < 3.6 and p.z > -0.1 and p.z < 5.3:
+	if absf(p.x) < 3.6 and p.z > DROP_Z - 2.7 and p.z < DROP_Z + 2.7:
 		return true
 	# the heavy-lift zone on the bow extension
 	return _deck_extra > 0.0 and absf(p.x) < 4.4 and p.z > BARGE_SIZE.z * 0.5 + 0.4 \

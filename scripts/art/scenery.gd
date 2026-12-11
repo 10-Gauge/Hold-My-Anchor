@@ -793,7 +793,7 @@ static func _hazard_paint(at: Vector3, length: float, width: float, along_z: boo
 
 func _build_drop_zone(barge: Node3D) -> void:
 	# striped box on the deck; the stern behind it is where the junk heap grows
-	var center := Vector3(0, DECK_Y + 0.07, 2.6)
+	var center := Vector3(0, DECK_Y + 0.07, 3.3)  # world.DROP_Z: a walkway's width off the wheelhouse
 	var sx := 7.0
 	var sz := 5.2
 	var stripes := Node3D.new()
