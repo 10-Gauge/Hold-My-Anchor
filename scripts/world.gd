@@ -500,6 +500,9 @@ func _ready() -> void:
 	players_root = Node3D.new()
 	players_root.name = "Players"
 	add_child(players_root)
+	# everything aboard the barge is built by now: remember it, before any
+	# splashes or effects get parented here
+	_collect_barge_kit()
 
 	if not multiplayer.is_server():
 		# clients never simulate; they follow the host's snapshots
@@ -1768,7 +1771,7 @@ func _refresh_salvage(rebury := false) -> void:
 			continue
 		if out_there >= SITE_PIECES:
 			break
-		var kind := big_kind if big_kind != "" else Sites.pick_kind(site, _rng)
+		var kind := big_kind if big_kind != "" else Sites.pick_kind(site, _rng, 0.7 if vessel < VESSEL_BARGE else 0.0)
 		big_kind = ""
 		var spot_site := _pick_field_spot(used, kind, to_world)
 		if spot_site == Vector3.INF:
@@ -1824,7 +1827,7 @@ func _seed_site(id: int) -> void:
 	var used: Array[Vector3] = []
 	var big := _roll_big_kind()
 	for n in SITE_PIECES:
-		var kind := big if big != "" else Sites.pick_kind(id, _rng)
+		var kind := big if big != "" else Sites.pick_kind(id, _rng, 0.7 if vessel < VESSEL_BARGE else 0.0)
 		big = ""
 		var spot := _pick_field_spot(used, kind, Transform3D(), false)
 		if spot == Vector3.INF:
@@ -2629,6 +2632,12 @@ func _apply_upgrades() -> void:
 	crane.level_assist = int(upgrades.get("rig", 0)) >= 3
 	# the top capacity upgrade is a proper tower crane, with a lift to the cab
 	crane.set_tower(int(upgrades.get("crane", 0)) >= Upgrades.max_level("crane"))
+	if int(upgrades.get("boat", VESSEL_BARGE)) == VESSEL_FISHING:
+		# the cherry picker: one sling, light loads, a slow little winch
+		crane.capacity_kg = PICKER_KG
+		crane.max_slings = 1
+		crane.winch_speed = 1.1
+		crane.set_tower(false)
 	drones.set_level(int(upgrades.get("drone", 0)))
 	if rig_bin != null:
 		rig_bin.set_contents(spare_slings, spare_cables, bin_load(), bin_capacity())
@@ -2740,6 +2749,12 @@ func request_interact() -> void:
 		return
 
 	var big := vessel == VESSEL_BARGE
+	if vessel == VESSEL_FISHING and crane.operator_id == 0 and p.global_position.distance_to(crane.picker_stand) < 1.4:
+		crane.operator_id = id
+		if hook_holder == id:
+			hook_holder = 0
+		_toast.rpc("%s is on the picker winch." % who)
+		return
 	if big and crane.near_lift(p.global_position) and crane.operator_id != id:
 		_lift_go.rpc(crane.call_lift(p.global_position))
 		return
@@ -2829,7 +2844,7 @@ func request_interact() -> void:
 		_whale_event.rpc("splash", 0)
 		return
 
-	if not big:
+	if not big and vessel != VESSEL_FISHING:
 		return
 	var hand: Vector3 = p.hand_position()
 	if _try_rig(id, hand):
@@ -4286,7 +4301,7 @@ func _cast_off(who: String) -> void:
 	var left: Array = []
 	for i in salvage.size():
 		var s := salvage[i]
-		if not s.active or _delivering.has(i) or on_deck(s.global_position):
+		if not s.active or _delivering.has(i) or on_deck(s.global_position) or crane.attached == s:
 			continue
 		left.append(_dict_to_site(_salvage_to_dict(s)))
 		s.freeze = true
@@ -4660,6 +4675,7 @@ func _arrive_at(id: int, keep_pose := false) -> void:
 	sea_anchored = false
 	if Sites.is_dock(id):
 		_sell_cargo.call_deferred()
+		_sell_off_small_boat.call_deferred()
 	if crane.cable_gone and Sites.is_dock(id):
 		var fee := _charge(_repair_fee("crane", CABLE_REPAIR_FRAC, CABLE_REPAIR_MIN))
 		_spare_reel_due = false
@@ -5686,6 +5702,7 @@ const KIT_KEEP := ["Scenery", "TideWater", "Critters", "Drones", "Whale", "Gulls
 	"Finds", "Players", "TideBell", "StashCrate", "StoreStock", "SmallBoat"]
 const FAR_AWAY := Vector3(0.0, -500.0, 0.0)
 ## the fish market's barrow on the quay, where dock work gets paid for
+const PICKER_KG := 400.0
 const MARKET_POS := Vector3(SceneryScript.QUAY_EDGE + 1.6, DECK_Y + 0.02, -17.0)
 const DINGHY_GOAL := 100
 ## odd jobs on the quay for a crew with no boat: [kind, x, z] in the dock's space
@@ -5895,18 +5912,16 @@ func _apply_vessel() -> void:
 	var v := int(upgrades.get("boat", VESSEL_BARGE))
 	if v == vessel and _vessel_built:
 		return
-	if _barge_kit.is_empty() and v != VESSEL_BARGE:
-		_collect_barge_kit()
 	vessel = v
 	_vessel_built = true
 	var big := vessel == VESSEL_BARGE
 	for n in _barge_kit:
 		if not is_instance_valid(n):
-			continue  # a splash or burst that was about when the kit was gathered
+			continue
 		if not n.has_meta("kit_mode"):
 			n.set_meta("kit_mode", n.process_mode)
 			n.set_meta("kit_shown", (n as Node3D).visible)
-		if big:
+		if big or (n == crane and vessel == VESSEL_FISHING):
 			n.process_mode = n.get_meta("kit_mode")
 			(n as Node3D).visible = n.get_meta("kit_shown")
 		else:
@@ -5920,6 +5935,7 @@ func _apply_vessel() -> void:
 	if not b.is_empty():
 		_small_boat = _build_small_boat(vessel)
 		add_child(_small_boat)
+	_fit_picker()
 	var none := vessel == VESSEL_NONE
 	BELL_POS = FAR_AWAY if none else b.get("bell", BARGE_BELL)
 	WHEEL_POS = FAR_AWAY if none else b.get("wheel", BARGE_WHEEL)
@@ -5962,6 +5978,64 @@ func _apply_vessel() -> void:
 		boat_yaw = 0.0
 	if fuel > fuel_max():
 		fuel = fuel_max()
+
+
+## The fishing boat's cherry picker: bolted on the stern, jib out over the
+## water astern. The crane's rope and hook hang off its tip.
+func _fit_picker() -> void:
+	if crane == null:
+		return
+	if vessel != VESSEL_FISHING or _small_boat == null:
+		if crane.picker_tip != null:
+			crane.set_picker(null, Vector3.ZERO)
+		return
+	var b: Dictionary = VESSELS[vessel]
+	var picker := Vessels.cherry_picker()
+	picker.name = "CherryPicker"
+	picker.position = Vector3(0, DECK_Y, float(b["z0"]) + 0.7)
+	picker.rotation.y = PI
+	_small_boat.add_child(picker)
+	var tip := picker.find_child("Tip", true, false) as Node3D
+	if tip == null:
+		tip = Node3D.new()
+		tip.position = Vector3(0, 2.4, 2.0)
+		picker.add_child(tip)
+	# the hook has to hang clear of her transom
+	var over := tip.global_position.z - (float(b["z0"]) - 0.7)
+	if over > 0.0:
+		picker.position.z -= over
+	crane.set_picker(tip, Vector3(0.6, DECK_Y + 0.02, float(b["z0"]) + 1.2))
+
+
+## Host: at the quay, whatever's hanging off the picker (or lying in her) is
+## sold straight off the boat.
+func _sell_off_small_boat() -> void:
+	if vessel != VESSEL_FISHING:
+		return
+	var total := 0
+	var names: Array = []
+	for i in salvage.size():
+		var s := salvage[i]
+		if not s.active or _delivering.has(i) or s.buried:
+			continue
+		if crane.attached != s and not on_deck(s.global_position):
+			continue
+		var worth := int(roundf(s.value * SALVAGE_PAY * (Town.SQUARE_PAY if town_done("square") else 1.0) * (STORM_SEASON_PAY if storm_season else 1.0)))
+		if crane.attached == s:
+			crane.detach()
+		total += worth
+		names.append(s.item_name)
+		hauls += 1
+		_fx.rpc("confetti", s.global_position + Vector3(0, 1.0, 0))
+		_cash_pop.rpc(s.global_position + Vector3(0, 2.0, 0), worth)
+		_delivering[i] = true
+		get_tree().create_timer(1.5 + names.size() * 0.4).timeout.connect(_stow_delivered.bind(i))
+	if total <= 0:
+		return
+	money += total
+	var what := str(names[0]) if names.size() == 1 else "%d pieces of salvage" % names.size()
+	_banner.rpc("SOLD AT THE HARBOUR!", "The yard took %s for %s" % [what, UIKit.cash(total)])
+	save_now(false)
 
 
 ## A plain small boat: a hull you can stand in, low sides, a seat or two, the

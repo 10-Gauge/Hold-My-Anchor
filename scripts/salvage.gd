@@ -39,6 +39,19 @@ const KINDS := {
 		"size": Vector3(1.2, 0.75, 3.8), "center_y": 0.0, "slop": 900.0,
 		"points": [[Vector3(0.0, 0.3, -1.95), 0.45], [Vector3(0.0, 0.3, 1.9), 0.55],
 			[Vector3(-0.6, 0.28, 0.0), 0.65], [Vector3(0.6, 0.28, 0.0), 0.65]]},
+	# small stuff a fishing boat's cherry picker can manage on one sling
+	"bike": {"name": "rusty bicycle", "mass": 18.0, "suction": 140.0, "value": 600,
+		"size": Vector3(0.5, 1.0, 1.7), "center_y": 0.0, "slop": 0.0, "small": true,
+		"points": [[Vector3(0.0, 0.42, 0.0), 0.3]]},
+	"trolley": {"name": "shopping trolley", "mass": 32.0, "suction": 220.0, "value": 800,
+		"size": Vector3(0.6, 1.0, 0.95), "center_y": 0.0, "slop": 20.0, "small": true,
+		"points": [[Vector3(0.0, 0.55, -0.4), 0.35]]},
+	"outboard": {"name": "old outboard motor", "mass": 48.0, "suction": 260.0, "value": 1400,
+		"size": Vector3(0.45, 1.15, 0.65), "center_y": 0.0, "slop": 10.0, "small": true,
+		"points": [[Vector3(0.0, 0.62, 0.05), 0.4]]},
+	"lobsterpot": {"name": "lost lobster pot", "mass": 26.0, "suction": 160.0, "value": 500,
+		"size": Vector3(0.9, 0.5, 0.6), "center_y": 0.0, "slop": 30.0, "small": true,
+		"points": [[Vector3(0.0, 0.3, 0.0), 0.3]]},
 	# only turn up once the barge is big enough to carry them
 	"wheelhouse": {"name": "trawler wheelhouse", "mass": 2600.0, "suction": 9000.0, "value": 22000,
 		"size": Vector3(3.0, 2.6, 2.6), "center_y": 0.0, "slop": 1200.0, "big": 1,
@@ -195,6 +208,10 @@ func set_kind(new_kind: String) -> void:
 		"piano": _model = _model_piano()
 		"safe": _model = _model_safe()
 		"vending": _model = _model_vending()
+		"bike": _model = _model_bike()
+		"trolley": _model = _model_trolley()
+		"outboard": _model = _model_outboard()
+		"lobsterpot": _model = _model_lobsterpot()
 		"rowboat": _model = _model_rowboat()
 		"wheelhouse": _model = _model_wheelhouse()
 		"bus": _model = _model_bus()
@@ -711,6 +728,115 @@ func _model_safe() -> Node3D:
 	label.rotation.y = PI
 	m.add_child(label)
 	_add_grime(m, 8)
+	return m
+
+
+func _model_bike() -> Node3D:
+	var custom := _custom_model("bike")
+	if custom != null:
+		return custom
+	var m := Node3D.new()
+	var rust := Color(0.55, 0.27, 0.14)
+	for z in [-0.55, 0.55]:
+		var wheel := Build.torus_mesh(0.3, 0.34, Color(0.12, 0.12, 0.12), 16)
+		wheel.rotation.z = PI / 2
+		wheel.position = Vector3(0, -0.16, z)
+		m.add_child(wheel)
+	var tube := Build.box_mesh(Vector3(0.05, 0.05, 0.9), rust)
+	tube.position = Vector3(0, 0.22, 0.0)
+	tube.rotation.x = -0.2
+	m.add_child(tube)
+	var down := Build.box_mesh(Vector3(0.05, 0.05, 0.7), rust)
+	down.position = Vector3(0, 0.0, 0.18)
+	down.rotation.x = 0.7
+	m.add_child(down)
+	var post := Build.box_mesh(Vector3(0.05, 0.55, 0.05), rust)
+	post.position = Vector3(0, 0.12, -0.22)
+	m.add_child(post)
+	var seat := Build.box_mesh(Vector3(0.14, 0.05, 0.26), Color(0.15, 0.1, 0.08))
+	seat.position = Vector3(0, 0.42, -0.25)
+	m.add_child(seat)
+	var bars := Build.box_mesh(Vector3(0.5, 0.04, 0.04), rust)
+	bars.position = Vector3(0, 0.45, 0.5)
+	m.add_child(bars)
+	var fork := Build.box_mesh(Vector3(0.05, 0.6, 0.05), rust)
+	fork.position = Vector3(0, 0.12, 0.52)
+	m.add_child(fork)
+	return m
+
+
+func _model_trolley() -> Node3D:
+	var custom := _custom_model("trolley")
+	if custom != null:
+		return custom
+	var m := Node3D.new()
+	var wire := Color(0.6, 0.6, 0.58)
+	var basket := Build.box_mesh(Vector3(0.56, 0.5, 0.85), Color(0.5, 0.5, 0.48, 1.0))
+	basket.position = Vector3(0, 0.15, 0)
+	m.add_child(basket)
+	var inside := Build.box_mesh(Vector3(0.5, 0.46, 0.79), Color(0.2, 0.17, 0.13))
+	inside.position = Vector3(0, 0.19, 0)
+	m.add_child(inside)
+	var handle := Build.box_mesh(Vector3(0.6, 0.04, 0.04), Color(0.75, 0.15, 0.12))
+	handle.position = Vector3(0, 0.48, -0.47)
+	m.add_child(handle)
+	for x in [-0.24, 0.24]:
+		for z in [-0.36, 0.36]:
+			var leg := Build.box_mesh(Vector3(0.03, 0.35, 0.03), wire)
+			leg.position = Vector3(x, -0.27, z)
+			m.add_child(leg)
+			var castor := Build.cylinder_mesh(0.05, 0.04, Color(0.1, 0.1, 0.1), 8)
+			castor.rotation.z = PI / 2
+			castor.position = Vector3(x, -0.45, z)
+			m.add_child(castor)
+	return m
+
+
+func _model_outboard() -> Node3D:
+	var custom := _custom_model("outboard")
+	if custom != null:
+		return custom
+	var m := Node3D.new()
+	var cowl := Build.box_mesh(Vector3(0.4, 0.38, 0.55), Color(0.72, 0.72, 0.7), 0.4)
+	cowl.position = Vector3(0, 0.36, 0.05)
+	m.add_child(cowl)
+	var shaft := Build.box_mesh(Vector3(0.12, 0.7, 0.16), Color(0.25, 0.25, 0.27))
+	shaft.position = Vector3(0, -0.15, 0.05)
+	m.add_child(shaft)
+	var foot := Build.box_mesh(Vector3(0.14, 0.12, 0.4), Color(0.25, 0.25, 0.27))
+	foot.position = Vector3(0, -0.5, 0.1)
+	m.add_child(foot)
+	var prop := Build.box_mesh(Vector3(0.36, 0.06, 0.03), Color(0.7, 0.55, 0.25), 0.3)
+	prop.position = Vector3(0, -0.5, 0.31)
+	m.add_child(prop)
+	var tiller := Build.box_mesh(Vector3(0.05, 0.05, 0.45), Color(0.1, 0.1, 0.1))
+	tiller.position = Vector3(0, 0.25, -0.38)
+	m.add_child(tiller)
+	return m
+
+
+func _model_lobsterpot() -> Node3D:
+	var custom := _custom_model("lobsterpot")
+	if custom != null:
+		return custom
+	var m := Node3D.new()
+	var net := Color(0.28, 0.35, 0.3)
+	var base := Build.box_mesh(Vector3(0.9, 0.05, 0.6), Color(0.4, 0.3, 0.2))
+	base.position = Vector3(0, -0.22, 0)
+	m.add_child(base)
+	for i in 4:
+		var hoop := Build.torus_mesh(0.27, 0.3, Color(0.45, 0.33, 0.2), 12)
+		hoop.rotation.z = PI / 2
+		hoop.scale = Vector3(1.0, 1.0, 1.0)
+		hoop.position = Vector3(-0.38 + i * 0.25, -0.04, 0)
+		m.add_child(hoop)
+	var mesh := Build.box_mesh(Vector3(0.86, 0.36, 0.56), net)
+	mesh.position = Vector3(0, -0.02, 0)
+	mesh.transparency = 0.55
+	m.add_child(mesh)
+	var buoy := Build.cylinder_mesh(0.07, 0.16, Color(0.95, 0.45, 0.1), 10)
+	buoy.position = Vector3(0.3, 0.25, 0.1)
+	m.add_child(buoy)
 	return m
 
 
