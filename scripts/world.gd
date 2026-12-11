@@ -1731,6 +1731,7 @@ func request_pick(index: int) -> void:
 		return
 	var v := finds.find_value(index)
 	_bags[id] = [int(bag[0]) + 1, int(bag[1]) + v]
+	_picked.rpc_id(id, index)
 	_find_taken.rpc(index)
 	_bag_update.rpc_id(id, _bags[id][0], _bags[id][1])
 	var where := finds.position_of(index) + Vector3(0, 0.3, 0)
@@ -1749,14 +1750,43 @@ func request_pick(index: int) -> void:
 		curios.append(kid)
 		var bonus := maxi(5, v * 2)
 		money += bonus
-		_curio_new.rpc(finds.find_name(index), curios.size(), FindsScript.kind_count(), bonus, where)
+		_curio_new.rpc(kid, finds.find_name(index), curios.size(), FindsScript.kind_count(), bonus, where)
+
+
+## Just for the one who picked it up: the find hops up into their face and
+## goes on the tally by the crosshair.
+@rpc("authority", "call_local", "reliable")
+func _picked(index: int) -> void:
+	if hud == null or index < 0 or index >= finds.count():
+		return
+	var tier := finds.tier_of(index)
+	var col: Color = [Color(1, 0.95, 0.85), Color(0.7, 1.0, 0.75), Color(0.65, 0.8, 1.0), Color(1.0, 0.8, 0.3)][clampi(tier, 0, 3)]
+	hud.picked_up(finds.find_name(index), finds.find_value(index), col)
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var m := FindsScript.model(finds.kind_id(index))
+	add_child(m)
+	var from := finds.position_of(index) + Vector3(0, 0.15, 0)
+	m.global_position = from
+	var tw := m.create_tween()
+	tw.tween_method(func(t: float) -> void:
+		if not is_instance_valid(cam):
+			return
+		var to := cam.global_position - cam.global_basis.z * 0.55 + cam.global_basis.x * 0.12 - cam.global_basis.y * 0.12
+		var mid := from.lerp(to, 0.5) + Vector3(0, 0.7, 0)
+		m.global_position = from.lerp(mid, t).lerp(mid.lerp(to, t), t)
+		m.rotation.y = t * 5.0
+		m.scale = Vector3.ONE * lerpf(1.0, 0.35, t * t), 0.0, 1.0, 0.32).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_callback(m.queue_free)
+	Sfx.play("pop", null, -4.0, 0.05, "SFX", 1.0 + tier * 0.1)
 
 
 @rpc("authority", "call_local", "reliable")
-func _curio_new(item: String, have: int, total: int, bonus: int, pos: Vector3) -> void:
+func _curio_new(kind: String, item: String, have: int, total: int, bonus: int, pos: Vector3) -> void:
 	Fx.small_cash(self, pos + Vector3(0, 1.4, 0), "NEW CURIO! +$%d" % bonus, Color(0.75, 0.6, 1.0))
 	Sfx.play("coin", pos, -2.0, 0.0, "SFX", 1.3)
-	hud.toast("New for the curio shelves: %s (%d of %d) +$%d" % [item, have, total, bonus])
+	hud.discovery(kind, item, have, total, bonus)
 	if have == total:
 		hud.banner("COLLECTION COMPLETE!", "Every last curio on the flats. You absolute magpies.")
 

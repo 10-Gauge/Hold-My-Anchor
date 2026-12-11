@@ -2,6 +2,8 @@ extends CanvasLayer
 ## In-game HUD: money, tide clock, bag, control hints, crane readout, hand
 ## signals, toasts and the end-of-tide report.
 
+const FindsScript := preload("res://scripts/finds.gd")
+
 var _money: Label
 var _hauls: Label
 var _crew: Label
@@ -43,6 +45,12 @@ var _flash: ColorRect
 var _splats: _Splats
 var _ko: Control
 var _ko_label: Label
+var _feed: VBoxContainer
+var _feed_rows := {}  # item name -> [row, count, time left]
+var _full_bar: PanelContainer
+var _full_was := false
+var _cards: Array = []  # discovery cards waiting their turn
+var _card_busy := false
 
 
 func _ready() -> void:
@@ -144,6 +152,36 @@ func _ready() -> void:
 	tbox.add_child(_tide_bar)
 
 	# toasts, top right
+	# what you just picked up, stacked by the crosshair
+	_feed = VBoxContainer.new()
+	_feed.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_feed.position += Vector2(46, 18)
+	_feed.add_theme_constant_override("separation", 0)
+	_feed.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_feed)
+	# hazard tape across the bottom when the bag can't take any more
+	_full_bar = PanelContainer.new()
+	var tape := StyleBoxTexture.new()
+	tape.texture = _hazard_texture()
+	tape.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
+	tape.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	tape.content_margin_left = 34
+	tape.content_margin_right = 34
+	tape.content_margin_top = 6
+	tape.content_margin_bottom = 6
+	_full_bar.add_theme_stylebox_override("panel", tape)
+	_full_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_full_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_full_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_full_bar.position.y -= 196
+	_full_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_full_bar.visible = false
+	add_child(_full_bar)
+	var full_l := _label(24, Color(1, 0.95, 0.85), true)
+	full_l.text = "BAG FULL  ·  tip it in the FINDS crate"
+	full_l.add_theme_constant_override("outline_size", 10)
+	_full_bar.add_child(full_l)
+
 	_toasts = VBoxContainer.new()
 	_toasts.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_toasts.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -293,6 +331,9 @@ func _process(delta: float) -> void:
 	_money.scale = _money.scale.lerp(Vector2.ONE, 1.0 - exp(-10.0 * delta))
 	_money.modulate = _money.modulate.lerp(Color.WHITE, 1.0 - exp(-4.0 * delta))
 	_flash.color.a = move_toward(_flash.color.a, 0.0, delta * 1.2)
+	_update_feed(delta)
+	if _full_bar.visible:
+		_full_bar.modulate = Color(1, 1, 1).lerp(Color(1.25, 1.1, 1.0), 0.5 + 0.5 * sin(_t * 5.0))
 	if _keycap != null and _keycap.visible and _hint_panel.visible:
 		# the key throbs and glows so your eye goes straight to it
 		var beat := 0.5 + 0.5 * sin(_t * 6.0)
@@ -423,7 +464,182 @@ func set_tide(state: String, time_left: float, total: float) -> void:
 
 func set_bag(count: int, capacity: int, worth: int) -> void:
 	_bag_label.text = "Bag %d / %d   ·   $%d" % [count, capacity, worth]
-	_bag_label.add_theme_color_override("font_color", Color(1, 0.6, 0.45) if count >= capacity else UIKit.TEXT)
+	_bag_label.add_theme_color_override("font_color", Color(1, 0.45, 0.35) if count >= capacity else UIKit.TEXT)
+	var full := count >= capacity and capacity > 0
+	_full_bar.visible = full
+	if full and not _full_was:
+		_full_bar.pivot_offset = _full_bar.size * 0.5
+		_full_bar.scale = Vector2(1.25, 1.25)
+		_full_bar.create_tween().tween_property(_full_bar, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		Sfx.play("clunk", null, -8.0)
+	_full_was = full
+
+
+## "+1 Rusty bolt  $1" beside the crosshair; the same thing again just
+## bumps the count.
+func picked_up(item: String, value: int, color: Color = Color(1, 0.95, 0.85)) -> void:
+	var nice := _nice_name(item)
+	if _feed_rows.has(nice):
+		var e: Array = _feed_rows[nice]
+		var row: Label = e[0]
+		e[1] = int(e[1]) + 1
+		e[2] = 2.2
+		e[3] = int(e[3]) + value
+		row.text = "+%d %s   $%d" % [e[1], nice, e[3]]
+		row.modulate.a = 1.0
+		row.pivot_offset = Vector2(0, row.size.y * 0.5)
+		row.scale = Vector2(1.2, 1.2)
+		return
+	var l := _label(22, color, true)
+	l.text = "+1 %s   $%d" % [nice, value]
+	l.add_theme_constant_override("outline_size", 8)
+	_feed.add_child(l)
+	_feed.move_child(l, 0)
+	l.pivot_offset = Vector2(0, 14)
+	l.scale = Vector2(1.3, 1.3)
+	_feed_rows[nice] = [l, 1, 2.2, value]
+	while _feed.get_child_count() > 5:
+		var old := _feed.get_child(_feed.get_child_count() - 1)
+		for k in _feed_rows.keys():
+			if _feed_rows[k][0] == old:
+				_feed_rows.erase(k)
+		old.queue_free()
+
+
+## "a rusty bolt" -> "Rusty bolt"
+static func _nice_name(item: String) -> String:
+	var t := item
+	for art in ["a ", "an ", "some ", "the "]:
+		if t.begins_with(art):
+			t = t.substr(art.length())
+			break
+	return t.substr(0, 1).to_upper() + t.substr(1)
+
+
+func _update_feed(delta: float) -> void:
+	for k in _feed_rows.keys():
+		var e: Array = _feed_rows[k]
+		var row: Label = e[0]
+		e[2] = float(e[2]) - delta
+		row.scale = row.scale.lerp(Vector2.ONE, 1.0 - exp(-12.0 * delta))
+		row.modulate.a = clampf(float(e[2]) / 0.5, 0.0, 1.0)
+		if float(e[2]) <= 0.0:
+			row.queue_free()
+			_feed_rows.erase(k)
+
+
+static func _hazard_texture() -> ImageTexture:
+	var img := Image.create(64, 32, false, Image.FORMAT_RGBA8)
+	for y in 32:
+		for x in 64:
+			var band := int(floor((x + y) / 16.0)) % 2 == 0
+			var c := Color(0.95, 0.75, 0.1) if band else Color(0.08, 0.07, 0.06)
+			if y < 3 or y > 28:
+				c = Color(0.08, 0.07, 0.06)
+			img.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(img)
+
+
+## A card that drops in from the top the first time the crew turns up a new
+## kind of curio: the thing itself spinning, its name, and how many to go.
+func discovery(kind: String, item: String, have: int, total: int, bonus: int) -> void:
+	_cards.append([kind, item, have, total, bonus])
+	if not _card_busy:
+		_next_card()
+
+
+func _next_card() -> void:
+	if _cards.is_empty():
+		_card_busy = false
+		return
+	_card_busy = true
+	var c: Array = _cards.pop_front()
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UIArt.box_from(UIArt.parchment(420, 160, 7), 14, Vector4(18, 12, 22, 12)))
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(card)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	card.add_child(row)
+	var view := SubViewportContainer.new()
+	view.stretch = true
+	view.custom_minimum_size = Vector2(120, 120)
+	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(view)
+	var sv := SubViewport.new()
+	sv.own_world_3d = true
+	sv.transparent_bg = true
+	sv.msaa_3d = Viewport.MSAA_4X
+	view.add_child(sv)
+	var cam := Camera3D.new()
+	cam.position = Vector3(0, 0.05, 0.5)
+	cam.fov = 30.0
+	sv.add_child(cam)
+	var sun := DirectionalLight3D.new()
+	sun.rotation = Vector3(-0.7, 0.6, 0)
+	sun.light_energy = 1.4
+	sv.add_child(sun)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_CLEAR_COLOR
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color(0.85, 0.8, 0.72)
+	env.environment.ambient_light_energy = 0.8
+	sv.add_child(env)
+	var spin := Node3D.new()
+	sv.add_child(spin)
+	var m := FindsScript.model(str(c[0]))
+	spin.add_child(m)
+	# fit whatever it is into the little window
+	var box := AABB()
+	var first := true
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		var gi := mi as MeshInstance3D
+		var b := gi.get_aabb()
+		b = _xf_to(gi, m) * b
+		box = b if first else box.merge(b)
+		first = false
+	var ext := maxf(box.size.x, maxf(box.size.y, box.size.z))
+	if ext > 0.0001:
+		m.scale = Vector3.ONE * (0.2 / ext)
+		m.position = -box.get_center() * m.scale.x
+	var col := UIKit.vbox(2)
+	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(col)
+	var head := _label(18, Color(0.55, 0.25, 0.7), true)
+	head.add_theme_constant_override("outline_size", 0)
+	head.text = "NEW CURIO!"
+	col.add_child(head)
+	var name_l := _label(30, Color(0.22, 0.14, 0.08), true)
+	name_l.add_theme_constant_override("outline_size", 0)
+	name_l.text = _nice_name(str(c[1]))
+	col.add_child(name_l)
+	var sub := _label(17, Color(0.32, 0.24, 0.16))
+	sub.add_theme_constant_override("outline_size", 0)
+	sub.text = "Shelf %d of %d   ·   +$%d" % [c[2], c[3], c[4]]
+	col.add_child(sub)
+	await get_tree().process_frame
+	var vis := get_viewport().get_visible_rect().size
+	var x := (vis.x - card.size.x) * 0.5
+	card.position = Vector2(x, -card.size.y - 10)
+	var tw := card.create_tween()
+	tw.tween_property(card, "position:y", 132.0, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_method(func(t: float) -> void: spin.rotation.y = t * TAU * 1.5, 0.0, 1.0, 3.4)
+	tw.tween_interval(2.6)
+	tw.tween_property(card, "position:y", -card.size.y - 10, 0.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_callback(card.queue_free)
+	tw.tween_callback(_next_card)
+	Sfx.play("coin", null, -6.0, 0.0, "SFX", 0.8)
+
+
+static func _xf_to(n: Node3D, root: Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var cur: Node = n
+	while cur != null and cur != root:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
 
 
 ## The card for whatever shop item you're looking at. Empty title hides it.
