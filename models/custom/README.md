@@ -24,7 +24,10 @@ the pieces that move.
 | barge_hull | barge origin | bow +z | hull, steel deck edge, tyres, rails, name on the stern. `BowRail` is separate so it can be hidden when the bow is extended |
 | barge_deck | centre of one panel, y = 0 is the deck plane | | 4.75 x 3.875 m of planks. Lay 2 across and 4 along: x = -2.375, 2.375 and z = -5.8125, -1.9375, 1.9375, 5.8125. Turn every other one 180 degrees |
 | barge_wheelhouse | HOUSE_CENTER on the deck plane | bow +z | walk-in, door gap open on +x, console and chart table built in. No wheel, flag, light or smoke |
+| barge_bow_5, barge_bow_9 | barge origin | bow +z | the 5 m and 9 m deck extensions, starting at z = 8, with hull, rails, lights and markings. Hide `BowRail` on the hull. Rail gap at x 1.5 to 4.5 for the ramp |
+| barge_bow_ramp | hinge, y = 0 | runs out along +z | 2.9 x 6.2 m, for the excavator |
 | barge_gangplank | hinge | runs out along +x | same 6.6 x 3.0 m as the ramp collider |
+| mud_heap_a to _d | ground, y = 0 | any | dug-out mud, 1.2 to 2 m across. Scale y with the depth of the hole |
 | find_* | ground, y = 0 | | the fourteen small finds, named after their kind |
 
 ## Crane boom
