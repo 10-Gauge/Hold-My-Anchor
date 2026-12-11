@@ -65,7 +65,7 @@ static func kind_count() -> int:
 	return KINDS.size()
 
 const AREA_MIN_R := 9.0
-const AREA_MAX_R := 42.0
+const AREA_MAX_R := 85.0
 
 var _items: Array[Node3D] = []
 var _info: Array = []  # [kind index] per item

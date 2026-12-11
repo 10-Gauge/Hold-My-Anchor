@@ -24,7 +24,7 @@ const CrittersScript := preload("res://scripts/art/critters.gd")
 const DECK_Y := 2.0
 const BARGE_SIZE := Vector3(10.0, 2.0, 16.0)
 const CRANE_POS := Vector3(0.0, DECK_Y, -5.0)
-const BELL_POS := Vector3(-1.15, DECK_Y + 1.5, -2.0)
+const BELL_POS := Vector3(-1.15, DECK_Y + 1.5, -1.68)
 const STASH_POS := Vector3(3.95, DECK_Y + 0.02, -2.5)
 const HEAP_POS := Vector3(0.2, DECK_Y + 0.05, 6.75)
 const STASH_REACH := 2.4
@@ -85,7 +85,6 @@ const BARKS_KO := [
 const SNAPSHOT_RATE := 20.0
 const DIG_COOLDOWN_MS := 300
 ## a dig within this long of the last one keeps the streak going
-const STREAK_GAP_MS := 2600
 const DIG_REACH := 4.0
 const HOOK_REACH := 2.5
 const CLIP_REACH := 2.0
@@ -174,8 +173,6 @@ var _last_shot_ms: Dictionary = {}
 var _rack_gun: Node3D
 
 var scenery: Node3D
-var _dig_streak := {}  # peer id -> digs in a row
-var _streak_ms := {}
 var _deck_extra := 0.0
 ## crane boom reach for each barge level
 const BOOM_BY_BARGE := [12.0, 16.0, 20.0]
@@ -285,7 +282,7 @@ func _ready() -> void:
 	# crew, and one on the console in front of the helmsman
 	var house_c: Vector3 = SceneryScript.HOUSE_CENTER
 	var house_h: Vector2 = SceneryScript.HOUSE_HALF
-	_fuel_gauges.append(_build_fuel_gauge(Vector3(house_c.x + house_h.x + 0.08, DECK_Y + 1.62, -2.35), PI / 2, 0.36))
+	_fuel_gauges.append(_build_fuel_gauge(Vector3(house_c.x + house_h.x + 0.08, DECK_Y + 1.62, -2.52), PI / 2, 0.36))
 	_fuel_gauges.append(_build_fuel_gauge(Vector3(-2.25, DECK_Y + 1.17, -0.62), PI, 0.15))
 	add_child(_wheel)
 	add_child(Build.static_collider(Vector3(0.34, 1.0, 0.34), WHEEL_POS + Vector3(0, 0.5, 0), "WheelCollider"))
@@ -406,7 +403,7 @@ func _build_tide_water() -> void:
 
 
 func _build_bell_and_shop() -> void:
-	# ship's bell and a tide clock on the wheelhouse wall
+	# ship's bell on the wheelhouse wall, between the door and the fuel gauge
 	var bell_root := Node3D.new()
 	bell_root.name = "TideBell"
 	bell_root.position = BELL_POS
@@ -418,20 +415,12 @@ func _build_bell_and_shop() -> void:
 	bell.material_override = Build.mat(Color(0.85, 0.65, 0.25), 0.25, 0.85)
 	bell.position = Vector3(0.22, 0.15, 0)
 	bell_root.add_child(bell)
-	var clock := Build.cylinder_mesh(0.28, 0.06, Color(0.95, 0.93, 0.85), 20)
-	clock.rotation.z = PI / 2
-	clock.position = Vector3(-0.12, 0.2, 0.55)
-	bell_root.add_child(clock)
-	var rim := Build.torus_mesh(0.27, 0.32, Color(0.25, 0.4, 0.5), 20)
-	rim.rotation.z = PI / 2
-	rim.position = clock.position
-	bell_root.add_child(rim)
 	var bell_label := Label3D.new()
 	bell_label.text = "TIDE BELL"
 	bell_label.font_size = 36
 	bell_label.outline_size = 8
 	bell_label.pixel_size = 0.005
-	bell_label.position = Vector3(0.05, 0.62, 0.2)
+	bell_label.position = Vector3(0.24, 0.62, 0.0)
 	bell_label.rotation.y = PI / 2
 	bell_root.add_child(bell_label)
 
@@ -1526,38 +1515,21 @@ func request_dig() -> void:
 	var idx := nearest_buried(p.global_position, DIG_REACH)
 	var who := Net.player_name(id)
 	var spot := p.global_position - p.global_transform.basis.z * 0.9 + Vector3(0, 0.2, 0)
-	# keep shovelling and the streak builds
-	var streak := int(_dig_streak.get(id, 0)) + 1 if now - int(_streak_ms.get(id, 0)) < STREAK_GAP_MS else 1
-	_dig_streak[id] = streak
-	_streak_ms[id] = now
-	var streak_bonus := 0
-	if streak % 10 == 0:
-		streak_bonus = mini(streak / 2, 25)
 	if idx < 0:
 		if on_deck(p.global_position):
 			return
-		# loose mud: often a coin, sometimes a trinket
-		var loose := 0
-		var trinket := ""
+		# loose mud: once in a while there's something buried in it
 		var roll := _rng.randf()
-		if roll < 0.08 + Upgrades.value("luck", int(upgrades.get("luck", 0))) / 200.0:
+		if roll < 0.06 + Upgrades.value("luck", int(upgrades.get("luck", 0))) / 200.0:
 			var find: Array = DIG_FINDS[_rng.randi() % DIG_FINDS.size()]
-			loose = int(find[1])
-			trinket = str(find[0])
-		elif roll < 0.5:
-			loose = 1
-		money += loose + streak_bonus
-		_dig_reward.rpc(spot, loose, streak, streak_bonus, trinket, who)
+			money += int(find[1])
+			_dig_reward.rpc(spot, int(find[1]), 0, 0, str(find[0]), who)
 		return
 	var s := salvage[idx]
 	var was_exposed := s.exposed_count()
 	var amount := Upgrades.value("shovel", int(upgrades.get("shovel", 0))) / 100.0
 	if not s.add_dig(amount):
 		return
-	# every shovelful into a wreck shakes a coin or two loose
-	var coins := 1 + (1 if _rng.randf() < 0.35 else 0)
-	money += coins + streak_bonus
-	_dig_reward.rpc(spot, coins, streak, streak_bonus, "", who)
 	var now_exposed := s.exposed_count()
 	if was_exposed == 0 and now_exposed > 0:
 		_toast.rpc("%s found a hook point on the %s! Get the crane over!" % [who, s.item_name])

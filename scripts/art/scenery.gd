@@ -1225,25 +1225,25 @@ func _build_seabed_junk() -> void:
 	junk.name = "SeabedJunk"
 	_site_root.add_child(junk)
 
-	for i in 26:
+	for i in 78:
 		var t := Props.tire(_rng.randf_range(0.35, 0.5))
-		t.position = _seabed_spot(9.0, 48.0, true) + Vector3(0, -0.12, 0)
+		t.position = _seabed_spot(9.0, 96.0, true) + Vector3(0, -0.12, 0)
 		t.rotation = Vector3(_rng.randf_range(-0.35, 0.35), _rng.randf() * TAU, _rng.randf_range(-0.35, 0.35))
 		junk.add_child(t)
-	for i in 22:
+	for i in 66:
 		var plank := Build.box_mesh(Vector3(_rng.randf_range(0.8, 1.8), 0.06, _rng.randf_range(0.14, 0.24)), Props.WOOD.darkened(_rng.randf_range(0.1, 0.4)))
-		plank.position = _seabed_spot(9.0, 48.0, false) + Vector3(0, 0.0, 0)
+		plank.position = _seabed_spot(9.0, 96.0, false) + Vector3(0, 0.0, 0)
 		plank.rotation = Vector3(_rng.randf_range(-0.15, 0.15), _rng.randf() * TAU, _rng.randf_range(-0.25, 0.25))
 		junk.add_child(plank)
-	for i in 14:
+	for i in 42:
 		var b := Kit.make(["dungeon/barrel_large.gltf.glb", "medieval/decoration/props/barrel.gltf", "dungeon/keg.gltf.glb"][i % 3], 0.9, Kit.HEIGHT)
-		b.position = _seabed_spot(11.0, 48.0, true) + Vector3(0, 0.35, 0)
+		b.position = _seabed_spot(11.0, 96.0, true) + Vector3(0, 0.35, 0)
 		b.rotation = Vector3(PI / 2 + _rng.randf_range(-0.2, 0.2), _rng.randf() * TAU, 0)
 		junk.add_child(b)
 	var crates := ["medieval/decoration/props/crate_A_big.gltf", "medieval/decoration/props/crate_B_big.gltf", "medieval/decoration/props/crate_open.gltf", "dungeon/box_large.gltf.glb", "restaurant/crate.gltf"]
-	for i in 12:
+	for i in 36:
 		var c := Kit.make(crates[i % crates.size()], _rng.randf_range(0.6, 0.9), Kit.WIDTH)
-		c.position = _seabed_spot(11.0, 48.0, true) + Vector3(0, -0.2, 0)
+		c.position = _seabed_spot(11.0, 96.0, true) + Vector3(0, -0.2, 0)
 		c.rotation = Vector3(_rng.randf_range(-0.3, 0.3), _rng.randf() * TAU, _rng.randf_range(-0.3, 0.3))
 		junk.add_child(c)
 	# bigger rubbish the tide's dumped: bins, a fridge, a sofa, a sunk car or two
@@ -1254,43 +1254,43 @@ func _build_seabed_junk() -> void:
 		var e: Array = big[i]
 		var m := Kit.make(str(e[0]), float(e[1]))
 		var sunk := Kit.size_of(m).y * _rng.randf_range(0.15, 0.4)
-		m.position = _seabed_spot(14.0, 52.0, true) + Vector3(0, -sunk, 0)
+		m.position = _seabed_spot(14.0, 104.0, true) + Vector3(0, -sunk, 0)
 		m.rotation = Vector3(_rng.randf_range(-0.25, 0.25), _rng.randf() * TAU, _rng.randf_range(-0.3, 0.3))
 		junk.add_child(m)
-	for i in 10:
-		junk.add_child(_lobster_pot(_seabed_spot(10.0, 48.0, true)))
-	for i in 10:
+	for i in 30:
+		junk.add_child(_lobster_pot(_seabed_spot(10.0, 96.0, true)))
+	for i in 30:
 		var buoy := Build.sphere_mesh(_rng.randf_range(0.2, 0.32), [Color(0.95, 0.45, 0.1), Color(0.9, 0.85, 0.2), Color(0.9, 0.9, 0.88)][_rng.randi() % 3], 12)
-		buoy.position = _seabed_spot(9.0, 48.0, false) + Vector3(0, 0.08, 0)
+		buoy.position = _seabed_spot(9.0, 96.0, false) + Vector3(0, 0.08, 0)
 		junk.add_child(buoy)
 	# a few big navigation buoys that broke their moorings, keeled over in the mud
-	for i in 3:
+	for i in 9:
 		var nav := Kit.make_centered("res://models/polyhaven/ocean_buoy/ocean_buoy.gltf", 1.7, Kit.HEIGHT)
 		nav.rotation = Vector3(0.0, _rng.randf() * TAU, PI / 2 - 0.2)
-		nav.position = _seabed_spot(12.0, 46.0, true) + Vector3(0, 0.3, 0)
+		nav.position = _seabed_spot(12.0, 92.0, true) + Vector3(0, 0.3, 0)
 		junk.add_child(nav)
-	for i in 8:
+	for i in 24:
 		var pipe := Build.cylinder_mesh(_rng.randf_range(0.12, 0.2), _rng.randf_range(1.5, 3.0), Props.RUST, 10)
 		pipe.material_override = Build.mat(Props.RUST, 0.85, 0.3, Build.Pattern.RUST)
-		pipe.position = _seabed_spot(12.0, 48.0, true) + Vector3(0, 0.05, 0)
+		pipe.position = _seabed_spot(12.0, 96.0, true) + Vector3(0, 0.05, 0)
 		pipe.rotation = Vector3(PI / 2, _rng.randf() * TAU, _rng.randf_range(-0.1, 0.1))
 		junk.add_child(pipe)
 	var rocks := ["medieval/decoration/nature/rock_single_A.gltf", "medieval/decoration/nature/rock_single_B.gltf", "medieval/decoration/nature/rock_single_C.gltf",
 		"medieval/decoration/nature/rock_single_D.gltf", "medieval/decoration/nature/rock_single_E.gltf", "spacebase/rock_A.gltf", "spacebase/rock_B.gltf"]
-	for i in 50:
+	for i in 150:
 		var r := Kit.make(rocks[_rng.randi() % rocks.size()], _rng.randf_range(0.3, 1.2))
-		r.position = _seabed_spot(8.0, 48.0, false) + Vector3(0, -0.05, 0)
+		r.position = _seabed_spot(8.0, 96.0, false) + Vector3(0, -0.05, 0)
 		r.rotation.y = _rng.randf() * TAU
 		junk.add_child(r)
-	for i in 70:
+	for i in 210:
 		var clump := Props.seaweed_clump(_rng)
-		clump.position = _seabed_spot(8.0, 48.0, false)
+		clump.position = _seabed_spot(8.0, 96.0, false)
 		junk.add_child(clump)
 
 	# carpets of tiny stuff, drawn in one go each
-	_scatter(junk, _shell_mesh(), 2600, [Color(0.93, 0.9, 0.82), Color(0.85, 0.75, 0.62), Color(0.7, 0.62, 0.6), Color(0.95, 0.85, 0.75)], 0.6, 1.4)
-	_scatter(junk, _pebble_mesh(), 1800, [Color(0.45, 0.43, 0.4), Color(0.35, 0.33, 0.3), Color(0.55, 0.5, 0.45)], 0.5, 1.8)
-	_scatter(junk, _wormcast_mesh(), 600, [Color(0.36, 0.28, 0.2), Color(0.42, 0.33, 0.24)], 0.7, 1.3)
+	_scatter(junk, _shell_mesh(), 9000, [Color(0.93, 0.9, 0.82), Color(0.85, 0.75, 0.62), Color(0.7, 0.62, 0.6), Color(0.95, 0.85, 0.75)], 0.6, 1.4)
+	_scatter(junk, _pebble_mesh(), 6500, [Color(0.45, 0.43, 0.4), Color(0.35, 0.33, 0.3), Color(0.55, 0.5, 0.45)], 0.5, 1.8)
+	_scatter(junk, _wormcast_mesh(), 2200, [Color(0.36, 0.28, 0.2), Color(0.42, 0.33, 0.24)], 0.7, 1.3)
 
 
 func _lobster_pot(at: Vector3) -> Node3D:
@@ -1321,7 +1321,7 @@ func _scatter(parent: Node3D, mesh: Mesh, count: int, colors: Array, min_s: floa
 	mm.mesh = mesh
 	mm.instance_count = count
 	for i in count:
-		var p := _seabed_spot(6.0, 52.0, false)
+		var p := _seabed_spot(6.0, 104.0, false)
 		var s := _rng.randf_range(min_s, max_s)
 		var b := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s, s))
 		mm.set_instance_transform(i, Transform3D(b, p + Vector3(0, 0.01, 0)))
@@ -1655,7 +1655,7 @@ func _build_bonehulk() -> void:
 	var boat_cols := [Color(0.25, 0.45, 0.4), Color(0.75, 0.3, 0.2), Color(0.85, 0.8, 0.6), Color(0.25, 0.35, 0.6), Color(0.5, 0.55, 0.5)]
 	for i in 12:
 		var boat := Props.rowboat(boat_cols[_rng.randi() % boat_cols.size()].darkened(0.2))
-		boat.position = _seabed_spot(16.0, 50.0, true) + Vector3(0, -0.3, 0)
+		boat.position = _seabed_spot(16.0, 100.0, true) + Vector3(0, -0.3, 0)
 		boat.rotation = Vector3(_rng.randf_range(-0.2, 0.2), _rng.randf() * TAU, _rng.randf_range(-0.5, 0.5))
 		root.add_child(boat)
 	# sandbank island behind, with a lighthouse and a fisherman's hut
@@ -1699,7 +1699,7 @@ func _build_rustbucket() -> void:
 	var kinds := ["car", "car", "vending", "car", "safe", "vending", "car"]
 	for i in kinds.size():
 		var shell := _salvage_model(kinds[i])
-		shell.position = _seabed_spot(16.0, 46.0, true) + Vector3(0, -0.25, 0)
+		shell.position = _seabed_spot(16.0, 92.0, true) + Vector3(0, -0.25, 0)
 		shell.rotation = Vector3(_rng.randf_range(-0.4, 0.4), _rng.randf() * TAU, _rng.randf_range(-1.4, 1.4))
 		root.add_child(shell)
 	for i in 6:
@@ -1710,7 +1710,7 @@ func _build_rustbucket() -> void:
 			var t := Props.tire(0.5)
 			t.position = Vector3(_rng.randf_range(-0.05, 0.05), 0.2 + k * 0.32, 0)
 			stack.add_child(t)
-		stack.position = _seabed_spot(14.0, 44.0, true)
+		stack.position = _seabed_spot(14.0, 88.0, true)
 		stack.rotation = Vector3(0, 0, _rng.randf_range(-0.2, 0.2))
 		root.add_child(stack)
 	# breaker's yard on the shore: sheds and two gantry cranes
@@ -1748,7 +1748,7 @@ func _build_saltmere() -> void:
 	var stone_mat := Build.mat(stone, 0.9, 0.0, Build.Pattern.STONE)
 	# ruined cottage walls in rows, like streets
 	for i in 14:
-		var at := _seabed_spot(15.0, 52.0, true)
+		var at := _seabed_spot(15.0, 104.0, true)
 		var wall := Build.box_mesh(Vector3(_rng.randf_range(3, 7), _rng.randf_range(1.0, 2.6), 0.5), stone)
 		wall.material_override = stone_mat
 		wall.position = at + Vector3(0, 0.4, 0)
@@ -1781,7 +1781,7 @@ func _build_saltmere() -> void:
 	# street lamps and gravestones
 	for i in 8:
 		var lamp := Build.cylinder_mesh(0.08, 3.2, Color(0.15, 0.17, 0.16), 6)
-		lamp.position = _seabed_spot(14.0, 40.0, true) + Vector3(0, 1.3, 0)
+		lamp.position = _seabed_spot(14.0, 80.0, true) + Vector3(0, 1.3, 0)
 		lamp.rotation = Vector3(_rng.randf_range(-0.3, 0.3), 0, _rng.randf_range(-0.3, 0.3))
 		root.add_child(lamp)
 		var head := Build.box_mesh(Vector3(0.4, 0.5, 0.4), Color(0.15, 0.17, 0.16))
