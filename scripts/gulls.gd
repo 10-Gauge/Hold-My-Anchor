@@ -250,7 +250,7 @@ func _dive(g: Dictionary, delta: float, targets: Dictionary) -> void:
 
 
 ## Host: a shotgun blast from origin along dir. Returns where gulls were hit.
-func shoot(origin: Vector3, dir: Vector3) -> Array[Vector3]:
+func shoot(origin: Vector3, dir: Vector3, reach: float = MAX_RANGE, spread: float = 1.0) -> Array[Vector3]:
 	var hits: Array[Vector3] = []
 	dir = dir.normalized()
 	for g in _gulls:
@@ -258,10 +258,10 @@ func shoot(origin: Vector3, dir: Vector3) -> Array[Vector3]:
 			continue
 		var v: Vector3 = g["pos"] - origin
 		var along := v.dot(dir)
-		if along < 0.0 or along > MAX_RANGE:
+		if along < 0.0 or along > reach:
 			continue
 		var miss := (v - dir * along).length()
-		if miss < HIT_RADIUS + along * 0.06:
+		if miss < (HIT_RADIUS + along * 0.06) * spread:
 			g["mode"] = Mode.FALLING
 			g["vel"] = dir * 3.0 + Vector3(0, 3.0, 0)
 			g["t"] = 0.0

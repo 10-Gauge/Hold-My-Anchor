@@ -291,11 +291,13 @@ func _build_ground() -> void:
 	plane.subdivide_width = 80
 	plane.subdivide_depth = 20
 	var ground := MeshInstance3D.new()
+	_flats_pieces.append(ground)
 	ground.name = "Mudflats"
 	ground.mesh = plane
 	ground.material_override = flats_mat
 	ground.position = Vector3(0, 0, 20)
 	world_root.add_child(ground)
+	_flats_pieces.append(dig_field)
 	var field_mat := mud_mat.duplicate() as ShaderMaterial
 	field_mat.set_shader_parameter("soft_rect", soft)
 	_mud_mats.append(field_mat)
@@ -312,6 +314,7 @@ func _build_ground() -> void:
 	slope.rotation.x = deg_to_rad(-5.5)
 	slope.position = Vector3(0, -2.85, -109.5)
 	world_root.add_child(slope)
+	_flats_pieces.append(slope)
 	var deep := MeshInstance3D.new()
 	var dp := PlaneMesh.new()
 	dp.size = Vector2(800, 400)
@@ -319,6 +322,7 @@ func _build_ground() -> void:
 	deep.material_override = Build.mat(Color(0.18, 0.2, 0.17))
 	deep.position = Vector3(0, -5.8, -340)
 	world_root.add_child(deep)
+	_flats_pieces.append(deep)
 
 	# solid seabed everywhere but the dig patch, which collides with its own mud
 	var r := DigField.rect()
@@ -336,14 +340,29 @@ func _build_ground() -> void:
 		var lo: Vector2 = b[0]
 		var hi: Vector2 = b[1]
 		var mid := (lo + hi) * 0.5
-		world_root.add_child(Build.static_collider(Vector3(hi.x - lo.x, 2, hi.y - lo.y), Vector3(mid.x, -1, mid.y), "SeabedCollider"))
+		var bed := Build.static_collider(Vector3(hi.x - lo.x, 2, hi.y - lo.y), Vector3(mid.x, -1, mid.y), "SeabedCollider")
+		world_root.add_child(bed)
+		_flats_pieces.append(bed)
 	# and the slope down under the sea and the deep bottom past it, so whoever
 	# follows a whale out into the water walks down it instead of falling through
 	var slope_body := Build.static_collider(Vector3(800, 0.6, 60.5), Vector3.ZERO, "SeabedSlope")
 	slope_body.rotation.x = slope.rotation.x
 	slope_body.position = slope.position - slope_body.basis.y * 0.3
 	world_root.add_child(slope_body)
-	world_root.add_child(Build.static_collider(Vector3(800, 1.0, 400), deep.position - Vector3(0, 0.5, 0), "SeabedDeep"))
+	var deep_body := Build.static_collider(Vector3(800, 1.0, 400), deep.position - Vector3(0, 0.5, 0), "SeabedDeep")
+	world_root.add_child(deep_body)
+	_flats_pieces.append_array([slope_body, deep_body])
+
+
+## The mudflats, the diggable patch, the slope and the seabed under them, and
+## the far sea: put away at the islands and dive spots, which bring their own.
+var _flats_pieces: Array[Node3D] = []
+
+
+func _show_flats(on: bool) -> void:
+	for n in _flats_pieces:
+		n.visible = on
+		n.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
 
 
 ## Sets a shader parameter on every copy of the mud.
@@ -368,6 +387,7 @@ func _build_sea() -> void:
 	sea.position = Vector3(0, -0.35, -290)
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world_root.add_child(sea)
+	_flats_pieces.append(sea)
 	water_mats.append(_sea_mat)
 
 
@@ -1983,6 +2003,11 @@ func build_site(id: int) -> void:
 	if dig_field != null:
 		dig_field.reset()
 		dig_field.clear_pins()
+	_show_flats(not Sites.is_area(id))
+	if Sites.is_area(id):
+		AreaArt.build(id, _site_root)
+		_apply_detail()
+		return
 	if Sites.is_dock(id):
 		_build_dock()
 		# the town gets its own seed, so it's the same one seen from far off

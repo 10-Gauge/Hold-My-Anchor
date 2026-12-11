@@ -786,10 +786,11 @@ func _swim(delta: float, active: bool, _depth: float) -> void:
 	var look := -camera.global_basis.z if camera != null else -global_basis.z
 	var flat := (global_basis * Vector3(input_dir.x, 0, input_dir.y))
 	var diving := active and Input.is_action_pressed("dive") and not _gasping
-	var want := flat * SWIM_SPEED
+	var swim: float = world.swim_speed()
+	var want := flat * swim
 	if diving:
 		# head down the way you're facing
-		want = look.normalized() * DIVE_SPEED * maxf(-input_dir.y, 0.6)
+		want = look.normalized() * DIVE_SPEED * swim / SWIM_SPEED * maxf(-input_dir.y, 0.6)
 		want.y = minf(want.y, -0.8)
 	elif not _gasping and global_position.y + EYE_HEIGHT < level - 1.0:
 		# under but not kicking down: swim the way you look, so you can follow
@@ -810,8 +811,10 @@ func _swim(delta: float, active: bool, _depth: float) -> void:
 	move_and_slide()
 	# air: only while your head's under
 	var head_under := global_position.y + EYE_HEIGHT < level - 0.05
+	if head_under and world.in_air_pocket(global_position + Vector3(0, EYE_HEIGHT, 0)):
+		head_under = false  # a pocket of air trapped in the wreck: gulp it down
 	if head_under:
-		breath = maxf(breath - delta / BREATH_SECONDS, 0.0)
+		breath = maxf(breath - delta / world.breath_seconds(), 0.0)
 		if breath <= 0.0 and not _gasping:
 			_gasping = true
 			world.hud.toast("Out of breath! Kicking for the surface...")
@@ -876,7 +879,7 @@ func _send_crane_input(active: bool) -> void:
 func _try_shoot() -> void:
 	if _shot_cd > 0.0:
 		return
-	_shot_cd = SHOT_COOLDOWN
+	_shot_cd = SHOT_COOLDOWN * world.gun_cooldown() / 0.6
 	if world.shells <= 0:
 		Sfx.play("click", global_position, -2.0, 0.05)
 		world.rpc_id(1, "request_shoot", camera.global_position, look_direction())

@@ -44,6 +44,32 @@ const SITES := [
 		"landmarks": ["bell"],
 		"pay": 2.1, "finds": 1.6, "deep": 2.4, "chart": Vector2(0.13, 0.05),
 		"mud_dark": Color(0.22, 0.23, 0.21), "mud_light": Color(0.45, 0.45, 0.4)},
+	# Out past the salvage grounds: islands to put in at and dive spots to
+	# drop anchor over (see SeaAreas for what's there). No mud, no tide bell.
+	{"id": 7, "name": "Palm Key", "unlock": 0, "needs": {"boat": 2}, "kind": "island", "quay": true,
+		"blurb": "A sandbar with an oasis in the middle. Palms, dunes, an old jetty and nobody home.",
+		"pool": [], "pay": 1.0, "finds": 0.0, "chart": Vector2(0.97, 0.25),
+		"mud_dark": Color(0.55, 0.47, 0.33), "mud_light": Color(0.86, 0.78, 0.6)},
+	{"id": 8, "name": "Ember Isle", "unlock": 0, "needs": {"boat": 3}, "kind": "island", "quay": true,
+		"blurb": "A smoking volcano. Whoever carved the totems and lit the torches is long gone.",
+		"pool": [], "pay": 1.0, "finds": 0.0, "chart": Vector2(0.05, 0.86),
+		"mud_dark": Color(0.16, 0.15, 0.15), "mud_light": Color(0.3, 0.28, 0.27)},
+	{"id": 9, "name": "Fort Gannet", "unlock": 0, "needs": {"boat": 2}, "kind": "island", "quay": true, "store": "gunsmith",
+		"blurb": "An old coastal fort. Gannet Arms sells army surplus out of the guardhouse: shotgun gear and diving kit.",
+		"pool": [], "pay": 1.0, "finds": 0.0, "chart": Vector2(0.5, 0.27),
+		"mud_dark": Color(0.35, 0.33, 0.28), "mud_light": Color(0.6, 0.57, 0.5)},
+	{"id": 10, "name": "Wreck of the Calloway", "unlock": 0, "needs": {"boat": 2}, "kind": "dive",
+		"blurb": "A coaster that went down in a gale in '58. Her holds are open and her cabins are full of the crew's things.",
+		"pool": [], "pay": 1.0, "finds": 0.0, "chart": Vector2(0.97, 0.95),
+		"mud_dark": Color(0.45, 0.42, 0.34), "mud_light": Color(0.7, 0.66, 0.52)},
+	{"id": 11, "name": "Blackwater Trench", "unlock": 0, "needs": {"boat": 3}, "kind": "dive",
+		"blurb": "A crack in the seabed forty-odd metres deep. Ships have been dropping things down it for three hundred years.",
+		"pool": [], "pay": 1.0, "finds": 0.0, "chart": Vector2(0.03, 0.5),
+		"mud_dark": Color(0.28, 0.27, 0.25), "mud_light": Color(0.48, 0.46, 0.41)},
+	{"id": 12, "name": "Parrotfish Reef", "unlock": 0, "needs": {"boat": 2}, "kind": "dive",
+		"blurb": "Warm shallow coral, and on its edge the bones of a Spanish galleon nobody's ever found the gold from.",
+		"pool": [], "pay": 1.0, "finds": 0.0, "chart": Vector2(0.99, 0.5),
+		"mud_dark": Color(0.6, 0.55, 0.42), "mud_light": Color(0.9, 0.85, 0.7)},
 ]
 
 ## What the crew has that the far spots ask for. World keeps this up to date:
@@ -111,6 +137,32 @@ static func deep(id: int) -> float:
 
 static func is_dock(id: int) -> bool:
 	return bool(get_site(id).get("dock", false))
+
+
+## "dig" for the salvage spots, "dock", "island" or "dive".
+static func kind(id: int) -> String:
+	var site := get_site(id)
+	if bool(site.get("dock", false)):
+		return "dock"
+	return str(site.get("kind", "dig"))
+
+
+## An island or a dive spot: somewhere to put in at, with no mud to dig and no
+## tide to ring for.
+static func is_area(id: int) -> bool:
+	var k := kind(id)
+	return k == "island" or k == "dive"
+
+
+## Somewhere she ties up alongside (the dock, an island's jetty) rather than
+## anchoring off.
+static func has_quay(id: int) -> bool:
+	return is_dock(id) or bool(get_site(id).get("quay", false))
+
+
+## Which shop is ashore here, if any ("gunsmith" at the fort).
+static func store(id: int) -> String:
+	return str(get_site(id).get("store", ""))
 
 
 ## A kind from the spot's pool. `small_bias` (0..1) is the chance of only
@@ -185,6 +237,8 @@ static func land_rects(id: int) -> Array[Rect2]:
 	if _land.has(id):
 		return _land[id]
 	var out: Array[Rect2] = []
+	if is_area(id):
+		return SeaAreas.land_rects(id)
 	match id:
 		1, 2, 3, 5, 6:
 			out.append(Rect2(Vector2(-150.0, 66.0), Vector2(304.0, 144.0)))
@@ -209,8 +263,8 @@ static func on_land(id: int, pos: Vector2, reach: float = HULL_REACH) -> bool:
 		return false
 	var rects := land_rects(id)
 	for i in rects.size():
-		# the dock's quay is the last one: she ties up right alongside it
-		var grow := minf(0.5, reach) if is_dock(id) and i == rects.size() - 1 else reach
+		# the quay or jetty is the last one: she ties up right alongside it
+		var grow := minf(0.5, reach) if has_quay(id) and i == rects.size() - 1 else reach
 		if rects[i].grow(grow).has_point(local):
 			return true
 	return false

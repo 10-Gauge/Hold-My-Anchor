@@ -412,6 +412,10 @@ func _ready() -> void:
 		radio_track = _rng.randi() % Sfx.radio_tracks().size()
 		Sfx.radio_play.call_deferred(radio_track, scenery.radio_spot)
 	_build_tide_water()
+	var under := Underwater.new()
+	under.name = "Underwater"
+	under.world = self
+	add_child(under)
 	var critters := CrittersScript.new()
 	critters.name = "Critters"
 	critters.world = self
@@ -583,6 +587,8 @@ func _build_tide_water() -> void:
 		scenery.water_mats.append(far_mat)
 	_far_sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_far_sea)
+	# and the underside of the surface, seen from below when you dive
+	_tide_water.add_child(OpenSea.underside())
 
 
 func _build_bell_and_shop() -> void:
@@ -914,10 +920,25 @@ func docked() -> bool:
 	return Sites.is_dock(site) and not sailing()
 
 
+## Tied up or anchored at an island or a dive spot.
+func at_area() -> bool:
+	return Sites.is_area(site) and not sailing()
+
+
+## Alongside a quay or a jetty, with somewhere to lay the gangplank.
+func alongside() -> bool:
+	return Sites.has_quay(site) and not sailing()
+
+
+## Standing in a shop: the dock's store, or Gannet Arms.
+func at_store() -> bool:
+	return docked() or (at_area() and Sites.store(site) != "")
+
+
 func _ramp_target() -> float:
 	if not ramp_down:
 		return SceneryScript.RAMP_UP
-	return SceneryScript.RAMP_FLAT if docked() else SceneryScript.RAMP_MUD
+	return SceneryScript.RAMP_FLAT if alongside() else SceneryScript.RAMP_MUD
 
 
 func _animate_ramp(delta: float) -> void:
@@ -1151,9 +1172,17 @@ func _town_hint(id: String) -> String:
 ## Puts the stock out on its stands while we're at the dock, keeps the price
 ## tags right, and shows the card for whatever the local sailor is eyeing.
 func _update_store() -> void:
-	var want: bool = scenery.site == Sites.DOCK
+	var shop := "dock" if scenery.site == Sites.DOCK else (Sites.store(scenery.site) if scenery.site >= 0 else "")
+	var want := shop != ""
+	if _store != null and str(_store.get_meta("shop", "")) != shop:
+		_store.queue_free()
+		_store = null
+		_stands.clear()
 	if want and _store == null:
-		_build_store_stock()
+		if shop == "dock":
+			_build_store_stock()
+		else:
+			_build_area_stock(shop)
 	elif not want and _store != null:
 		_store.queue_free()
 		_store = null
@@ -1169,7 +1198,7 @@ func _update_store() -> void:
 		if chalk != null:
 			chalk.text = captains_log()
 	var me := local_player()
-	var look := targeted_stand(me) if me != null and docked() else ""
+	var look := targeted_stand(me) if me != null and at_store() else ""
 	if look == "":
 		hud.set_tooltip("")
 		return
@@ -1178,10 +1207,10 @@ func _update_store() -> void:
 		return
 	if look == "shells":
 		var sbody := "A box of %d shells for the rusty shotgun on the gun rack. Keeps the gulls honest." % SHELL_PACK
-		sbody += "\n\nThe crew has %d of %d." % [shells, SHELLS_MAX]
+		sbody += "\n\nThe crew has %d of %d." % [shells, shells_max()]
 		if not has_shotgun:
 			hud.set_tooltip("Shotgun Shells", sbody + "\nNo shotgun yet. Something in the metal junk might have one.", UIKit.cash(SHELL_COST))
-		elif shells >= SHELLS_MAX:
+		elif shells >= shells_max():
 			hud.set_tooltip("Shotgun Shells", sbody, "Can't carry any more")
 		else:
 			hud.set_tooltip("Shotgun Shells", sbody, "[E] Buy   %s" % UIKit.cash(SHELL_COST) if money >= SHELL_COST else "%s   ·   %s short" % [UIKit.cash(SHELL_COST), UIKit.cash(SHELL_COST - money)])
@@ -1201,6 +1230,9 @@ func _update_store() -> void:
 	var t := Upgrades.track(look)
 	var level := int(upgrades.get(look, 0))
 	var cost := shop_cost(look, level)
+	if bool(t.get("gun", false)) and not has_shotgun:
+		hud.set_tooltip(str(t["name"]), str(t["desc"]), "No shotgun to fit it to yet. There's one in the metal junk somewhere.")
+		return
 	# one line on what it is, then what changes, then the price
 	var desc := str(t["desc"])
 	var stop := desc.find(". ")
@@ -1229,6 +1261,7 @@ func _update_store() -> void:
 func _build_store_stock() -> void:
 	_store = Node3D.new()
 	_store.name = "StoreStock"
+	_store.set_meta("shop", "dock")
 	add_child(_store)
 	_stands.clear()
 	var i := 0
@@ -1236,6 +1269,8 @@ func _build_store_stock() -> void:
 		if i >= STAND_SPOTS.size():
 			break
 		var id: String = t["id"]
+		if Upgrades.store_of(id) != "":
+			continue  # sold somewhere else
 		var spot: Vector3 = STAND_SPOTS[i]
 		i += 1
 		_store.add_child(_shop_stand(spot))
@@ -1618,7 +1653,7 @@ func _carry_seabed_salvage() -> void:
 ## How high the tide stands over the mud at a spot. Alongside the quay she's
 ## tied up hard and the dock was built to her deck, so nothing lifts there.
 func high_water_at(id: int) -> float:
-	return FLOAT_LEVEL if Sites.is_dock(id) else HIGH_WATER + Sites.deep(id)
+	return FLOAT_LEVEL if Sites.is_dock(id) or Sites.is_area(id) else HIGH_WATER + Sites.deep(id)
 
 
 func _update_water(delta: float = 0.0) -> void:
@@ -1753,7 +1788,7 @@ func _bury(s: SalvageScript, spot: Vector3, yaw: float) -> void:
 ## nobody has dug down to goes back under somewhere new; anything with a hook
 ## point showing stays put. The pieces of old Saltmere never move.
 func _refresh_salvage(rebury := false) -> void:
-	if Sites.is_dock(site):
+	if Sites.is_dock(site) or Sites.is_area(site):
 		return
 	_update_water()
 	if rebury:
@@ -1835,7 +1870,7 @@ func _pick_field_spot(used: Array[Vector3], kind: String, to_world: Transform3D,
 ## space) as soon as she comes near it, so the crew can see where it lies
 ## before they pick where to settle.
 func _seed_site(id: int) -> void:
-	if Sites.is_dock(id) or _site_salvage.has(str(id)) or (id == site and not sailing()):
+	if Sites.is_dock(id) or Sites.is_area(id) or _site_salvage.has(str(id)) or (id == site and not sailing()):
 		return
 	var list: Array = []
 	var used: Array[Vector3] = []
@@ -2644,7 +2679,7 @@ func local_interact() -> void:
 	if helm_id == me.peer_id:
 		rpc_id(1, "request_interact")
 		return
-	if crane.operator_id != me.peer_id and docked():
+	if crane.operator_id != me.peer_id and at_store():
 		var stand := targeted_stand(me)
 		if stand != "":
 			rpc_id(1, "request_buy", stand)
@@ -2786,6 +2821,8 @@ func request_interact() -> void:
 				_fx.rpc("bell", BELL_POS + Vector3(0.22, 0.1, 0))
 		elif docked():
 			_private_toast.rpc_id(id, "We're tied up at the dock. Nothing to dig here, sail out to a salvage spot first.")
+		elif at_area():
+			_private_toast.rpc_id(id, "No mud to dig out here, and the tide doesn't run this far out. %s" % _area_hint(site))
 		elif tide_state == "high":
 			start_draining()
 			_toast.rpc("%s rang the tide bell! DING DING DING" % who)
@@ -3259,17 +3296,22 @@ func _buyer_fx_pos() -> Vector3:
 func request_buy(track_id: String) -> void:
 	if not multiplayer.is_server():
 		return
-	if not docked():
+	if not at_store():
 		_private_toast.rpc_id(_sender(), "The shop's at the harbour dock. Sail there at high tide.")
+		return
+	if Upgrades.store_of(track_id) != "" and Upgrades.store_of(track_id) != Sites.store(site):
+		return
+	if bool(Upgrades.track(track_id).get("gun", false)) and not has_shotgun:
+		_private_toast.rpc_id(_sender(), "No shotgun to fit it to yet. There's one in the metal junk somewhere.")
 		return
 	if track_id.begins_with("town:"):
 		_fund_project(track_id.substr(5), _sender())
 		return
 	if track_id == "shells":
-		if not has_shotgun or shells >= SHELLS_MAX or money < SHELL_COST:
+		if not has_shotgun or shells >= shells_max() or money < SHELL_COST:
 			return
 		money -= SHELL_COST
-		shells = mini(shells + SHELL_PACK, SHELLS_MAX)
+		shells = mini(shells + SHELL_PACK, shells_max())
 		_toast.rpc("%s bought a box of shotgun shells (%d now)." % [Net.player_name(_sender()), shells])
 		_fx.rpc("buy", _buyer_fx_pos())
 		save_now(false)
@@ -3358,7 +3400,7 @@ func request_shoot(origin: Vector3, dir: Vector3) -> void:
 	if gun_holder != id or knocked.has(id):
 		return
 	var now := Time.get_ticks_msec()
-	if now - int(_last_shot_ms.get(id, 0)) < 600:
+	if now - int(_last_shot_ms.get(id, 0)) < int(gun_cooldown() * 1000.0) - 50:
 		return
 	_last_shot_ms[id] = now
 	if shells <= 0:
@@ -3368,7 +3410,7 @@ func request_shoot(origin: Vector3, dir: Vector3) -> void:
 	if shells == 0:
 		_private_toast.rpc_id(id, "That was your last shell. More at the harbour dock.")
 	_shot.rpc(id)
-	var whale_at := whale.ray_hit(origin, dir, SHOT_RANGE)
+	var whale_at := whale.ray_hit(origin, dir, gun_range())
 	if whale_at != Vector3.INF:
 		whale.toughness -= 1
 		if whale.toughness <= 0:
@@ -3376,7 +3418,7 @@ func request_shoot(origin: Vector3, dir: Vector3) -> void:
 		else:
 			_whale_flinch.rpc()
 	var before := gulls.alive_count()
-	var hits := gulls.shoot(origin, dir)
+	var hits := gulls.shoot(origin, dir, gun_range(), gun_spread())
 	for h in hits:
 		_gull_fx.rpc("killed", h, id)
 	if not hits.is_empty():
@@ -4276,6 +4318,8 @@ func _cast_off(who: String) -> void:
 		s.global_position = Vector3(0, -30, 0)
 	_site_salvage[str(site)] = left
 	_send_site_tells()
+	if Sites.is_area(site):
+		_clear_finds.rpc()
 	_wash_stragglers()
 	_toast.rpc("%s weighed anchor. We're under way!" % who)
 	_banner.rpc("UNDER WAY", "Steer with [A] [D], speed with [W] [S], [M] for the chart")
@@ -4345,7 +4389,7 @@ func _try_anchor(id: int) -> void:
 	if absf(boat_speed) > ANCHOR_MAX_SPEED:
 		_private_toast.rpc_id(id, "Too fast to drop the hook! Slow her down first [S].")
 		return
-	if d > Sites.ANCHOR_RADIUS or not Sites.is_dock(near):
+	if d > Sites.ANCHOR_RADIUS or not (Sites.is_dock(near) or Sites.is_area(near)):
 		# she just stops and rides to her chain; over a spot's flats the
 		# tide bell leaves her on the mud wherever she is
 		if d <= Sites.ANCHOR_RADIUS or _settle_block_reason().is_empty():
@@ -4691,6 +4735,8 @@ func _settle_block_reason() -> String:
 	var local := boat_pos - Sites.sea_pos(near)
 	if Sites.is_dock(near):
 		return "Not in the harbour! Sail out to a salvage spot, or [X] at the quay to tie up."
+	if Sites.is_area(near):
+		return "No mud to settle on out here. %s" % _area_hint(near)
 	if absf(local.x) > SETTLE_AREA.x or local.y < -SETTLE_AREA.y or local.y > SETTLE_AREA.y:
 		return "Too deep here: the tide won't leave her on the mud. Bring her in over the flats at %s (%d m off)." % [Sites.site_name(near), int(local.length())]
 	if not Sites.unlocked(near, hauls):
@@ -4734,7 +4780,7 @@ func _arrive_at(id: int, keep_pose := false) -> void:
 	sail_to = -1
 	moor_t = -1.0
 	if not keep_pose:
-		boat_pos = Sites.sea_pos(id) + Vector2(dock_offset() if Sites.is_dock(id) else 0.0, 0.0)
+		boat_pos = Sites.sea_pos(id) + Vector2(dock_offset() if Sites.has_quay(id) else 0.0, 0.0)
 		boat_yaw = 0.0
 	boat_speed = 0.0
 	throttle = 0
@@ -4766,8 +4812,13 @@ func _arrive_at(id: int, keep_pose := false) -> void:
 	var sub := str(info["blurb"])
 	if not waiting.is_empty():
 		sub = "Your half-dug salvage is right where you left it."
-	_banner.rpc("SETTLING ON THE MUD" if keep_pose else "DROPPED ANCHOR", "%s. %s" % [info["name"], sub])
-	if Sites.is_dock(site):
+	var title := "SETTLING ON THE MUD" if keep_pose else "DROPPED ANCHOR"
+	if Sites.has_quay(site) and not Sites.is_dock(site):
+		title = "TIED UP"
+	_banner.rpc(title, "%s. %s" % [info["name"], sub])
+	if Sites.is_area(site):
+		_arrive_at_area()
+	elif Sites.is_dock(site):
 		_refuel("The dockhand")
 		_toast.rpc("Tied up at the dock. Lower the ramp with the lever by the gangway and go shopping!" if vessel == VESSEL_BARGE else "Tied up at the quay. Step ashore and go shopping!")
 	elif not keep_pose:
@@ -4980,6 +5031,11 @@ func helm_state() -> Dictionary:
 		state["alert"] = "At the quay! " + ("[X] tie up" if absf(boat_speed) <= ANCHOR_MAX_SPEED else "Slow down [S] to tie up")
 		state["alert_chip"] = {"icon": "anchor", "keys": [["X", "Tie up"]]} if absf(boat_speed) <= ANCHOR_MAX_SPEED \
 			else {"icon": "anchor", "text": "At the quay", "keys": [["S", "Slow down"]]}
+	elif Sites.is_area(near) and near_local.length() <= Sites.ANCHOR_RADIUS:
+		var verb := "tie up at the jetty" if Sites.has_quay(near) else "drop anchor"
+		state["alert"] = "%s! " % Sites.site_name(near) + ("[X] %s" % verb if absf(boat_speed) <= ANCHOR_MAX_SPEED else "Slow down [S] to %s" % verb)
+		state["alert_chip"] = {"icon": "anchor", "keys": [["X", "Tie up" if Sites.has_quay(near) else "Drop anchor"]]} if absf(boat_speed) <= ANCHOR_MAX_SPEED \
+			else {"icon": "anchor", "text": Sites.site_name(near), "keys": [["S", "Slow down"]]}
 	elif not Sites.is_dock(near) and absf(near_local.x) <= SETTLE_AREA.x and absf(near_local.y) <= SETTLE_AREA.y:
 		state["alert"] = "Over the flats! " + ("Ring the tide bell to settle here" if absf(boat_speed) <= ANCHOR_MAX_SPEED else "Slow down [S], then ring the tide bell")
 		state["alert_chip"] = {"icon": "bell", "text": "Ring the bell to settle here"} if absf(boat_speed) <= ANCHOR_MAX_SPEED \
@@ -5195,7 +5251,9 @@ func _load_from_save() -> bool:
 	boat_pos = Sites.sea_pos(site)
 	boat_yaw = 0.0
 	var rest: Array = w.get("rest", [])
-	if rest.size() == 3 and not Sites.is_dock(site) and int(w.get("site", 0)) == site:
+	if Sites.has_quay(site) and not Sites.is_dock(site):
+		boat_pos += Vector2(dock_offset(), 0.0)
+	if rest.size() == 3 and not Sites.is_dock(site) and not Sites.is_area(site) and int(w.get("site", 0)) == site:
 		var off := Vector2(float(rest[0]), float(rest[1]))
 		if absf(off.x) <= SETTLE_AREA.x + 1.0 and absf(off.y) <= SETTLE_AREA.y + 1.0:
 			boat_pos += off
@@ -5371,6 +5429,9 @@ func _process(delta: float) -> void:
 	_update_radio(delta)
 	_animate_ramp(delta)
 	_update_store()
+	# finds at an island or dive spot lie in the spot's own space, and ride
+	# the swell with it
+	finds.transform = scenery.world_root.transform if at_area() else Transform3D.IDENTITY
 	var rects := PackedVector4Array()
 	var lid_info := PackedVector4Array()
 	for sv in salvage:
@@ -5633,7 +5694,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		if stand == "shells":
 			if not has_shotgun:
 				return "{lock|Find the shotgun first}"
-			if shells >= SHELLS_MAX:
+			if shells >= shells_max():
 				return "{shell|%d} {check|Full}" % shells
 			return "[E] Buy %d shells {coin|%s} {shell|%d}" % [SHELL_PACK, UIKit.cash(SHELL_COST), shells] if money >= SHELL_COST else "{lock|Shells} {coin|!%s}" % UIKit.cash(SHELL_COST)
 		if stand == "spare_sling" or stand == "spare_cable":
@@ -5860,7 +5921,7 @@ func request_boat_name(n: String) -> void:
 ## Small finds can be picked up at low tide, and on the quay any time while
 ## the crew is still working off their first boat.
 func finds_open() -> bool:
-	return tide_state == "low" or (vessel == VESSEL_NONE and docked())
+	return tide_state == "low" or (vessel == VESSEL_NONE and docked()) or at_area()
 
 
 ## How far her hull reaches from her middle when she noses into the shore.
@@ -6503,3 +6564,131 @@ func _curios_laid(laid: Array) -> void:
 		_finds_extra.append(e)
 		finds.add_dug_up(int(e[0]), e[1])
 	finds.settle(dig_field())
+
+
+# --- Islands and dive spots -----------------------------------------------------------
+
+var _area_visits := 0
+
+
+## What to do at an island or a dive spot, for the toasts.
+func _area_hint(id: int) -> String:
+	if Sites.kind(id) == "island":
+		return "Tie up at %s's jetty with [X], lower the gangplank and go ashore." % Sites.site_name(id)
+	return "Drop the hook over %s with [X], then over the side: [Ctrl] dives where you look." % Sites.site_name(id)
+
+
+## Host: she's tied up or anchored at an island or a dive spot. The shallows
+## and the deeps get their finds for this visit.
+func _arrive_at_area() -> void:
+	_area_visits += 1
+	var loot := SeaAreas.roll_loot(site, hash([site, tide_number, _area_visits, _rng.randi()]))
+	var list: Array = []
+	for e: Array in loot:
+		var k := FindsScript.kind_index(str(e[0]))
+		if k >= 0:
+			list.append([k, e[1]])
+	_area_loot.rpc(list)
+	if Sites.kind(site) == "island":
+		_toast.rpc("Tied up at %s. Lower the gangplank with the lever and step ashore. The shallows round the beach are worth a swim." % Sites.site_name(site))
+	else:
+		_toast.rpc("Anchored over %s. Over the side and dive [Ctrl]: the deeper you go, the better it gets. Mind your air!" % Sites.site_name(site))
+
+
+@rpc("authority", "call_local", "reliable")
+func _area_loot(list: Array) -> void:
+	_finds_seed = 0
+	_finds_count = 0
+	finds.field = null
+	finds.spawn(0, 0)
+	_finds_extra = list.duplicate()
+	for e in list:
+		finds.add_dug_up(int(e[0]), e[1])
+
+
+## Height of the sea's surface (with the swell) over a point in the scene.
+func water_surface_at(p: Vector3) -> float:
+	if scenery == null:
+		return water_level()
+	return scenery.water_at(p.x, p.z, _vis_pos, _vis_yaw, _water_level)
+
+
+func water_underside_material() -> Material:
+	var u := _tide_water.get_node_or_null("Underside") as MeshInstance3D
+	return u.material_override if u != null else null
+
+
+## Is this point (a sailor's head) in a pocket of air trapped in a wreck?
+func in_air_pocket(p: Vector3) -> bool:
+	if not at_area():
+		return false
+	var local: Vector3 = scenery.world_root.transform.affine_inverse() * p
+	for pocket: Array in SeaAreas.air_pockets(site):
+		if local.distance_to(pocket[0]) < float(pocket[1]):
+			return true
+	return false
+
+
+## How long a lungful lasts underwater (s), with the crew's diving kit.
+func breath_seconds() -> float:
+	return Upgrades.value("air", int(upgrades.get("air", 0)))
+
+
+## How fast a sailor swims (m/s), with fins.
+func swim_speed() -> float:
+	return Upgrades.value("fins", int(upgrades.get("fins", 0)))
+
+
+# --- Gannet Arms ----------------------------------------------------------------------
+
+## Where the stands go in an island shop (the spot's space): [where, which way it faces].
+const GUN_STANDS := [Vector3(52.6, SeaAreas.STORE_Y, 6.0), Vector3(52.6, SeaAreas.STORE_Y, 12.0),
+	Vector3(55.4, SeaAreas.STORE_Y, 6.0), Vector3(55.4, SeaAreas.STORE_Y, 12.0),
+	Vector3(58.0, SeaAreas.STORE_Y, 6.7), Vector3(58.0, SeaAreas.STORE_Y, 9.0), Vector3(58.0, SeaAreas.STORE_Y, 11.3)]
+
+
+## The stock on the stands at an island's shop: whatever tracks it sells, and
+## shells.
+func _build_area_stock(shop: String) -> void:
+	_store = Node3D.new()
+	_store.name = "StoreStock"
+	_store.set_meta("shop", shop)
+	add_child(_store)
+	_stands.clear()
+	var ids: Array[String] = []
+	for t in Upgrades.TRACKS:
+		if Upgrades.store_of(str(t["id"])) == shop:
+			ids.append(str(t["id"]))
+	if shop == "gunsmith":
+		ids.append("shells")
+	for i in mini(ids.size(), GUN_STANDS.size()):
+		var id := ids[i]
+		var spot: Vector3 = GUN_STANDS[i]
+		_store.add_child(_shop_stand(spot))
+		_store.add_child(Build.static_collider(Vector3(0.8, 0.9, 0.8), spot + Vector3(0, 0.45, 0)))
+		var tier := 1 if id == "shells" else _stand_tier(id)
+		var item := ShopItems.model(id, tier)
+		item.set_meta("tier", tier)
+		item.position = spot + Vector3(0, STAND_TOP, 0)
+		item.rotation.y = -PI / 2 + 0.3
+		item.name = "Item_" + id
+		_store.add_child(item)
+		_stands.append([id, spot, _stand_tag(spot), item])
+	_refresh_price_tags()
+
+
+func gun_range() -> float:
+	return Upgrades.value("gun_barrel", int(upgrades.get("gun_barrel", 0)))
+
+
+func gun_spread() -> float:
+	return Upgrades.value("gun_shot", int(upgrades.get("gun_shot", 0)))
+
+
+func gun_cooldown() -> float:
+	return Upgrades.value("gun_action", int(upgrades.get("gun_action", 0)))
+
+
+func shells_max() -> int:
+	return int(Upgrades.value("gun_belt", int(upgrades.get("gun_belt", 0))))
+

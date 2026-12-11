@@ -32,8 +32,44 @@ const KINDS := [
 	["a pirate's skull", 450, 2, "skull"],
 	# dock work, not salvage: never turns up in the mud and isn't a curio
 	["a crate of fish", 6, 0, "fishcrate"],
+	# out at the islands and dive spots only (never in the harbour mud): each
+	# place has its own (SeaAreas.TABLES)
+	["a scallop shell", 8, 0, "scallop"],
+	["a cowrie shell", 15, 0, "cowrie"],
+	["a queen conch", 60, 0, "conch"],
+	["a message in a bottle", 150, 0, "bottlemsg"],
+	["a drift crate", 45, 0, "driftcrate"],
+	["a coconut", 5, 0, "coconut"],
+	["a plastic bottle", 2, 0, "plasticbottle"],
+	["a lump of obsidian", 35, 0, "obsidian"],
+	["a little carved tiki", 220, 0, "tiki"],
+	["a fistful of shell casings", 12, 0, "casings"],
+	["a dog tag", 90, 0, "dogtag"],
+	["an ammo tin", 40, 0, "ammotin"],
+	["a tin helmet", 130, 0, "helmet"],
+	["a crushed drinks can", 1, 0, "can"],
+	["a bleach bottle", 2, 0, "bleach"],
+	["a lost flip-flop", 3, 0, "flipflop"],
+	["a pearl", 320, 0, "pearl"],
+	["a black pearl", 1600, 0, "blackpearl"],
+	["a cannonball", 70, 0, "cannonball"],
+	["a flintlock pistol", 900, 0, "flintlock"],
+	["a brass spyglass", 480, 0, "spyglass"],
+	["a gold bar", 6000, 0, "goldbar"],
+	["a brass porthole", 260, 0, "porthole"],
+	["a bottle of old rum", 140, 0, "rum"],
+	["a tin of ship's biscuits", 30, 0, "biscuits"],
+	["a sextant", 1100, 0, "sextant"],
+	["the captain's cap", 350, 0, "captcap"],
+	["a lump of coal", 2, 0, "coal"],
+	["a brass diving helmet", 3200, 0, "divehelmet"],
+	["a mariner's astrolabe", 9000, 0, "astrolabe"],
+	["a drowned phone", 25, 0, "phone"],
+	["a pair of sunglasses", 18, 0, "sunglasses"],
+	["a fishing reel", 55, 0, "reel"],
 ]
-const JOB_KINDS := 1
+## the dock jobs and everything after them aren't harbour curios
+const FIRST_NON_CURIO := "fishcrate"
 
 ## Kinds drawn from the ready-made model library: [model, size in metres]
 const KIT_MODELS := {
@@ -94,7 +130,7 @@ static func curio_count() -> int:
 
 
 static func kind_count() -> int:
-	return KINDS.size() - JOB_KINDS
+	return kind_index(FIRST_NON_CURIO)
 
 
 ## Index of a kind by its id, or -1.
@@ -338,6 +374,8 @@ static func model(kind: String) -> Node3D:
 	var custom := Props.custom_model("find_" + kind)
 	if custom != null:
 		return custom
+	if AreaFinds.has(kind):
+		return AreaFinds.model(kind)
 	if KIT_MODELS.has(kind):
 		var km: Array = KIT_MODELS[kind]
 		var holder := Node3D.new()

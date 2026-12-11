@@ -58,7 +58,32 @@ const TRACKS := [
 	{"id": "drone", "name": "Salvage Drones", "unit": "drones",
 		"desc": "Little bucket-copters that fly out at low tide, grab small finds and drop them in the crate. Upgrades carry more and fly faster.",
 		"base": 0, "requires": ["boat", 3, "the salvage barge"], "tiers": [[6500, "Bucket drone", 1], [15000, "Grabby claw (carries 3)", 1], [32000, "Second drone", 2], [65000, "Drone swarm", 4]]},
+	# Gannet Arms on Fort Gannet sells these ("store"), not the dock. The
+	# shotgun ones ("gun") need the shotgun found first.
+	{"id": "air", "name": "Diving Kit", "unit": "s of air", "store": "gunsmith",
+		"desc": "How long you can stay down. Navy surplus, all of it: a pony bottle on your belt, a frogman's rebreather, then twin tanks, long enough to get to the bottom of anything.",
+		"base": 15.0, "tiers": [[1600, "Pony bottle", 35.0], [5200, "Frogman's rebreather", 75.0], [14000, "Twin-tank scuba", 150.0]]},
+	{"id": "fins", "name": "Swim Fins", "unit": "m/s", "store": "gunsmith",
+		"desc": "How fast you swim. Rubber frogman's fins, then the long free-diving blades.",
+		"base": 2.6, "tiers": [[900, "Frogman's fins", 3.4], [3200, "Long blades", 4.3]]},
+	{"id": "gun_barrel", "name": "Shotgun Barrel", "unit": "m reach", "store": "gunsmith", "gun": true,
+		"desc": "How far the shotgun reaches. A longer barrel keeps the shot together further out.",
+		"base": 45.0, "tiers": [[1500, "Field barrel", 60.0], [4800, "Long Tom", 80.0]]},
+	{"id": "gun_shot", "name": "Heavier Shot", "unit": "x the spread", "store": "gunsmith", "gun": true,
+		"desc": "Bigger loads throw a wider pattern, so you hit what you're aiming at more often, and sometimes the one next to it.",
+		"base": 1.0, "tiers": [[1200, "Buckshot", 1.4], [4000, "Magnum buckshot", 1.9]]},
+	{"id": "gun_action", "name": "Faster Action", "unit": "s between shots", "store": "gunsmith", "gun": true,
+		"desc": "How soon you can fire again. A slicked-up pump, then a semi-auto conversion the sergeant swears is legal.",
+		"base": 0.6, "tiers": [[2000, "Slick pump", 0.42], [6500, "Semi-auto conversion", 0.25]]},
+	{"id": "gun_belt", "name": "Shell Belt", "unit": "shells", "store": "gunsmith", "gun": true,
+		"desc": "How many shells the crew can carry between them.",
+		"base": 40.0, "tiers": [[800, "Bandolier", 70.0], [2600, "Ammo crate", 120.0]]},
 ]
+
+
+## Which shop sells a track: "" for the dock's store, or the one named.
+static func store_of(id: String) -> String:
+	return str(track(id).get("store", ""))
 
 
 static func track(id: String) -> Dictionary:
@@ -125,4 +150,6 @@ static func format_value(id: String, v: float) -> String:
 	var unit: String = t.get("unit", "")
 	if absf(v - roundf(v)) < 0.01:
 		return "%d %s" % [int(roundf(v)), unit]
+	if absf(v * 10.0 - roundf(v * 10.0)) > 0.01:
+		return "%.2f %s" % [v, unit]
 	return "%.1f %s" % [v, unit]

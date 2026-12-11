@@ -543,8 +543,9 @@ func _sail_phase() -> void:
 					_finish(false, "didn't end up at the dock")
 					return
 				# upgrades, the spares and shells, then the Town Projects plaques and the storm season sign
-				if world._stands.size() != Upgrades.TRACKS.size() + world.STAND_EXTRAS.size() + Town.count() + 1:
-					_finish(false, "shop has %d stands for %d upgrades, spares, shells and the town board" % [world._stands.size(), Upgrades.TRACKS.size()])
+				var dock_tracks := Upgrades.TRACKS.filter(func(t: Dictionary) -> bool: return Upgrades.store_of(str(t["id"])) == "").size()
+				if world._stands.size() != dock_tracks + world.STAND_EXTRAS.size() + Town.count() + 1:
+					_finish(false, "shop has %d stands for %d upgrades, spares, shells and the town board" % [world._stands.size(), dock_tracks])
 					return
 				var bin_err := _check_rig_bin()
 				if not bin_err.is_empty():

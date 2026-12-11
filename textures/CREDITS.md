@@ -11,3 +11,11 @@ to 1K JPG.
 | stone_ | dark_rock |
 | mud_ | brown_mud_02 |
 | sand_ | damp_beach_sand |
+| grass_ | leafy_grass |
+| cliff_ | cliff_side |
+| concrete_ | chipped_concrete |
+| palmbark_ | palm_tree_bark |
+| thatch_ | thatch_roof_angled |
+| hullpaint_ | rusty_painted_metal |
+| beach_ | coast_sand_01 |
+| coralsand_ | coral_gravel |

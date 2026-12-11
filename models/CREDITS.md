@@ -24,6 +24,18 @@ Thanks, Kay!
 https://polyhaven.com - public domain (CC0). Normal and roughness maps dropped
 and roughness flattened so they sit with the rest of the art.
 
+- models/polyhaven/lambis_shell - Lambis Shell
+- models/polyhaven/wooden_crate_01 - Wooden Crate 01
+- models/polyhaven/ammo_box - Ammo Box
+- models/polyhaven/treasure_chest - Treasure Chest
+- models/polyhaven/cannon_01 - Cannon 01
+- models/polyhaven/bleach_bottle - Bleach Bottle
+- models/polyhaven/plastic_bottle_gallon - Plastic Bottle Gallon
+- models/polyhaven/old_military_crate - Old Military Crate
+- models/polyhaven/wooden_barrels_01 - Wooden Barrels 01
+- models/polyhaven/fern_02 - Fern 02
+- models/polyhaven/rock_face_01 - Rock Face 01
+- models/polyhaven/stone_fire_pit - Stone Fire Pit
 - models/polyhaven/rusted_spade_01 - Rusted Spade 01
 - models/polyhaven/lifebuoy - Lifebuoy
 - models/polyhaven/old_tyre - Old Tyre

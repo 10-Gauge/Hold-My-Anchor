@@ -59,6 +59,10 @@ func _run() -> void:
 	if "--city" in OS.get_cmdline_user_args():
 		await _city_only()
 		return
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--sea"):
+			await _sea_only(arg.trim_prefix("--sea").trim_prefix("="))
+			return
 	var loading: Control = load("res://scripts/ui/loading_screen.gd").new()
 	main.get("ui_layer").add_child(loading)
 	loading.set("progress", 0.6)
@@ -937,3 +941,62 @@ func _finds_sheet() -> void:
 		await _capture("finds_close_%d" % half)
 	root.queue_free()
 	await _wait(0.2)
+
+
+## The islands and dive spots: from the air, from the deck, ashore and under
+## the water. `only` picks one spot by id ("" for all of them).
+const SEA_SHOTS := {
+	7: [["air", Vector3(-50, 70, -95), Vector3(100, 2, 40)], ["deck", Vector3(-1.5, 4.2, -7), Vector3(60, 4, 25)],
+		["oasis", Vector3(78, 11, 14), Vector3(106, 3, 44)], ["beach", Vector3(34, 3.0, -16), Vector3(70, 3.5, 25)],
+		["shallows", Vector3(20, -0.6, -18), Vector3(40, -2.2, 10)]],
+	8: [["air", Vector3(-140, 140, -190), Vector3(190, 40, 40)], ["deck", Vector3(-1.5, 4.2, -7), Vector3(80, 20, 30)],
+		["village", Vector3(42, 7, -4), Vector3(88, 8, 30)], ["stair", Vector3(84, 8, 4), Vector3(116, 26, 36)],
+		["crater", Vector3(150, 105, -10), Vector3(190, 66, 40)]],
+	9: [["air", Vector3(-70, 70, -90), Vector3(118, 8, 34)], ["deck", Vector3(-1.5, 4.2, -7), Vector3(60, 8, 20)],
+		["store", Vector3(36, 4.2, -6), Vector3(54, 4, 9)], ["bunker", Vector3(98, 21, 12), Vector3(132, 18, 40)],
+		["store_inside", Vector3(54, 4.4, 9), Vector3(60, 3.6, 9)]],
+	10: [["from_deck", Vector3(-1.5, 4.2, -7), Vector3(4, -8, 52)], ["dive", Vector3(-6, -6, 26), Vector3(4, -12, 52)],
+		["hull_hole", Vector3(14, -12, 34), Vector3(16, -14, 50)], ["hold", Vector3(0, 0, 0), Vector3(0, 0, 0)],
+		["bridge", Vector3(-30, -3, 40), Vector3(-12, -5, 46)]],
+	11: [["rim", Vector3(-4, -7, 22), Vector3(6, -24, 52)], ["down", Vector3(10, -24, 46), Vector3(40, -44, 54)],
+		["floor", Vector3(30, -40, 50), Vector3(70, -42, 56)], ["air", Vector3(-30, 40, -40), Vector3(20, -30, 52)]],
+	12: [["from_deck", Vector3(-1.5, 4.2, -7), Vector3(0, -3, 50)], ["reef", Vector3(4, -2.2, 30), Vector3(6, -4.5, 70)],
+		["coral", Vector3(-20, -3.0, 60), Vector3(-6, -4.5, 80)], ["galleon", Vector3(-8, -8, 108), Vector3(-30, -13, 124)],
+		["dropoff", Vector3(20, -10, 130), Vector3(20, -22, 165)]],
+}
+
+
+func _sea_only(only: String) -> void:
+	main.call("_start_host")
+	await _wait(2.0)
+	var world: Node = main.get("world")
+	if world == null:
+		print("screenshot: world never started")
+		get_tree().quit(1)
+		return
+	var me = world.local_player()
+	if me != null:
+		me.visible = false
+	var cam := Camera3D.new()
+	cam.fov = 66
+	cam.far = 3000.0
+	world.add_child(cam)
+	cam.make_current()
+	var ids := SEA_SHOTS.keys()
+	if only != "":
+		ids = [int(only)]
+	for id in ids:
+		world._arrive_at(id)
+		await _wait(3.0)
+		for sh in SEA_SHOTS[id]:
+			var at: Vector3 = sh[1]
+			var look: Vector3 = sh[2]
+			if id == 10 and sh[0] == "hold":
+				at = SeaAreas.ship_to_site(Vector3(13.0, 3.0, -2.5))
+				look = SeaAreas.ship_to_site(Vector3(20.0, 2.0, 2.0))
+			cam.global_position = at
+			cam.look_at(look, Vector3.UP)
+			await _wait(0.8)
+			await _capture("sea_%d_%s" % [id, sh[0]])
+	get_tree().quit(0)
+
