@@ -20,14 +20,14 @@ const GRIP_R := 1.1
 ## top hand is, roll of the blade]. Camera space: x right, y up, -z ahead.
 ## The top hand stays down by the hip so the arms never come up in your face.
 const KEYS := [
-	[0.0, Vector3(0.42, -0.58, -1.1), Vector3(0.3, -0.62, -0.08), 0.0],
+	[0.0, Vector3(0.45, -0.36, -1.05), Vector3(0.32, -0.52, -0.1), 0.0],
 	[0.18, Vector3(0.3, -0.12, -1.0), Vector3(0.26, -0.48, -0.12), -0.1],
 	[0.3, "aim", Vector3(0.2, -0.5, -0.28), 0.0],
 	[0.44, "pry", Vector3(0.22, -0.78, -0.18), 0.05],
 	[0.6, Vector3(0.12, -0.32, -0.98), Vector3(0.2, -0.64, -0.1), 0.1],
 	[0.72, Vector3(-0.45, -0.18, -0.85), Vector3(0.06, -0.56, -0.14), 1.1],
 	[0.82, Vector3(-0.08, -0.45, -1.0), Vector3(0.2, -0.6, -0.1), 0.5],
-	[1.0, Vector3(0.42, -0.58, -1.1), Vector3(0.3, -0.62, -0.08), 0.0],
+	[1.0, Vector3(0.45, -0.36, -1.05), Vector3(0.32, -0.52, -0.1), 0.0],
 ]
 
 ## radius and place of each lump in the clod on the blade
@@ -71,12 +71,12 @@ func build(skin: Color, sleeve: Color) -> void:
 	# a wet clod that rides the blade from the pry to the toss
 	_clod = Node3D.new()
 	var mud := StandardMaterial3D.new()
-	mud.albedo_color = Color(0.36, 0.27, 0.19)
-	mud.roughness = 0.35
+	mud.albedo_color = Color(0.5, 0.38, 0.27)
+	mud.roughness = 0.55
 	var tex := Build.texture("mud", "albedo")
 	if tex != null:
 		mud.albedo_texture = tex
-		mud.albedo_color = Color(0.62, 0.52, 0.44)
+		mud.albedo_color = Color(0.95, 0.82, 0.7)
 		mud.uv1_triplanar = true
 		mud.uv1_scale = Vector3.ONE * 2.0
 	for e in CLOD_LUMPS:
@@ -89,7 +89,7 @@ func build(skin: Color, sleeve: Color) -> void:
 		lump.mesh = sm
 		lump.material_override = mud
 		var r: float = e[0]
-		lump.scale = Vector3(r * 1.3, r * 0.75, r)
+		lump.scale = Vector3(r * 1.6, r * 0.55, r * 1.3)
 		lump.position = e[1]
 		_clod.add_child(lump)
 	_clod.visible = false
