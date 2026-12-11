@@ -848,9 +848,12 @@ func _build_wheelhouse(barge: Node3D) -> void:
 	var cut := Build.static_collider(Vector3(cut_a.distance_to(cut_b), WALL_H, 0.12), HOUSE_CENTER + (cut_a + cut_b) * 0.5 + Vector3(0, WALL_H * 0.5, 0))
 	cut.rotation.y = -atan2(cut_b.z - cut_a.z, cut_b.x - cut_a.x)
 	barge.add_child(cut)
-	# curio shelves: across the stern, then round the corner to port
+	# the curio cabinet: along the port wall, across the corner, then the stern
 	barge.add_child(Build.static_collider(Vector3(1.75, 2.2, 0.36), HOUSE_CENTER + Vector3(-0.82, 1.1, -hz + 0.22)))
 	barge.add_child(Build.static_collider(Vector3(0.36, 2.2, 1.05), HOUSE_CENTER + Vector3(-hx + 0.22, 1.1, -1.27)))
+	var cabinet_corner := Build.static_collider(Vector3(0.46, 2.2, 0.3), HOUSE_CENTER + Vector3(-1.31, 1.1, -1.76))
+	cabinet_corner.rotation.y = PI / 4
+	barge.add_child(cabinet_corner)
 	# chart table
 	barge.add_child(Build.static_collider(Vector3(0.7, 0.98, 1.1), HOUSE_CENTER + Vector3(-hx + 0.4, 0.49, -0.13)))
 	# door frame and an open door swung back against the wall
