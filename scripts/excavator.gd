@@ -41,6 +41,7 @@ var _ramp_body: StaticBody3D
 var _gate: Node3D
 var _gate_body: StaticBody3D
 var _gate_state := -1
+var _bodies: Array[AnimatableBody3D] = []
 var _tracks_mat: StandardMaterial3D
 var _track_scroll := 0.0
 var _dug_this_scoop := false
@@ -58,6 +59,12 @@ const STEEL := Color(0.45, 0.46, 0.47)
 func _ready() -> void:
 	_build_model()
 	_build_ramp()
+	# tracks and upper works, but not the arm: that's always on the go
+	_bodies = [
+		Solid.moving(self, Solid.hulls(Solid.faces(_model, true, ["House", "Boom"]))),
+		Solid.moving(_house, Solid.hulls(Solid.faces(_house, false, ["Boom"]), Vector3i(1, 2, 1))),
+	]
+	_set_bodies(false)
 	visible = false
 
 
@@ -124,6 +131,7 @@ func _build_model() -> void:
 
 	# upper works on a slew ring
 	_house = Node3D.new()
+	_house.name = "House"
 	_house.position.y = 0.58
 	_model.add_child(_house)
 	var ring := Build.cylinder_mesh(0.5, 0.1, DARK, 20)
@@ -203,6 +211,7 @@ func _build_model() -> void:
 
 	# boom, stick and bucket off the front right of the house
 	_boom = Node3D.new()
+	_boom.name = "Boom"
 	_boom.position = Vector3(0.3, 0.42, 0.75)
 	_house.add_child(_boom)
 	var boom_a := Build.box_mesh(Vector3(0.2, 0.26, 1.2), YELLOW)
@@ -386,8 +395,14 @@ func set_owned(on: bool) -> void:
 		return
 	owned = on
 	visible = on
+	_set_bodies(on)
 	if on:
 		park()
+
+
+func _set_bodies(on: bool) -> void:
+	for b in _bodies:
+		b.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
 
 
 func park() -> void:

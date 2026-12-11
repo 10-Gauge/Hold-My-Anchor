@@ -23,6 +23,7 @@ const MAST_HEIGHT := 6.0
 const BOOM_MIN := 4.0
 const BOOM_MAX := 12.0  # standard boom; the bigger barge upgrades lengthen it
 const ROPE_MIN := 0.8
+const ROPE_MIN_EYE := 1.3  # hooked straight onto a load's eye
 const ROPE_MAX := 14.0
 const SWING_SPEED := 0.55    # rad/s
 const BOOM_SPEED := 2.0      # m/s
@@ -133,6 +134,7 @@ var _rope_draw: MultiMeshInstance3D
 var _block_take := 0.0
 var _block_set := false
 var _hook_visual: Node3D
+var _hook_outline := PackedVector3Array()  # the steel's outermost points
 var _swivel := Vector3.BACK
 var _lie := Vector3.RIGHT
 var _tilt := 0.0
@@ -319,6 +321,7 @@ func _ready() -> void:
 	_hook_coat.shader = StressShader
 	for part in _hook_visual.find_children("*", "MeshInstance3D", true, false):
 		_hook_meshes.append(part as MeshInstance3D)
+	_hook_outline = Solid.hulls(Solid.faces(_hook_visual))[0].points
 	var shape := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
 	sphere.radius = 0.3
@@ -475,6 +478,12 @@ func heel_loads() -> Array:
 	return out
 
 
+## How far up the winch can wind it. With a single eye the block and ring ride
+## above the load, and need the room under the boom's tip.
+func _rope_min() -> float:
+	return ROPE_MIN_EYE if attached != null and (attached.get("rigged") as Array).size() == 1 else ROPE_MIN
+
+
 ## Where the rope meets the hook block (it hangs in line with the rope).
 func hook_top() -> Vector3:
 	return hook.global_position + _rope_dir() * HOOK_TOP
@@ -495,6 +504,14 @@ func _orient_hook(delta: float, pts: Array, eyes: Array, slack: float) -> void:
 		facing = Rigging.long_way(pts)
 		if facing.dot(_swivel) < 0.0:
 			facing = -facing
+	elif attached != null and eyes.size() == 1:
+		# square to the eye, so the ring between them runs through its hole
+		var hole: Vector3 = (eyes[0][0] as Transform3D).basis.z
+		hole.y = 0.0
+		if hole.length_squared() > 0.04:
+			facing = hole.normalized()
+			if facing.dot(_swivel) < 0.0:
+				facing = -facing
 	_swivel = _swivel.lerp(facing, 1.0 - exp(-8.0 * delta))
 	_swivel = _swivel.normalized() if _swivel.length_squared() > 0.01 else facing
 
@@ -519,7 +536,8 @@ func _orient_hook(delta: float, pts: Array, eyes: Array, slack: float) -> void:
 				over_by = minf(over_by, atan2((eye - at).dot(_lie), maxf(rise, 0.0)))
 	_tilt = lerpf(_tilt, over_by, 1.0 - exp(-5.0 * delta))
 
-	var y := _rope_dir()
+	# lying down, it's the ground it's square to and not the rope
+	var y := _rope_dir().lerp(Vector3.UP, clampf(_tilt, 0.0, 1.0)).normalized()
 	var x := y.cross(_swivel)
 	if x.length_squared() < 0.0001:
 		x = y.cross(Vector3.UP)
@@ -535,17 +553,16 @@ func _orient_hook(delta: float, pts: Array, eyes: Array, slack: float) -> void:
 	var sat := clampf(slack / 0.15, 0.0, 1.0)
 	if loose and sat > 0.0 and at.y + HOOK_LOW.y < _env.ceiling:
 		var room := INF
-		for i in 16:
-			# corners, and a couple of spots along each edge between them
-			var corner := at + b * Vector3(
-				HOOK_LOW.x if (i & 1) == 0 else HOOK_HIGH.x,
-				lerpf(HOOK_LOW.y, HOOK_HIGH.y, (i >> 2) / 3.0),
-				HOOK_LOW.z if (i & 2) == 0 else HOOK_HIGH.z)
-			room = minf(room, corner.y - _env.support_y(corner))
+		for p in Transform3D(b, at) * _hook_outline:
+			# nothing this far up is what it's resting on
+			if p.y - at.y < 0.3:
+				room = minf(room, p.y - _env.support_y(p))
 		if room < 0.0:
 			at.y -= room * sat
 		else:
 			at.y -= minf(room, 0.3) * sat * clampf(_tilt / 0.5, 0.0, 1.0)
+	if not loose and eyes.size() == 1:
+		at = Rigging.hook_over(eyes[0], b)
 	_hook_visual.global_transform = Transform3D(b, at)
 
 
@@ -749,6 +766,11 @@ func _fit_colliders() -> void:
 	mast.add_child(shape)
 	mast.position = Vector3(0, 0.6 + column.height * 0.5, 0)
 	add_child(mast)
+	# and the cab, which swings round with the jib
+	var cab := turret.get_node("Cab") as Node3D
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.44, 2.0, 1.7)
+	Solid.moving(cab, [box]).position = Vector3(0, 1.04, 0)
 
 
 func _build_cab(steel: Color, dark: Color) -> void:
@@ -1339,7 +1361,7 @@ func server_step(delta: float) -> void:
 		_trip_t -= delta
 		reel = minf(reel, 0.0)
 	# wound right up, there's nothing left for the winch to pull
-	var pulling := reel > 0.0 and rope_length > ROPE_MIN + 0.01
+	var pulling := reel > 0.0 and rope_length > _rope_min() + 0.01
 	stalled = pulling and tension_kg > minf(rated_kg(), sling_limit_kg)
 	if stalled:
 		if tension_kg > minf(capacity_kg, sling_limit_kg):
@@ -1349,7 +1371,7 @@ func server_step(delta: float) -> void:
 			# inside what the gear takes but off the load chart this far out:
 			# the limiter just holds the winch
 			reel = 0.0
-	rope_length = clampf(rope_length - reel * winch_speed * delta, ROPE_MIN, ROPE_MAX)
+	rope_length = clampf(rope_length - reel * winch_speed * delta, _rope_min(), ROPE_MAX)
 
 	_apply_turret()
 	_update_env()
@@ -1515,7 +1537,7 @@ func sling_parted() -> void:
 	_trip_t = SNAP_TRIP_SECONDS
 	_felt_kg = 0.0
 	if attached != null and attached.has_method("hook_position_global"):
-		rope_length = clampf(maxf(rope_length, tip_global().distance_to(attached.call("hook_position_global"))), ROPE_MIN, ROPE_MAX)
+		rope_length = clampf(maxf(rope_length, tip_global().distance_to(attached.call("hook_position_global"))), _rope_min(), ROPE_MAX)
 	else:
 		# nothing on it any more: the hook jumps
 		hook.linear_velocity = Vector3(randf_range(-1.5, 1.5), 4.0, randf_range(-1.5, 1.5))
@@ -1868,6 +1890,8 @@ func _process(delta: float) -> void:
 	# easing the block's share of the length in and out keeps the rope from
 	# jumping the moment a load goes on or comes off
 	var take := HOOK_TOP if attached != null else 0.0
+	if eyes.size() == 1:
+		take += (_hook_visual.global_position - hook.global_position).dot(_rope_dir())
 	_block_take = move_toward(_block_take, take, 2.5 * delta) if _block_set else take
 	_block_set = true
 	_step_whip(delta)

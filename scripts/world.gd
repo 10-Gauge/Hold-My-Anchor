@@ -4248,7 +4248,7 @@ func _salvage_from_dict(s: SalvageScript, d: Dictionary) -> void:
 	s.buried = bool(d.get("buried", true))
 	s.preset_dig(float(d.get("dig", 0.0)), int(d.get("mask", -1)))
 	s.slop_kg = 0.0 if s.buried else float(d.get("slop", 0.0))
-	s.mass = s.dry_mass + s.slop_kg
+	s.weigh(s.dry_mass + s.slop_kg)
 	s.freeze = s.buried
 	if not on_deck(s.global_position):
 		s.global_transform = scenery.rock * s.global_transform
