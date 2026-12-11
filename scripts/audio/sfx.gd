@@ -484,6 +484,47 @@ func _build_all() -> void:
 	_normalize(groan, 0.7)
 	_streams["groan"] = _to_wav(groan)
 
+	# ramp gear: an electric winch motor spinning up, hydraulic hiss, the
+	# chain ratcheting through the gearbox, then a heavy clank as it stops
+	var ramp := _buf(2.3)
+	var mph := 0.0
+	for i in ramp.size():
+		var t := float(i) / RATE
+		var run := minf(1.0, t / 0.25) * clampf((1.95 - t) / 0.15, 0.0, 1.0)
+		mph += TAU_F * (48.0 + 14.0 * minf(1.0, t / 0.4)) / RATE
+		var saw := fmod(mph / TAU_F, 1.0) * 2.0 - 1.0
+		ramp[i] = (saw * 0.6 + sin(mph * 3.0) * 0.25 + sin(mph * 7.0) * 0.1) * run
+	_lowpass(ramp, 900.0)
+	var hiss := _buf(2.3)
+	for i in hiss.size():
+		var t := float(i) / RATE
+		hiss[i] = _noise() * minf(1.0, t / 0.3) * clampf((1.95 - t) / 0.2, 0.0, 1.0)
+	_bandpass(hiss, 2600.0, 0.8)
+	_mix(ramp, hiss, 0.25)
+	var tick_t := 0.12
+	while tick_t < 1.85:
+		var tick := _partials(0.05, [[1650.0 + _rng.randf_range(-120.0, 120.0), 1.0, 90.0], [2900.0, 0.4, 120.0]])
+		_mix(ramp, tick, 0.22, int(tick_t * RATE))
+		tick_t += 0.085
+	var stop := _partials(0.4, [[92.0, 1.0, 10.0], [231.0, 0.7, 14.0], [610.0, 0.4, 22.0], [1270.0, 0.25, 30.0]])
+	_mix(stop, _noise_burst(0.06, 70.0, 2500.0), 0.7)
+	_mix(ramp, stop, 1.3, int(1.9 * RATE))
+	_normalize(ramp, 0.8)
+	_streams["ramp_motor"] = _to_wav(ramp)
+
+	# a big lever: the latch pin clicks out, the handle swings, and it seats
+	# with a solid metal clack
+	var lever := _buf(0.55)
+	_mix(lever, _partials(0.06, [[2400.0, 1.0, 80.0], [3700.0, 0.5, 110.0]]), 0.6)
+	var swing := _noise_burst(0.2, 12.0, 1400.0, 0.03)
+	_bandpass(swing, 700.0, 1.2)
+	_mix(lever, swing, 0.35, int(0.05 * RATE))
+	var seat := _partials(0.3, [[176.0, 1.0, 16.0], [455.0, 0.7, 22.0], [1180.0, 0.45, 35.0], [2210.0, 0.3, 50.0]])
+	_mix(seat, _noise_burst(0.03, 90.0, 4000.0), 0.6)
+	_mix(lever, seat, 1.0, int(0.22 * RATE))
+	_normalize(lever, 0.75)
+	_streams["lever"] = _to_wav(lever)
+
 	# gull
 	var gull := _buf(0.7)
 	for rep in 2:

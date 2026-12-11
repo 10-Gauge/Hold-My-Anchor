@@ -1993,9 +1993,9 @@ func _fx(kind: String, pos: Vector3) -> void:
 			Sfx.play("thud", pos, 0.0)
 			_shake_near(pos, 0.6)
 		"ramp":
-			Sfx.play("clunk", pos, -2.0)
-			Sfx.play("chain", Vector3(BARGE_SIZE.x * 0.5 + 2.0, DECK_Y, 0), 0.0)
-			Sfx.play("groan", Vector3(BARGE_SIZE.x * 0.5 + 2.0, DECK_Y, 0), -6.0)
+			Sfx.play("lever", pos, -1.0, 0.04)
+			get_tree().create_timer(0.25).timeout.connect(func() -> void:
+				Sfx.play("ramp_motor", Vector3(BARGE_SIZE.x * 0.5 + 1.0, DECK_Y + 0.5, 0), 0.0, 0.03))
 
 
 @rpc("authority", "call_local", "reliable")
@@ -2940,7 +2940,8 @@ static func bearing_deg(dir: Vector2) -> int:
 
 func helm_readout() -> String:
 	var lines := PackedStringArray([
-		"HELM   [A] [D] steer   [W] [S] telegraph   [X] drop anchor   [M] chart   [E] let go of the wheel",
+		"HELM      [A] [D] steer     [W] [S] engine telegraph     [X] drop anchor",
+		"[M] sea chart     [E] let go of the wheel",
 	])
 	var heading := bearing_deg(Vector2(sin(_vis_yaw), cos(_vis_yaw)))
 	var knots := absf(boat_speed) * 1.944
@@ -3350,7 +3351,8 @@ func _update_hud() -> void:
 		hud.set_crane(helm_readout(), false)
 	elif crane.operator_id == my_id:
 		var lines := PackedStringArray([
-			"CRANE   [A] [D] swing   [W] [S] boom   [R] raise hook   [F] lower hook   [X] let go   [E] climb out",
+			"CRANE      [A] [D] swing     [W] [S] boom     [R] raise hook     [F] lower hook",
+			"[X] let go of the load     [E] climb out",
 			"Load %.1f t / %.1f t    Boom %.1f m    Rope %.1f m" % [crane.tension_kg / 1000.0, minf(crane.capacity_kg, _sling_limit()) / 1000.0, crane.boom_length, crane.rope_length],
 		])
 		var hauling := crane.attached as SalvageScript

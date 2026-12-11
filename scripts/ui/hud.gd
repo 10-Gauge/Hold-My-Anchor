@@ -22,6 +22,7 @@ var _tip_body: Label
 var _tip_price: Label
 var _hint_panel: PanelContainer
 var _crane_panel: PanelContainer
+const CRANE_FONT := 23
 var _crane_label: RichTextLabel
 var _signal: Label
 var _toasts: VBoxContainer
@@ -189,13 +190,14 @@ func _ready() -> void:
 	_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hint_row.add_child(_hint)
 
-	# crane readout, bottom left
+	# crane and helm controls, front and centre above the prompt
 	_crane_panel = _pill()
-	_crane_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_crane_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_crane_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_crane_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_crane_panel.position += Vector2(20, -20)
+	_crane_panel.position.y -= 104
 	add_child(_crane_panel)
-	_crane_label = _rich(16)
+	_crane_label = _rich(CRANE_FONT)
 	_crane_panel.add_child(_crane_label)
 
 	# bag, bottom right
@@ -516,7 +518,7 @@ func _set_rich(r: RichTextLabel, text: String, font_size: int) -> void:
 
 
 func set_crane(text: String, stalled: bool) -> void:
-	_set_rich(_crane_label, text, 16)
+	_set_rich(_crane_label, text, CRANE_FONT)
 	_crane_panel.visible = not text.is_empty()
 	_crane_label.add_theme_color_override("default_color", Color(1, 0.55, 0.45) if stalled else UIKit.TEXT)
 

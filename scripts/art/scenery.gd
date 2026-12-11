@@ -665,24 +665,39 @@ func _build_bunting(barge: Node3D) -> void:
 	pennant.position = top + Vector3(0, -0.2, 0.3)
 	barge.add_child(pennant)
 	_flags.append(pennant)
+	# the lines run out to tall flag poles at the rail corners, well over
+	# everyone's heads, and the flags hang off the line itself
 	var ends := [
-		Vector3(-4.9, DECK_Y + 0.85, -7.9), Vector3(4.9, DECK_Y + 0.85, -7.9),
-		Vector3(-4.9, DECK_Y + 0.85, 7.9), Vector3(4.9, DECK_Y + 0.85, 7.9),
+		Vector3(-4.85, DECK_Y + 2.7, -7.85), Vector3(4.85, DECK_Y + 2.7, -7.85),
+		Vector3(-4.85, DECK_Y + 2.7, 7.85), Vector3(4.85, DECK_Y + 2.7, 7.85),
 	]
 	var colors := [Color(0.95, 0.25, 0.2), Color(1.0, 0.8, 0.15), Color(0.2, 0.55, 0.95), Color(0.3, 0.8, 0.35), Color(0.98, 0.98, 0.95)]
 	var k := 0
 	for e in ends:
+		var corner_pole := Build.cylinder_mesh(0.035, 2.75, Color(0.9, 0.88, 0.82), 6)
+		corner_pole.position = Vector3(e.x, DECK_Y + 1.375, e.z)
+		barge.add_child(corner_pole)
 		var a: Vector3 = top
 		var b: Vector3 = e
 		var length := a.distance_to(b)
 		var n := int(length / 0.55)
-		for i in range(1, n):
-			var t := float(i) / n
+		var sag := func(t: float) -> Vector3:
 			var p := a.lerp(b, t)
-			p.y -= sin(t * PI) * length * 0.07  # sag
+			p.y -= sin(t * PI) * length * 0.035
+			return p
+		var dir := b - a
+		for i in range(0, n):
+			var p0: Vector3 = sag.call(float(i) / n)
+			var p1: Vector3 = sag.call(float(i + 1) / n)
+			var seg := Build.cylinder_mesh(0.008, 1.0, Color(0.9, 0.9, 0.85), 4)
+			var up := (p1 - p0).normalized()
+			var side := up.cross(Vector3.RIGHT if absf(up.x) < 0.9 else Vector3.FORWARD).normalized()
+			seg.transform = Transform3D(Basis(side, up * p0.distance_to(p1), side.cross(up)), (p0 + p1) * 0.5)
+			barge.add_child(seg)
+			if i == 0:
+				continue
 			var flag := Node3D.new()
-			flag.position = p
-			var dir := (b - a)
+			flag.position = p0
 			flag.rotation.y = atan2(dir.x, dir.z)
 			barge.add_child(flag)
 			var tri := MeshInstance3D.new()
@@ -696,10 +711,6 @@ func _build_bunting(barge: Node3D) -> void:
 			flag.add_child(tri)
 			_flags.append(flag)
 			k += 1
-		var line := Build.cylinder_mesh(0.008, length, Color(0.9, 0.9, 0.85), 4)
-		line.position = (a + b) * 0.5 - Vector3(0, length * 0.045, 0)
-		line.basis = Basis(Quaternion(Vector3.UP, (b - a).normalized()))
-		barge.add_child(line)
 
 
 ## Walk-in wheelhouse: glass all round so whoever's at the wheel can see where
