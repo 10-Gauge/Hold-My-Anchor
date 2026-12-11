@@ -333,6 +333,7 @@ var broken_slings := 0
 var spare_slings := 0
 var spare_cables := 0
 var rig_bin: RigBin
+var _early_bell_ms := -100000  # host: when the bell was first rung to end low tide early
 var _spare_reel_due := false  # host: the cable that's parted is being replaced out of the bin
 var _creak_cd := 0.0
 var _said_ms: Dictionary = {}  # host: peer -> when they last shouted something
@@ -2303,7 +2304,16 @@ func request_interact() -> void:
 			_toast.rpc("%s rang the tide bell! DING DING DING" % who)
 			_fx.rpc("bell", BELL_POS + Vector3(0.22, 0.1, 0))
 		elif tide_state == "low":
-			_private_toast.rpc_id(id, "The tide's already out. Get haulin'!")
+			# twice in a few seconds calls the sea back in early
+			var now := Time.get_ticks_msec()
+			if now - _early_bell_ms < 5000:
+				_early_bell_ms = 0
+				tide_time_left = 0.01
+				_toast.rpc("%s rang the bell again: calling the tide in early!" % who)
+				_fx.rpc("bell", BELL_POS + Vector3(0.22, 0.1, 0))
+			else:
+				_early_bell_ms = now
+				_private_toast.rpc_id(id, "Done out here? Ring it again to bring the tide in early.")
 		return
 
 	if whale.active and not whale.leaving and whale._skin_distance(p.global_position) < 2.5:
@@ -4918,6 +4928,8 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	if near_bell(hand):
 		if tide_state == "high":
 			return "[E] Ring the tide bell (start low tide)"
+		if tide_state == "low":
+			return "[E] Ring the tide bell twice to bring the tide in early"
 		return "The tide bell. Ring it at high tide to send the sea out."
 	if hand.distance_to(crane.hook.global_position) <= HOOK_REACH:
 		if crane.attached != null:
