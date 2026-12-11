@@ -303,6 +303,7 @@ func _use_custom_barge(barge: Node3D, planks: Node3D) -> bool:
 	var model := hull.get_child(0) as Node3D
 	var rail := model.find_child("BowRail", true, false) as Node3D
 	if rail != null:
+		rail.owner = null
 		rail.get_parent().remove_child(rail)
 		bow_rail.add_child(rail)
 	barge.add_child(hull)

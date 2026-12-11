@@ -344,6 +344,7 @@ static func ships_wheel() -> Node3D:
 			var pivot := Node3D.new()
 			pivot.name = "Wheel"
 			pivot.transform = model.transform * to_model
+			spin.owner = null
 			spin.get_parent().remove_child(spin)
 			spin.transform = Transform3D.IDENTITY
 			pivot.add_child(spin)

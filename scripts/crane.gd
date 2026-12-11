@@ -338,6 +338,7 @@ func _use_custom_model() -> void:
 			if c.has_meta("shell") and c is GeometryInstance3D:
 				(c as GeometryInstance3D).visible = false
 	# base stays on the deck, the upper works turn with our turret
+	c_turret.owner = null
 	body.remove_child(c_turret)
 	c_turret.position = Vector3.ZERO
 	turret.add_child(c_turret)
