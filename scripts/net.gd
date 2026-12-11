@@ -41,6 +41,7 @@ var _steam_pending := ""  # "host" or "join" while a lobby is being sorted out
 
 
 func _ready() -> void:
+	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connection_failed)
@@ -139,6 +140,7 @@ func _make_entry(player_name_in: String, index: int) -> Dictionary:
 
 
 func _on_connected_to_server() -> void:
+	SteamLink.joined()
 	session_started.emit()
 	_register.rpc_id(1, local_name)
 
@@ -155,6 +157,10 @@ func _on_server_disconnected() -> void:
 	crew_ready = false
 	SteamLink.leave()
 	session_ended.emit("The host pulled up anchor.")
+
+
+func _on_peer_connected(id: int) -> void:
+	print("Net: peer %d connected" % id)
 
 
 func _on_peer_disconnected(id: int) -> void:

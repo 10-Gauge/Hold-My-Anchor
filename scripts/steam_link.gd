@@ -31,6 +31,9 @@ var init_message := "Steam not started"
 var _steam: Object
 var _hosting := false
 var _launch_lobby := 0
+## seconds left for a join to answer before we give up on it
+const JOIN_TIMEOUT := 25.0
+var _join_t := 0.0
 
 
 func _ready() -> void:
@@ -58,6 +61,10 @@ func _ready() -> void:
 	_steam.connect("lobby_created", _on_lobby_created)
 	_steam.connect("lobby_joined", _on_lobby_joined)
 	_steam.connect("join_requested", _on_join_requested)
+	# warm up the relay network now so the first connection isn't left waiting on it
+	if _steam.has_method("initRelayNetworkAccess"):
+		_steam.call("initRelayNetworkAccess")
+	print("Steam: ready as %s (%d), app %d" % [persona, my_id, APP_ID])
 	if _launch_lobby == 0:
 		# launched from a friend's "Join Game" while the game was closed
 		var line := str(_steam.call("getLaunchCommandLine")) if _steam.has_method("getLaunchCommandLine") else ""
@@ -70,6 +77,12 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if available:
 		_steam.call("run_callbacks")
+	if _join_t > 0.0:
+		_join_t -= _delta
+		if _join_t <= 0.0:
+			print("Steam: join timed out (lobby %d)" % lobby_id)
+			leave()
+			lobby_failed.emit("No answer from the host's barge. Both of you restart the game and try again; if it keeps happening, the host can invite you from the Esc menu.")
 
 
 ## A lobby id the game was launched to join, once. 0 if none.
@@ -92,6 +105,8 @@ func join_lobby(id: int) -> void:
 		lobby_failed.emit("Steam isn't running.")
 		return
 	_hosting = false
+	print("Steam: joining lobby %d" % id)
+	_join_t = JOIN_TIMEOUT
 	_steam.call("joinLobby", id)
 
 
@@ -131,6 +146,11 @@ func friends_at_sea() -> Array:
 	return out
 
 
+## The host's answered: stop the join clock.
+func joined() -> void:
+	_join_t = 0.0
+
+
 func _on_lobby_created(result: int, id: int) -> void:
 	if result != RESULT_OK:
 		_hosting = false
@@ -144,6 +164,7 @@ func _on_lobby_created(result: int, id: int) -> void:
 	_steam.call("setRichPresence", "status", "Salvaging the flats")
 	var peer: MultiplayerPeer = ClassDB.instantiate("SteamMultiplayerPeer")
 	var err: int = peer.call("host_with_lobby", id)
+	print("Steam: hosting lobby %d -> %d" % [id, err])
 	if err != OK:
 		leave()
 		lobby_failed.emit("Couldn't host on Steam (error %d)." % err)
@@ -152,15 +173,19 @@ func _on_lobby_created(result: int, id: int) -> void:
 
 
 func _on_lobby_joined(id: int, _permissions: int, _locked: bool, response: int) -> void:
+	print("Steam: lobby_joined %d response %d hosting %s" % [id, response, _hosting])
 	if _hosting:
 		return  # our own lobby: the host side carries on in _on_lobby_created
 	if response != ENTER_SUCCESS:
+		_join_t = 0.0
 		lobby_failed.emit("Couldn't get aboard (the crew may be full, or gone).")
 		return
 	lobby_id = id
 	var peer: MultiplayerPeer = ClassDB.instantiate("SteamMultiplayerPeer")
 	var err: int = peer.call("connect_to_lobby", id)
+	print("Steam: connect_to_lobby %d -> %d" % [id, err])
 	if err != OK:
+		_join_t = 0.0
 		leave()
 		lobby_failed.emit("Couldn't connect to the host (error %d)." % err)
 		return
