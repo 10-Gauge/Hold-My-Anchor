@@ -102,7 +102,7 @@ func _run() -> void:
 		p.display_name = Crew.display(k)
 		p.character = k
 		# every other sailor dressed from the sea chest
-		p.look = [{}, {"hat": 7, "pet": 1}, {}, {"hat": 5, "face": 3}, {}, {"hat": 9, "pet": 3}, {}, {"hat": 8, "pet": 2, "face": 2}][k]
+		p.look = [{"hat": 0}, {"hat": 3}, {"hat": 2}, {"hat": 3, "pet": 1}, {"hat": 7}, {"hat": 8, "pet": 2}, {"hat": 0}, {"hat": 1, "face": 2}][k]
 		p.world = world
 		p.set_multiplayer_authority(910 + k * 3)
 		p.position = Vector3(-3.3 + k * 0.95, 2.0, 3.0)
@@ -118,6 +118,11 @@ func _run() -> void:
 	cam.look_at(Vector3(-0.6, 2.9, 3.0), Vector3.UP)
 	await _wait(0.6)
 	await _capture("%02d_crew_side" % i)
+	i += 1
+	cam.global_position = Vector3(0.0, 3.4, 6.6)
+	cam.look_at(Vector3(0.0, 2.85, 3.0), Vector3.UP)
+	await _wait(0.6)
+	await _capture("%02d_crew_back" % i)
 	i += 1
 
 	# the stern: junk heap and finds crate, with drones out working

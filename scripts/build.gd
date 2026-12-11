@@ -202,6 +202,17 @@ static func sphere_mesh(radius: float, color: Color, segments: int = 16) -> Mesh
 	return _mi(sm, mat(color))
 
 
+## Open-bottomed dome, flat edge at y 0, top at y = height.
+static func dome_mesh(radius: float, height: float, color: Color, segments: int = 16) -> MeshInstance3D:
+	var sm := SphereMesh.new()
+	sm.radius = radius
+	sm.height = height
+	sm.is_hemisphere = true
+	sm.radial_segments = segments
+	sm.rings = maxi(segments / 3, 3)
+	return _mi(sm, mat(color))
+
+
 static func capsule_mesh(radius: float, height: float, color: Color) -> MeshInstance3D:
 	var cm := CapsuleMesh.new()
 	cm.radius = radius

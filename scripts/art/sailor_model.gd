@@ -68,6 +68,7 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 	_seed = seed_value
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value * 7919 + 13
+	var traits := Crew.face_for_seed(seed_value)
 	var skin: Color = SKINS[rng.randi() % SKINS.size()]
 	var hair: Color = HAIR[rng.randi() % HAIR.size()]
 	var overalls := rng.randf() < 0.3
@@ -288,6 +289,8 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 	var patch_side := 0
 	if rng.randf() < 0.2:
 		patch_side = -1 if rng.randf() < 0.5 else 1
+	if traits.has("patch"):
+		patch_side = int(traits["patch"])
 	if want_face == 1 and patch_side == 0:
 		patch_side = 1
 	elif want_face == 2:
@@ -333,16 +336,17 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 		head.add_child(strap)
 
 	# brows: bushy, or one heroic unibrow
-	if rng.randf() < 0.25:
+	var brow_k := 1.4 if traits.get("big_brows", false) else 1.0
+	if rng.randf() < 0.25 and brow_k == 1.0:
 		var uni := Build.box_mesh(Vector3(0.34, 0.06, 0.07), hair)
-		uni.position = Vector3(0, 0.42, -0.3)
+		uni.position = Vector3(0, 0.38, -0.3)
 		head.add_child(uni)
 		_brows.append(uni)
 	else:
 		for sx in [-1, 1]:
-			var brow := Build.capsule_mesh(0.035, 0.18, hair)
+			var brow := Build.capsule_mesh(0.035 * brow_k, 0.18 * brow_k, hair)
 			brow.rotation.z = PI / 2 + sx * rng.randf_range(-0.35, 0.25)
-			brow.position = Vector3(sx * 0.12, 0.42, -0.3)
+			brow.position = Vector3(sx * 0.12, 0.38, -0.3)
 			head.add_child(brow)
 			_brows.append(brow)
 
@@ -353,13 +357,16 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 	var lips := Build.sphere_mesh(0.08, Color(0.3, 0.08, 0.08), 10)
 	lips.scale = Vector3(1.4, 0.45, 0.5)
 	_mouth.add_child(lips)
-	var tooth := Build.box_mesh(Vector3(0.035, 0.035, 0.02), GOLD if rng.randf() < 0.35 else Color(0.95, 0.92, 0.8), 0.3)
+	var tooth := Build.box_mesh(Vector3(0.035, 0.035, 0.02), GOLD if rng.randf() < 0.35 or traits.get("gold_tooth", false) else Color(0.95, 0.92, 0.8), 0.3)
 	tooth.position = Vector3(rng.randf_range(-0.04, 0.04), 0.012, -0.03)
 	_mouth.add_child(tooth)
 
 	# facial hair
 	var beard_style := rng.randi() % 4
 	var tache_style := rng.randi() % 3
+	beard_style = int(traits.get("beard", beard_style))
+	tache_style = int(traits.get("tache", tache_style))
+	_add_hair(str(traits.get("hair", "")), hair)
 	if beard_style == 0 or beard_style == 1:
 		var bs := rng.randf_range(0.85, 1.25) if beard_style == 0 else 0.7
 		for b in [[0.0, -0.1, -0.22, 0.2], [-0.15, -0.02, -0.18, 0.15], [0.15, -0.02, -0.18, 0.15],
@@ -399,15 +406,16 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 		hat_style = want_hat
 	match hat_style:
 		0:  # beanie with bobble
-			var beanie := Build.sphere_mesh(0.35, crew_color.darkened(0.35), 16)
-			beanie.position.y = 0.34
-			beanie.scale = Vector3(1, 0.72, 1)
+			var beanie := Build.dome_mesh(0.315, 0.27, crew_color.darkened(0.35), 16)
+			beanie.position.y = 0.38
+			beanie.rotation.x = 0.12
 			head.add_child(Build.with_pattern(beanie, Build.Pattern.FABRIC))
-			var rim := Build.torus_mesh(0.27, 0.37, crew_color.darkened(0.5), 16)
-			rim.position.y = 0.32
+			var rim := Build.torus_mesh(0.28, 0.34, crew_color.darkened(0.5), 16)
+			rim.position.y = 0.4
+			rim.rotation.x = 0.12
 			head.add_child(Build.with_pattern(rim, Build.Pattern.FABRIC))
 			_bobble = Node3D.new()
-			_bobble.position.y = 0.58
+			_bobble.position = Vector3(0, 0.69, 0.04)
 			head.add_child(_bobble)
 			var bob := Build.sphere_mesh(0.09, Color(0.95, 0.93, 0.88), 10)
 			_bobble.add_child(Build.with_pattern(bob, Build.Pattern.FABRIC))
@@ -427,25 +435,26 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 			badge.position = Vector3(0, 0.46, -0.37)
 			head.add_child(badge)
 		2:  # sou'wester
-			var dome := Build.sphere_mesh(0.36, OILSKIN, 16)
-			dome.position.y = 0.34
-			dome.scale = Vector3(1, 0.75, 1)
+			var dome := Build.dome_mesh(0.325, 0.27, OILSKIN, 16)
+			dome.position.y = 0.38
+			dome.rotation.x = 0.1
 			head.add_child(dome)
 			var brim := Build.cylinder_mesh(0.56, 0.03, OILSKIN, 20, 0.4)
-			brim.position = Vector3(0, 0.3, 0.04)
+			brim.position = Vector3(0, 0.39, 0.04)
 			brim.rotation.x = -0.12
 			head.add_child(brim)
 		3:  # bandana with a knot round the back
-			var scarf := Build.sphere_mesh(0.355, Color(0.82, 0.16, 0.14), 16)
-			scarf.position.y = 0.3
-			scarf.scale = Vector3(1, 0.7, 1)
+			var red := Color(0.82, 0.16, 0.14)
+			var scarf := Build.dome_mesh(0.31, 0.23, red, 16)
+			scarf.position.y = 0.38
+			scarf.rotation.x = 0.14
 			head.add_child(Build.with_pattern(scarf, Build.Pattern.FABRIC))
-			var knot := Build.sphere_mesh(0.08, Color(0.82, 0.16, 0.14), 8)
-			knot.position = Vector3(0, 0.3, 0.36)
+			var knot := Build.sphere_mesh(0.08, red, 8)
+			knot.position = Vector3(0, 0.42, 0.31)
 			head.add_child(knot)
 			for sx in [-1, 1]:
-				var tail := Build.box_mesh(Vector3(0.07, 0.2, 0.03), Color(0.82, 0.16, 0.14))
-				tail.position = Vector3(sx * 0.05, 0.18, 0.38)
+				var tail := Build.box_mesh(Vector3(0.07, 0.2, 0.03), red)
+				tail.position = Vector3(sx * 0.05, 0.31, 0.34)
 				tail.rotation.z = sx * 0.4
 				head.add_child(tail)
 		5:  # traffic cone, liberated from the mud
@@ -557,6 +566,49 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 
 	_blink_t = rng.randf_range(1.0, 4.0)
 	Build.cel_tree(self)
+
+
+## Proper hair for the sailors who've got some (it shows under any hat).
+func _add_hair(style: String, col: Color) -> void:
+	match style:
+		"wild":  # blown sideways by forty years of gales
+			for b in [[-0.3, 0.3, 0.05, 0.13], [0.3, 0.3, 0.05, 0.13], [-0.27, 0.16, 0.14, 0.12],
+					[0.27, 0.16, 0.14, 0.12], [0.0, 0.3, 0.27, 0.17], [-0.17, 0.2, 0.25, 0.14],
+					[0.17, 0.2, 0.25, 0.14], [0.0, 0.1, 0.28, 0.13], [-0.34, 0.42, 0.0, 0.1],
+					[0.34, 0.42, 0.0, 0.1], [-0.2, 0.04, 0.2, 0.1], [0.2, 0.04, 0.2, 0.1]]:
+				var tuft := Build.sphere_mesh(b[3], col, 9)
+				tuft.position = Vector3(b[0], b[1], b[2])
+				head.add_child(Build.with_pattern(tuft, Build.Pattern.FABRIC))
+		"plait":  # one long rope of a plait, tied off with twine
+			var back := Build.sphere_mesh(0.33, col, 14)
+			back.position = Vector3(0, 0.27, 0.06)
+			back.scale = Vector3(1.04, 0.9, 1.0)
+			head.add_child(Build.with_pattern(back, Build.Pattern.FABRIC))
+			for k in 6:
+				var link := Build.sphere_mesh(0.075 - k * 0.006, col, 8)
+				link.position = Vector3(0.0, 0.1 - k * 0.11, 0.33 + k * 0.012)
+				link.scale = Vector3(1, 1.3, 0.9)
+				head.add_child(Build.with_pattern(link, Build.Pattern.FABRIC))
+			var tie := Build.torus_mesh(0.03, 0.055, Color(0.85, 0.75, 0.5), 10)
+			tie.position = Vector3(0, -0.5, 0.4)
+			head.add_child(tie)
+		"bun":  # a messy bun with a pencil stuck through it
+			var back := Build.sphere_mesh(0.33, col, 14)
+			back.position = Vector3(0, 0.27, 0.06)
+			back.scale = Vector3(1.04, 0.9, 1.0)
+			head.add_child(Build.with_pattern(back, Build.Pattern.FABRIC))
+			var bun := Build.sphere_mesh(0.14, col, 10)
+			bun.position = Vector3(0, 0.33, 0.37)
+			head.add_child(Build.with_pattern(bun, Build.Pattern.FABRIC))
+			var pencil := Build.cylinder_mesh(0.015, 0.34, Color(0.95, 0.75, 0.2), 6)
+			pencil.position = Vector3(0, 0.35, 0.38)
+			pencil.rotation.z = 1.1
+			head.add_child(pencil)
+			for sx in [-1, 1]:
+				var wisp := Build.capsule_mesh(0.03, 0.2, col)
+				wisp.position = Vector3(sx * 0.29, 0.16, -0.06)
+				wisp.rotation.z = sx * 0.2
+				head.add_child(wisp)
 
 
 func _add_face_extra(face: int, _skin: Color) -> void:
