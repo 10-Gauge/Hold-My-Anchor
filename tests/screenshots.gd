@@ -53,6 +53,9 @@ func _run() -> void:
 	if "--walk" in OS.get_cmdline_user_args():
 		await _walk_only()
 		return
+	if "--city" in OS.get_cmdline_user_args():
+		await _city_only()
+		return
 	var loading: Control = load("res://scripts/ui/loading_screen.gd").new()
 	main.get("ui_layer").add_child(loading)
 	loading.set("progress", 0.6)
@@ -492,6 +495,121 @@ func _run() -> void:
 		world.get("_chart").queue_free()
 		world.set("_chart", null)
 	await _walkaround(world, sea_cam)
+	get_tree().quit(0)
+
+
+## The late game: both Saltmere sites, every landmark out of the mud, the
+## harbour town before and after it's rebuilt, and frames from the ending.
+func _city_only() -> void:
+	main.call("_start_host")
+	await _wait(2.0)
+	var world: Node = main.get("world")
+	if world == null:
+		print("screenshot: world never started")
+		get_tree().quit(1)
+		return
+	var me = world.local_player()
+	if me != null:
+		me.visible = false
+	var cam := Camera3D.new()
+	cam.fov = 66
+	world.add_child(cam)
+	cam.make_current()
+	world.upgrades["barge"] = 2
+	world._apply_upgrades()
+	world._arrive_at(5)
+	world.start_draining()
+	world._begin_low_tide()
+	world.gulls.clear()
+	await _wait(4.0)
+	var shots := [
+		["city_01_high_street_air", Vector3(0, 24, 22), Vector3(0, 0, -32)],
+		["city_02_town_hall", Vector3(5, 1.8, -24), Vector3(8, 7, -60)],
+		["city_03_side_street", Vector3(-20, 1.8, -12), Vector3(-41, 3, 10)],
+	]
+	for sh in shots:
+		cam.global_position = sh[1]
+		cam.look_at(sh[2], Vector3.UP)
+		await _wait(0.6)
+		await _capture(sh[0])
+	# every landmark laid out on the mud
+	var kinds := ["clock", "statue", "vault", "bandstand", "bell"]
+	for k in kinds.size():
+		var sv = world.salvage[k]
+		sv.set_kind(kinds[k])
+		sv.set_active(true)
+		sv.buried = false
+		sv.freeze = true
+		sv.rotation = Vector3.ZERO
+		sv.global_position = Vector3(-12.0 + k * 6.0, sv.size.y * 0.5 + 0.05, -20.0)
+	await _wait(0.5)
+	cam.global_position = Vector3(0, 6.5, -6)
+	cam.look_at(Vector3(0, 0.8, -20), Vector3.UP)
+	await _wait(0.5)
+	await _capture("city_04_landmarks")
+	for k in kinds.size():
+		var at: Vector3 = world.salvage[k].global_position
+		cam.global_position = at + Vector3(2.6, 2.4, 3.6)
+		cam.look_at(at, Vector3.UP)
+		await _wait(0.4)
+		await _capture("city_05_%s" % kinds[k])
+	for k in kinds.size():
+		world.salvage[k].set_active(false)
+	world._arrive_at(6)
+	await _wait(3.0)
+	cam.global_position = Vector3(8, 16, 18)
+	cam.look_at(Vector3(-6, 10, -40), Vector3.UP)
+	await _wait(0.6)
+	await _capture("city_06_bell_tower_air")
+	cam.global_position = Vector3(-2, 1.8, -24)
+	cam.look_at(Vector3(-6, 14, -40), Vector3.UP)
+	await _wait(0.4)
+	await _capture("city_07_bell_tower_foot")
+	# the harbour town, half way there, then finished
+	world.tide_state = "high"
+	world._water_level = world.HIGH_WATER
+	world.money = 64500
+	world.town_funds = {"chandlery": 5000, "pub": 4000, "museum": 18000, "office": 15000}
+	world.landmarks_landed = ["clock"]
+	world._apply_town()
+	world._arrive_at(Sites.DOCK)
+	await _wait(3.5)
+	var dock_shots := [
+		["city_08_board_partway", Vector3(11.4, 3.0, 11.5), Vector3(14.6, 2.3, 11.5)],
+		["city_09_town_partway", Vector3(4.0, 10.0, -30.0), Vector3(28.0, 2.0, 2.0)],
+	]
+	for sh in dock_shots:
+		cam.global_position = sh[1]
+		cam.look_at(sh[2], Vector3.UP)
+		await _wait(0.6)
+		await _capture(sh[0])
+	var full := {}
+	for p in Town.PROJECTS:
+		full[p["id"]] = int(p["cost"])
+	world.town_funds = full
+	world.landmarks_landed = ["clock", "statue", "vault", "bandstand", "bell"]
+	world.saltmere_rung = true
+	world.ledger = range(1, Story.PAGE_COUNT + 1)
+	world._apply_town()
+	await _wait(2.0)
+	var done_shots := [
+		["city_10_town_done", Vector3(4.0, 10.0, -30.0), Vector3(28.0, 2.0, 2.0)],
+		["city_11_board_done", Vector3(11.4, 3.0, 11.5), Vector3(14.6, 2.3, 11.5)],
+		["city_12_bell_tower", Vector3(7.0, 4.0, -12.0), Vector3(16.5, 11.0, -24.5)],
+		["city_13_square_bandstand", Vector3(13.0, 4.5, 2.0), Vector3(24.0, 2.0, -4.0)],
+		["city_14_pub_bank", Vector3(24.0, 4.0, 4.0), Vector3(38.0, 3.0, 15.0)],
+		["city_15_captains_log", Vector3(12.4, 2.8, 6.4), Vector3(14.6, 2.75, 6.4)],
+	]
+	for sh in done_shots:
+		cam.global_position = sh[1]
+		cam.look_at(sh[2], Vector3.UP)
+		await _wait(1.2)
+		await _capture(sh[0])
+	# the ending
+	world._finale_play([14, 71, 182500, 21, 3], ["Gus", "Mags", "Old Pete"])
+	for t in [[2.5, "a"], [5.5, "b"], [5.0, "c"], [4.0, "d"], [6.0, "e"]]:
+		await _wait(t[0])
+		await _capture("city_16_finale_%s" % t[1])
 	get_tree().quit(0)
 
 

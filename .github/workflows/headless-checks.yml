@@ -118,6 +118,7 @@ jobs:
           path: |
             shots/*.png
             shots.log
+            city.log
           if-no-files-found: warn
 
   walkaround:
@@ -157,6 +158,12 @@ jobs:
             timeout 600 ~/godot/godot --path . --rendering-driver vulkan --resolution 1600x900 -- --boot-test --windowed 2>&1 | tee boot.log
           grep -q "BOOT OK" boot.log
           ! grep -E "SCRIPT ERROR|Parse Error" boot.log
+
+      - name: Take late-game screenshots
+        run: |
+          xvfb-run -a -s "-screen 0 1600x900x24" \
+            timeout 900 ~/godot/godot --path . --rendering-driver vulkan --resolution 1600x900 -- --shots=shots --city --name=Gus 2>&1 | tee city.log
+          ! grep -E "SCRIPT ERROR|Parse Error" city.log
 
       - name: Take walkaround screenshots
         run: |
