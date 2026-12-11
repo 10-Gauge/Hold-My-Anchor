@@ -74,7 +74,7 @@ const PRICE_ERA := 2
 const FREE_FUEL := 250.0  # the dock never leaves a broke crew stranded
 const HELM_STOOL := 0.42  # height of the step stool behind the wheel: the crew are too short to see over it
 const HELM_STAND := Vector3(-2.9, DECK_Y + HELM_STOOL + 0.02, -1.62)  # where the helmsman stands, on the stool behind the wheel
-## Host: anchored out at sea, away from any salvage site
+## Anchored out at sea, away from any salvage site (the host's, sent to the crew)
 var sea_anchored := false
 const LEVER_POS := Vector3(4.35, DECK_Y, 2.25)  # ramp lever, by the starboard gangway
 const LEVER_REACH := 1.6
@@ -506,7 +506,11 @@ func _ready() -> void:
 func _build_tide_water() -> void:
 	var mat := Build.shader_mat("res://shaders/water.gdshader")
 	mat.set_shader_parameter("wave_height", 0.06)
-	mat.set_shader_parameter("depth_fade", 1.6)
+	# clear enough over the flats to see the mud and what stands in it; only
+	# the deep holes and the open sea beyond go dark
+	mat.set_shader_parameter("depth_fade", 6.0)
+	mat.set_shader_parameter("clarity", 0.92)
+	mat.set_shader_parameter("tint", 0.5)
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(700, 420)
 	# fine enough that the shortest swell (see Waves) keeps its shape, so the
@@ -4457,7 +4461,7 @@ func _send_snapshot() -> void:
 		site, sail_to, snappedf(crane.strain, 0.01), ramp_down, shells, curios,
 		boat_pos, boat_yaw, boat_speed, throttle, helm_id, rudder, course_to, moor_t,
 		fuel, excavator.state(), weather.state(),
-		sea_time, sea_state, attitude, snappedf(load_list, 0.01),
+		sea_time, sea_state, attitude, snappedf(load_list, 0.01), sea_anchored,
 	]
 	for id in Net.roster.keys():
 		if id == 1:
@@ -4543,6 +4547,8 @@ func _snapshot(s: Array) -> void:
 		sea_state = s[42]
 		_net_attitude = s[43]
 		load_list = s[44]
+	if s.size() > 45:
+		sea_anchored = s[45]
 	if not _boat_ready:
 		_boat_ready = true
 		_vis_pos = boat_pos
