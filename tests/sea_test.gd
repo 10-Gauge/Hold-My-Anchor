@@ -43,6 +43,8 @@ func _physics_process(delta: float) -> void:
 		"wait":
 			if _phase_t > 2.0:
 				_check_land()
+				if not _check_curios():
+					return
 				world.hull_impact.connect(_on_impact)
 				world.sail_speed_mult = 8.0
 				_next_leg()
@@ -164,6 +166,38 @@ func _start_engine() -> void:
 	world.upgrades["engine"] = 4
 	_set_off(Sites.sea_pos(0) + Vector2(0.0, -260.0), PI)
 	_goto("engine")
+
+
+## One of each curio, each at a spot of its own on some spot's soft mud, and
+## the everyday finds never throw up a curio.
+func _check_curios() -> bool:
+	var FindsScript := load("res://scripts/finds.gd")
+	world.curio_spots = {}
+	world._plan_curio_spots()
+	var kinds: Array = FindsScript.curio_kinds()
+	if world.curio_spots.size() != kinds.size() or kinds.size() < 8:
+		_finish(false, "curios planned %d of %d" % [world.curio_spots.size(), kinds.size()])
+		return false
+	var field: Rect2 = DigField.rect()
+	for k in kinds:
+		var d: Dictionary = world.curio_spots[k]
+		if not int(d["site"]) in world.CURIO_SITES or not field.has_point(Vector2(float(d["x"]), float(d["z"]))):
+			_finish(false, "curio %s placed off the mud: %s" % [k, d])
+			return false
+	var again: Dictionary = world.curio_spots.duplicate(true)
+	world._plan_curio_spots()
+	if world.curio_spots != again:
+		_finish(false, "curio spots moved on a second look")
+		return false
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in 3000:
+		var ki: int = FindsScript.pick_kind(rng, FindsScript.CURIO_VALUE - 1)
+		if FindsScript.is_curio(str(FindsScript.KINDS[ki][3])):
+			_finish(false, "an everyday find came up a curio")
+			return false
+	_log("%d curios, one each, spread over spots %s" % [kinds.size(), str(world.curio_spots.values().map(func(d: Dictionary) -> int: return int(d["site"])))])
+	return true
 
 
 func _check_land() -> void:

@@ -65,6 +65,34 @@ static func tier_of_value(v: int) -> int:
 
 
 ## How many kinds there are to collect (the dock-job ones at the end don't count).
+## Finds worth this much or more are curios: one of each per game, laid at
+## a spot of its own when the game starts and left there until it's found.
+## The rest turn up fresh every tide.
+const CURIO_VALUE := 120
+
+
+static func is_curio(id: String) -> bool:
+	var i := kind_index(id)
+	return i >= 0 and i < kind_count() and int(KINDS[i][1]) >= CURIO_VALUE
+
+
+## The curios, cheapest first (the order they sit on the shelves).
+static func curio_kinds() -> Array[String]:
+	var out: Array[String] = []
+	var idx: Array = []
+	for i in kind_count():
+		if int(KINDS[i][1]) >= CURIO_VALUE:
+			idx.append(i)
+	idx.sort_custom(func(a: int, b: int) -> bool: return int(KINDS[a][1]) < int(KINDS[b][1]))
+	for i in idx:
+		out.append(str(KINDS[i][3]))
+	return out
+
+
+static func curio_count() -> int:
+	return curio_kinds().size()
+
+
 static func kind_count() -> int:
 	return KINDS.size() - JOB_KINDS
 
@@ -153,7 +181,7 @@ func spawn(seed_value: int, count: int) -> void:
 		cluster_left -= 1
 		if _blocked(pos):
 			continue
-		var kind_index := pick_kind(rng)
+		var kind_index := pick_kind(rng, CURIO_VALUE - 1)
 		# on the dig patch plenty are under the mud, and turn up as it's dug
 		var depth := 0.0
 		if field != null and field.contains(pos) and rng.randf() < BURIED_CHANCE:

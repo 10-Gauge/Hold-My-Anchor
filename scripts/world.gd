@@ -576,11 +576,11 @@ func _build_tide_water() -> void:
 	_far_sea = MeshInstance3D.new()
 	_far_sea.name = "FarSea"
 	_far_sea.mesh = _ring_mesh(Rect2(-350.0, -210.0, 700.0, 420.0), 9000.0)
-	var deep := StandardMaterial3D.new()
-	deep.albedo_color = Color(0.05, 0.36, 0.5)
-	deep.roughness = 0.12
-	deep.metallic_specular = 0.7
-	_far_sea.material_override = deep
+	# the same open-sea water as off the edge of the flats, so there's no seam
+	var far_mat := (scenery._sea_mat.duplicate() as ShaderMaterial) if scenery._sea_mat != null else null
+	if far_mat != null:
+		_far_sea.material_override = far_mat
+		scenery.water_mats.append(far_mat)
 	_far_sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_far_sea)
 
@@ -1081,7 +1081,7 @@ func captains_log() -> String:
 	var tick := func(done: bool) -> String: return "[x]" if done else "[  ]"
 	var lines: Array = [
 		"CAPTAIN'S LOG",
-		"%s Every curio on the shelves  %d / %d" % [tick.call(curios.size() >= FindsScript.kind_count()), curios.size(), FindsScript.kind_count()],
+		"%s Every curio on the shelves  %d / %d" % [tick.call(curios.size() >= FindsScript.curio_count()), curios.size(), FindsScript.curio_count()],
 		"%s Every hat in the sea chest  %d / %d" % [tick.call(hats >= Cosmetics.HATS.size()), hats, Cosmetics.HATS.size()],
 		"%s 100 big lifts  %d / 100" % [tick.call(hauls >= 100), mini(hauls, 100)],
 		"%s A whale saved 5 tides running  %d / 5" % [tick.call(best_whale_streak >= 5), mini(best_whale_streak, 5)],
@@ -1681,6 +1681,7 @@ func _begin_low_tide() -> void:
 	_finds_seed = _rng.randi()
 	_finds_count = int(Upgrades.value("sonar", int(upgrades.get("sonar", 0))) * Sites.finds_mult(site))
 	_spawn_finds.rpc(_finds_seed, _finds_count)
+	_lay_curios()
 	_toast.rpc(BARKS_TIDE_OUT.pick_random())
 	bark(0, "tide_out")
 	_fx.rpc("horn", Vector3.ZERO)
@@ -2924,7 +2925,7 @@ func request_dig(at: Vector3) -> void:
 
 
 func _turn_up_find(at: Vector3) -> void:
-	_find_turned_up.rpc(FindsScript.pick_kind(_rng, DIG_FIND_MOST), at + Vector3(_rng.randf_range(-0.15, 0.15), 0.0, _rng.randf_range(-0.15, 0.15)))
+	_find_turned_up.rpc(FindsScript.pick_kind(_rng, mini(DIG_FIND_MOST, FindsScript.CURIO_VALUE - 1)), at + Vector3(_rng.randf_range(-0.15, 0.15), 0.0, _rng.randf_range(-0.15, 0.15)))
 
 
 @rpc("authority", "call_local", "reliable")
@@ -3204,11 +3205,11 @@ func request_pick(index: int) -> void:
 			bark(id, "legendary", 1.0, true)
 			_fx.rpc("legendary", where)
 	var kid := finds.kind_id(index)
-	if tide_state == "low" and FindsScript.kind_index(kid) < FindsScript.kind_count() and not curios.has(kid):
+	if FindsScript.is_curio(kid) and not curios.has(kid):
 		curios.append(kid)
 		var bonus := maxi(50, v * 2)
 		money += bonus
-		_curio_new.rpc(kid, finds.find_name(index), curios.size(), FindsScript.kind_count(), bonus, where)
+		_curio_new.rpc(kid, finds.find_name(index), curios.size(), FindsScript.curio_count(), bonus, where)
 
 
 ## Just for the one who picked it up: the find hops up into their face and
@@ -3716,7 +3717,7 @@ const CURIO_SLOT := Vector3(0.25, 0.33, 0.24)  # room in each spot
 
 
 func _build_curio_shelves() -> void:
-	for i in FindsScript.kind_count():
+	for i in FindsScript.curio_count():
 		var spot := scenery.find_child("Curio%02d" % i, true, false) as Node3D
 		if spot != null:
 			_curio_spots.append(spot)
@@ -3735,7 +3736,7 @@ func _refresh_curios() -> void:
 		var spot := _curio_spots[i]
 		for c in spot.get_children():
 			c.queue_free()
-		var k: Array = FindsScript.KINDS[i]
+		var k: Array = FindsScript.KINDS[FindsScript.kind_index(FindsScript.curio_kinds()[i])]
 		if curios.has(str(k[3])):
 			var holder := Node3D.new()
 			spot.add_child(holder)
@@ -5077,6 +5078,7 @@ func get_save_data() -> Dictionary:
 		"ledger": ledger,
 		"landmarks": landmarks_landed,
 		"key_spots": key_spots,
+		"curio_spots": curio_spots,
 		"town": town_funds,
 		"rung": saltmere_rung,
 		"storm_season": storm_season,
@@ -5127,7 +5129,13 @@ func _load_from_save() -> bool:
 	whales_saved = int(w.get("whales_saved", 0))
 	has_shotgun = bool(w.get("has_shotgun", false))
 	shells = int(w.get("shells", SHELLS_START if has_shotgun else 0))
-	curios = Array(w.get("curios", []))
+	# only the rare ones count as curios (older saves counted every kind)
+	curios = Array(w.get("curios", [])).filter(func(k: Variant) -> bool: return FindsScript.is_curio(str(k)))
+	curio_spots = {}
+	var saved_curios: Dictionary = w.get("curio_spots", {})
+	for k in saved_curios:
+		var d: Dictionary = saved_curios[k]
+		curio_spots[str(k)] = {"site": int(d.get("site", 0)), "x": float(d.get("x", 0.0)), "z": float(d.get("z", -20.0))}
 	ledger = []
 	for n in w.get("ledger", []):
 		ledger.append(int(n))
@@ -5672,7 +5680,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	if whale.active and not whale.leaving and whale._skin_distance(pos) < 4.0:
 		return "[E] Splash it with water {people|%d pushing} {wave|%d%% wet} · Walk into it to push it to the sea" % [whale.pushers, int(whale.wetness * 100.0)]
 	if pos.distance_to(CURIO_POS) < CURIO_REACH:
-		return "{star|%d / %d curios} · Nothing marks a find: look for it" % [curios.size(), FindsScript.kind_count()]
+		return "{star|%d / %d curios} · Nothing marks a find: look for it" % [curios.size(), FindsScript.curio_count()]
 	if near_stash(pos) and my_bag_count == 0:
 		return "{crate|Finds crate} · Walk up with a full bag to empty it"
 	if crane.near_lift(pos):
@@ -6409,15 +6417,89 @@ static func _ring_mesh(hole: Rect2, half: float) -> ArrayMesh:
 		Rect2(-half, hole.position.y, hole.position.x + half, hole.size.y),
 		Rect2(hole.end.x, hole.position.y, half - hole.end.x, hole.size.y),
 	]
+	# in cells, so the swell can still move it a little
 	for q: Rect2 in quads:
-		var a := Vector3(q.position.x, 0, q.position.y)
-		var b := Vector3(q.end.x, 0, q.position.y)
-		var c := Vector3(q.end.x, 0, q.end.y)
-		var d := Vector3(q.position.x, 0, q.end.y)
-		for v in [a, b, c, a, c, d]:
-			st.add_vertex(v)
+		var nx := maxi(1, ceili(q.size.x / 150.0))
+		var nz := maxi(1, ceili(q.size.y / 150.0))
+		for i in nx:
+			for j in nz:
+				var x0 := q.position.x + q.size.x * i / nx
+				var x1 := q.position.x + q.size.x * (i + 1) / nx
+				var z0 := q.position.y + q.size.y * j / nz
+				var z1 := q.position.y + q.size.y * (j + 1) / nz
+				var a := Vector3(x0, 0, z0)
+				var b := Vector3(x1, 0, z0)
+				var c := Vector3(x1, 0, z1)
+				var d := Vector3(x0, 0, z1)
+				for v in [a, b, c, a, c, d]:
+					st.add_vertex(v)
 	return st.commit()
 
 
 ## The islands' footprints, as SeaPlaces lays them out (circles in sea space).
 var _islands: Array = SeaPlaces.footprints()
+
+
+# --- Curios: one of each, somewhere out there -----------------------------------------
+
+## Where each curio lies for this whole game: kind -> {"site", "x", "z"} in
+## the spot's own space. Picked once, at random, and kept in the save.
+var curio_spots := {}
+## the spots with soft mud to hide things in
+const CURIO_SITES := [0, 1, 2, 3, 5, 6]
+
+
+## Gives every curio that hasn't got one a resting place on some spot's mud.
+## The priciest ones only lie out past the first couple of spots.
+func _plan_curio_spots() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _rng.randi()
+	var field := DigField.rect().grow(-4.0)
+	for k in FindsScript.curio_kinds():
+		if curio_spots.has(k):
+			continue
+		var worth := int(FindsScript.KINDS[FindsScript.kind_index(k)][1])
+		var pool: Array = CURIO_SITES if worth < 700 else [2, 3, 5, 6]
+		var id: int = pool[rng.randi() % pool.size()]
+		var best := Vector2(0.0, -20.0)
+		var best_gap := -1.0
+		for attempt in 60:
+			var p := Vector2(rng.randf_range(field.position.x, field.end.x), rng.randf_range(field.position.y, field.end.y))
+			if absf(p.x) < 9.0 and absf(p.y) < 12.0:
+				continue  # not under where she'd sit on autopilot
+			var gap := 1000.0
+			for other in curio_spots.values():
+				if int(other["site"]) == id:
+					gap = minf(gap, p.distance_to(Vector2(float(other["x"]), float(other["z"]))))
+			if gap > best_gap:
+				best_gap = gap
+				best = p
+			if gap > 25.0:
+				break
+		curio_spots[k] = {"site": id, "x": snappedf(best.x, 0.01), "z": snappedf(best.y, 0.01)}
+
+
+## Host only, as the tide goes out: the curios still lying at this spot go
+## down on the mud where they've always been.
+func _lay_curios() -> void:
+	if Sites.is_dock(site):
+		return
+	_plan_curio_spots()
+	var laid: Array = []
+	var xf := _site_to_world()
+	for k in curio_spots:
+		var d: Dictionary = curio_spots[k]
+		if int(d["site"]) != site or curios.has(k):
+			continue
+		var at := xf * Vector3(float(d["x"]), 0.0, float(d["z"]))
+		laid.append([FindsScript.kind_index(k), Vector3(at.x, 0.0, at.z)])
+	if not laid.is_empty():
+		_curios_laid.rpc(laid)
+
+
+@rpc("authority", "call_local", "reliable")
+func _curios_laid(laid: Array) -> void:
+	for e in laid:
+		_finds_extra.append(e)
+		finds.add_dug_up(int(e[0]), e[1])
+	finds.settle(dig_field())

@@ -18,7 +18,7 @@ const HATS := [
 	{"name": "Rusty bucket", "stat": "tides", "need": 5},
 	{"name": "Tricorn", "stat": "hauls", "need": 10},
 	{"name": "Admiral's bicorne", "stat": "hauls", "need": 25},
-	{"name": "Diving helmet", "stat": "curios", "need": 12},
+	{"name": "Diving helmet", "stat": "curios", "need": 9},
 	{"name": "Bandmaster's cap", "stat": "bandstand", "need": 1},
 ]
 const PETS := [
