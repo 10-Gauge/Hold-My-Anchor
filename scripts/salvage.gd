@@ -125,9 +125,9 @@ const POKE_OUT := -0.08
 const FREE_AT := 0.35
 var _ghost := false  # just pulled free: no collision until it's clear of the ground
 var _buried_y := 0.0
-var _rings: Array[MeshInstance3D] = []
-var _ring_mat: Material
-var _ring_rigged_mat: Material
+var _rig_points: Array[RigPoint] = []
+## where each kind's rigging points meet its surface, worked out once
+static var _mounts := {}
 var _drip_t := 0.0
 ## wet mud under and round it, inside its box: what you see between the body
 ## and the trench once the mud's been cleared off the top
@@ -139,9 +139,6 @@ func _init() -> void:
 	linear_damp = 0.2
 	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	continuous_cd = true
-
-	_ring_mat = Build.mat(Color(1.0, 0.85, 0.2), 0.4)
-	_ring_rigged_mat = Build.mat(Color(1.0, 0.45, 0.1), 0.4)
 
 	set_kind("car")
 
@@ -191,7 +188,7 @@ func set_kind(new_kind: String) -> void:
 	_shape = Build.box_shape(size)
 	_shape.position = Vector3(0, center_y, 0)
 	add_child(_shape)
-	_build_rings()
+	_build_rig_points()
 	_build_bed()
 	refresh_visuals()
 
@@ -219,26 +216,19 @@ func _build_bed() -> void:
 	add_child(_bed)
 
 
-## A shackle ring at each rigging point.
-func _build_rings() -> void:
-	for r in _rings:
+## A guide, and an eye to come, at each rigging point.
+func _build_rig_points() -> void:
+	for r in _rig_points:
 		r.queue_free()
-	_rings.clear()
-	for pt in points:
-		var ring := MeshInstance3D.new()
-		var torus := TorusMesh.new()
-		torus.inner_radius = 0.07
-		torus.outer_radius = 0.15
-		ring.mesh = torus
-		ring.material_override = _ring_mat
-		ring.rotation.x = PI / 2.0
-		ring.position = pt[0]
-		var plate := Build.box_mesh(Vector3(0.22, 0.05, 0.12), Color(0.35, 0.3, 0.26))
-		plate.rotation.x = -PI / 2.0
-		plate.position = Vector3(0, 0, 0.13)
-		ring.add_child(plate)
-		add_child(ring)
-		_rings.append(ring)
+	_rig_points.clear()
+	if not _mounts.has(kind):
+		_mounts[kind] = RigPoint.mounts(_model, points)
+	for m: Array in _mounts[kind]:
+		var r := RigPoint.new()
+		r.transform = m[0]
+		add_child(r)
+		r.build(kind == "whale", m[1])
+		_rig_points.append(r)
 
 
 func set_active(on: bool) -> void:
@@ -420,6 +410,14 @@ func rig_points_global() -> Array:
 	return out
 
 
+## The lifting eyes in use: [where and how it's turned, hole radius] for each.
+func rig_eyes_global() -> Array:
+	var out: Array = []
+	for i in rigged:
+		out.append(_rig_points[int(i)].eye())
+	return out
+
+
 func rig_centroid_global() -> Vector3:
 	if rigged.is_empty():
 		return point_global(0)
@@ -506,10 +504,8 @@ func break_free() -> void:
 func refresh_visuals() -> void:
 	if _bed != null:
 		_bed.visible = buried and kind != "whale"
-	for i in _rings.size():
-		# no shackles on a whale until someone's actually slung a strop round it
-		_rings[i].visible = point_exposed(i) and (kind != "whale" or rigged.has(i))
-		_rings[i].material_override = _ring_rigged_mat if rigged.has(i) else _ring_mat
+	for i in _rig_points.size():
+		_rig_points[i].show_as(point_exposed(i), rigged.has(i))
 
 
 ## For the mud shader: the item's top, so dug-clear mud isn't drawn over it.

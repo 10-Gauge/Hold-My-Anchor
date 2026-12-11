@@ -841,10 +841,10 @@ func _hold_level(body: RigidBody3D) -> void:
 
 
 func _update_slings() -> void:
-	var pts: Array = []
-	if attached != null and attached.has_method("rig_points_global"):
-		pts = attached.call("rig_points_global")
-	_rigging.string_up(hook.global_position, pts, max_slings > 2, level_assist)
+	var eyes: Array = []
+	if attached != null and attached.has_method("rig_eyes_global"):
+		eyes = attached.call("rig_eyes_global")
+	_rigging.string_up(_hook_visual.global_transform, eyes, max_slings > 2, level_assist)
 
 
 func _apply_turret() -> void:
