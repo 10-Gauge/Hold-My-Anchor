@@ -15,6 +15,7 @@ const ShopMenu := preload("res://scripts/ui/shop_menu.gd")
 const CrewLobby := preload("res://scripts/ui/character_select.gd")
 const ChartMenu := preload("res://scripts/ui/chart_menu.gd")
 const LedgerMenu := preload("res://scripts/ui/ledger_menu.gd")
+const FinaleScript := preload("res://scripts/finale.gd")
 const JunkHeap := preload("res://scripts/art/junk_heap.gd")
 const StashCrate := preload("res://scripts/art/stash_crate.gd")
 const DronesScript := preload("res://scripts/drones.gd")
@@ -54,6 +55,10 @@ const FUEL_PRICE := 1.6  # $ per litre of marine diesel at the dock
 const SAIL_SPEED := 1.0  # m/s under the jury-rigged tarp sail (about 2 knots)
 const TOW_BASE := 9500  # the harbour tug's call-out fee...
 const TOW_PER_M := 14.0  # ...plus this per metre from the dock
+## what every haul pays in storm season
+const STORM_SEASON_PAY := 1.5
+## how close (m) to stand to the bell rope on the quay
+const ROPE_REACH := 1.8
 ## the town's lost wages, still inside the bank vault door
 const VAULT_WAGES := 50000
 ## Bumped whenever all the prices are rescaled, so older saves can catch up.
@@ -165,6 +170,20 @@ var curios: Array = []
 var radio_on := true
 ## Saltmere Ledger page numbers the crew has found
 var ledger: Array = []
+## money put into each Town Projects board project, by project id (Town)
+var town_funds: Dictionary = {}
+## the Saltmere Bell has been rung from the quay: the story's done
+var saltmere_rung := false
+## storm season, switched on at the projects board once the bell's rung
+var storm_season := false
+## whales put back in a row, one a tide, and the best run so far
+var whale_streak := 0
+var best_whale_streak := 0
+var _whale_this_tide := false
+var _finale: Node3D
+var _log_t := 0.0
+## the weather the harbour master's clock says is coming next tide, or -1
+var forecast := -1
 ## one-off pieces of old Saltmere already landed (Sites.landmarks)
 var landmarks_landed: Array = []
 ## host: spots on the chart the crew can already sail to, to announce new ones
@@ -533,6 +552,8 @@ func pickup_radius() -> float:
 
 func low_tide_length() -> float:
 	var secs := LOW_TIDE_SECONDS + Upgrades.value("tide", int(upgrades.get("tide", 0))) * 60.0
+	if town_done("pub"):
+		secs += Town.PUB_TIDE_SECONDS
 	if bool(Settings.get_value("gameplay", "slack_tide")):
 		secs *= 2.0
 	return secs
@@ -568,6 +589,7 @@ func _whale_saved() -> void:
 	var reward := 18000 + 2500 * tide_number
 	money += reward
 	whales_saved += 1
+	_whale_this_tide = true
 	_whale_event.rpc("saved", reward)
 	save_now(false)
 
@@ -697,6 +719,220 @@ func _animate_ramp(delta: float) -> void:
 	_lever_handle.rotation.z = lerp_angle(_lever_handle.rotation.z, -0.6 if ramp_down else 0.6, 1.0 - exp(-10.0 * delta))
 
 
+# --- Rebuilding the harbour town -----------------------------------------------------------
+
+func town_done(id: String) -> bool:
+	return Town.is_done(id, town_funds, landmarks_landed)
+
+
+func town_done_ids() -> Array:
+	var out: Array = []
+	for p in Town.PROJECTS:
+		if town_done(p["id"]):
+			out.append(p["id"])
+	return out
+
+
+## Host: someone put money in at the Town Projects board.
+func _fund_project(id: String, who_id: int) -> void:
+	if id == "storm":
+		if not saltmere_rung:
+			return
+		storm_season = not storm_season
+		_banner.rpc("STORM SEASON %s" % ("ON" if storm_season else "OFF"), "Storms twice as often, hauls pay 50% more." if storm_season else "Back to the usual weather.")
+		_town_state.rpc(town_funds, landmarks_landed, saltmere_rung, storm_season)
+		save_now(false)
+		return
+	var p := Town.get_project(id)
+	if p.is_empty():
+		return
+	var owed := Town.remaining(id, town_funds)
+	if owed <= 0:
+		if not town_done(id):
+			_private_toast.rpc_id(who_id, "That's paid for. It just needs %s brought home." % Town.landmark_name(str(p["needs"])))
+		return
+	var give := mini(mini(owed, Town.CHUNK), money)
+	if give <= 0:
+		_private_toast.rpc_id(who_id, "The crew's skint. Go and dig something up.")
+		return
+	var was_done := town_done(id)
+	money -= give
+	town_funds[id] = int(town_funds.get(id, 0)) + give
+	_fx.rpc("buy", _buyer_fx_pos())
+	if not was_done and town_done(id):
+		_project_finished(id)
+	else:
+		_toast.rpc("%s put %s towards %s (%s still to go)." % [Net.player_name(who_id), UIKit.cash(give), p["name"], UIKit.cash(Town.remaining(id, town_funds))])
+	_town_state.rpc(town_funds, landmarks_landed, saltmere_rung, storm_season)
+	save_now(false)
+
+
+## Host: checks for projects that just finished because a landmark came home.
+func _check_projects(before: Array) -> void:
+	for id in town_done_ids():
+		if not before.has(id):
+			_project_finished(id)
+
+
+func _project_finished(id: String) -> void:
+	var p := Town.get_project(id)
+	_banner.rpc("%s IS DONE!" % str(p["name"]).to_upper(), str(p["perk"]))
+	_fx.rpc("confetti", TownScene.BOARD_POS + Vector3(-0.5, 2.0, 0))
+	if id == "tower":
+		get_tree().create_timer(5.0).timeout.connect(func() -> void:
+			_toast.rpc("The Saltmere Bell is up in the tower. Go and pull the rope at the end of the quay."))
+
+
+@rpc("authority", "call_local", "reliable")
+func _town_state(funds: Dictionary, landed: Array, rung: bool = false, storms: bool = false) -> void:
+	town_funds = funds
+	landmarks_landed = landed
+	if not multiplayer.is_server():
+		saltmere_rung = rung
+		storm_season = storms
+	_apply_town()
+
+
+## Puts the quay town and anything that depends on it in line with the funds.
+func _apply_town() -> void:
+	scenery.set_town(town_done_ids(), town_funds, landmarks_landed, {"rung": saltmere_rung, "storm": storm_season})
+	_log_t = 0.0
+
+
+func near_bell_rope(pos: Vector3) -> bool:
+	if not docked() or not town_done("tower"):
+		return false
+	var rope: Vector3 = scenery.world_root.global_transform * TownScene.ROPE_POS
+	return Vector2(pos.x - rope.x, pos.z - rope.z).length() < ROPE_REACH and absf(pos.y - rope.y) < 2.5
+
+
+## Host: someone pulled the bell rope on the quay.
+func _ring_bell(id: int) -> void:
+	if ledger.size() < Story.PAGE_COUNT:
+		_private_toast.rpc_id(id, "A note's pinned to the rope in Agnes's hand: \"Not till the whole story's told.\" Find the rest of the Ledger.")
+		return
+	if finale_playing():
+		return
+	if not saltmere_rung:
+		saltmere_rung = true
+		var names: Array = []
+		for pid in Net.roster.keys():
+			names.append(Net.player_name(pid))
+		_finale_play.rpc([tide_number, hauls, money, curios.size(), whales_saved], names)
+		_town_state.rpc(town_funds, landmarks_landed, saltmere_rung, storm_season)
+		save_now(false)
+		return
+	_bell_rung.rpc(Net.player_name(id))
+
+
+@rpc("authority", "call_local", "reliable")
+func _finale_play(stats: Array, names: Array) -> void:
+	if finale_playing():
+		return
+	hud.set_tooltip("")
+	_finale = FinaleScript.new()
+	_finale.world = self
+	_finale.stats = stats
+	_finale.crew = names
+	_finale.finished.connect(func() -> void:
+		var me := local_player()
+		if me != null and me.camera != null:
+			me.camera.make_current()
+		hud.banner("SALTMERE RUNG", "The town's home. The tides keep coming."))
+	add_child(_finale)
+
+
+## The bell any time after the ending: a swing, a bong, a cheer and a few rockets.
+@rpc("authority", "call_local", "reliable")
+func _bell_rung(who: String) -> void:
+	var pivot := scenery.town_bell_pivot()
+	var at: Vector3 = scenery.world_root.global_transform * (TownScene.TOWER_POS + Vector3(0, TownScene.BELL_Y, 0))
+	Sfx.play("bell", at, 6.0, 0.0, "SFX", 0.62)
+	hud.toast("%s rang the Saltmere Bell. The whole quay cheers." % who)
+	if pivot != null:
+		var tw := pivot.create_tween()
+		for k in 3:
+			tw.tween_property(pivot, "rotation:z", 0.45 - k * 0.12, 0.8).set_trans(Tween.TRANS_SINE)
+			tw.tween_property(pivot, "rotation:z", -0.45 + k * 0.12, 0.8).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(pivot, "rotation:z", 0.0, 0.6)
+	for k in 4:
+		get_tree().create_timer(0.6 + k * 0.5).timeout.connect(func() -> void:
+			Fx.firework(self, scenery.world_root.global_transform * Vector3(randf_range(-35, -5), randf_range(22, 34), randf_range(-25, 25)), Color.from_hsv(randf(), 0.6, 1.0)))
+
+
+## The captain's log chalkboard on the quay: the long goals.
+func captains_log() -> String:
+	var hats := 0
+	var stats := cosmetic_stats()
+	for i in Cosmetics.HATS.size():
+		if Cosmetics.unlocked("hat", i, stats):
+			hats += 1
+	var tick := func(done: bool) -> String: return "[x]" if done else "[  ]"
+	var lines: Array = [
+		"CAPTAIN'S LOG",
+		"%s Every curio on the shelves  %d / %d" % [tick.call(curios.size() >= FindsScript.kind_count()), curios.size(), FindsScript.kind_count()],
+		"%s Every hat in the sea chest  %d / %d" % [tick.call(hats >= Cosmetics.HATS.size()), hats, Cosmetics.HATS.size()],
+		"%s 100 big lifts  %d / 100" % [tick.call(hauls >= 100), mini(hauls, 100)],
+		"%s A whale saved 5 tides running  %d / 5" % [tick.call(best_whale_streak >= 5), mini(best_whale_streak, 5)],
+		"%s Every Ledger page  %d / %d" % [tick.call(ledger.size() >= Story.PAGE_COUNT), ledger.size(), Story.PAGE_COUNT],
+		"%s Ring the Saltmere Bell" % tick.call(saltmere_rung),
+	]
+	return "\n".join(PackedStringArray(lines))
+
+
+## Host, at the end of a tide: what the town hands the crew.
+func _town_payouts() -> String:
+	var out := ""
+	if town_done("museum") and curios.size() > 0:
+		var visitors := curios.size() * Town.MUSEUM_PER_CURIO
+		money += visitors
+		out += "\nMuseum visitors paid %s to gawp at your curios." % UIKit.cash(visitors)
+	if town_done("bank"):
+		var interest := mini(int(money * Town.BANK_RATE), Town.BANK_CAP)
+		if interest > 0:
+			money += interest
+			out += "\nBank of Saltmere interest: %s." % UIKit.cash(interest)
+	return out
+
+
+func _town_tooltip(id: String) -> void:
+	if id == "storm":
+		if not saltmere_rung:
+			hud.set_tooltip("Storm season", "Ring the Saltmere Bell first. Then, for crews who fancy it rough: storms twice as often, and every big haul pays 50% more.", "Locked")
+		else:
+			hud.set_tooltip("Storm season", "Storms twice as often, and every big haul pays 50% more.", "[E] Turn it %s   (it's %s)" % ["off" if storm_season else "on", "on" if storm_season else "off"])
+		return
+	var p := Town.get_project(id)
+	var put := int(town_funds.get(id, 0))
+	var cost := int(p["cost"])
+	var needs := str(p["needs"])
+	var body := "%s\n\nPerk: %s\n\n%s of %s put in" % [p["blurb"], p["perk"], UIKit.cash(put), UIKit.cash(cost)]
+	if not needs.is_empty():
+		body += "\nAlso needs %s%s" % [Town.landmark_name(needs), " (home!)" if landmarks_landed.has(needs) else ""]
+	var action := ""
+	if town_done(id):
+		action = "Finished"
+	elif put >= cost:
+		action = "Paid for · waiting on %s" % Town.landmark_name(needs)
+	elif money <= 0:
+		action = "The crew's skint"
+	else:
+		action = "[E] Put in %s" % UIKit.cash(mini(mini(cost - put, Town.CHUNK), money))
+	hud.set_tooltip(str(p["name"]), body, action)
+
+
+func _town_hint(id: String) -> String:
+	if id == "storm":
+		return ("[E] Turn storm season %s" % ("off" if storm_season else "on")) if saltmere_rung else "Storm season: ring the Saltmere Bell first"
+	var p := Town.get_project(id)
+	if town_done(id):
+		return "%s: done!" % p["name"]
+	var owed := Town.remaining(id, town_funds)
+	if owed <= 0:
+		return "%s: paid for, needs %s" % [p["name"], Town.landmark_name(str(p["needs"]))]
+	return "[E] Put %s towards %s" % [UIKit.cash(mini(mini(owed, Town.CHUNK), money)), p["name"]] if money > 0 else "Put money towards %s (the crew's skint)" % p["name"]
+
+
 # --- The shop on the dock -------------------------------------------------------------
 
 ## Puts the stock out on its stands while we're at the dock, keeps the price
@@ -713,10 +949,19 @@ func _update_store() -> void:
 		hud.set_tooltip("")
 		return
 	_store.transform = scenery.world_root.transform
+	_log_t -= get_process_delta_time()
+	if _log_t <= 0.0:
+		_log_t = 1.0
+		var chalk := scenery.town_log_label()
+		if chalk != null:
+			chalk.text = captains_log()
 	var me := local_player()
 	var look := targeted_stand(me) if me != null and docked() else ""
 	if look == "":
 		hud.set_tooltip("")
+		return
+	if look.begins_with("town:"):
+		_town_tooltip(look.substr(5))
 		return
 	if look == "shells":
 		var sbody := "A box of %d shells for the rusty shotgun on the gun rack. Keeps the gulls honest." % SHELL_PACK
@@ -730,7 +975,7 @@ func _update_store() -> void:
 		return
 	var t := Upgrades.track(look)
 	var level := int(upgrades.get(look, 0))
-	var cost := Upgrades.next_cost(look, level)
+	var cost := shop_cost(look, level)
 	# one line on what it is, then what changes, then the price
 	var desc := str(t["desc"])
 	var stop := desc.find(". ")
@@ -805,19 +1050,25 @@ func _build_store_stock() -> void:
 		tag.rotation.y = -PI / 2
 		_store.add_child(tag)
 		_stands.append(["shells", spot, tag, box])
+	# the Town Projects board's plaques work like stands: look and press E
+	for k in Town.count():
+		_stands.append(["town:" + str(Town.PROJECTS[k]["id"]), TownScene.plaque_pos(k) - Vector3(0, 1.15, 0), null, null])
+	_stands.append(["town:storm", TownScene.STORM_SIGN_POS - Vector3(0, 1.15, 0), null, null])
 	_refresh_price_tags()
 
 
 func _refresh_price_tags() -> void:
 	for st in _stands:
 		var id: String = st[0]
+		if id.begins_with("town:"):
+			continue
 		var tag: Label3D = st[2]
 		if id == "shells":
 			tag.text = "Shotgun shells x%d\n%s" % [SHELL_PACK, UIKit.cash(SHELL_COST)]
 			tag.modulate = Color(0.6, 1.0, 0.6) if money >= SHELL_COST and has_shotgun else Color(1.0, 0.95, 0.85)
 			continue
 		var level := int(upgrades.get(id, 0))
-		var cost := Upgrades.next_cost(id, level)
+		var cost := shop_cost(id, level)
 		var name_text := str(Upgrades.track(id)["name"])
 		var old_item: Node3D = st[3]
 		if is_instance_valid(old_item) and int(old_item.get_meta("tier", 1)) != _stand_tier(id):
@@ -835,6 +1086,14 @@ func _refresh_price_tags() -> void:
 		else:
 			tag.text = "%s\n%s" % [name_text, UIKit.cash(cost)]
 			tag.modulate = Color(0.6, 1.0, 0.6) if money >= cost else Color(1.0, 0.95, 0.85)
+
+
+## What the next tier of an upgrade costs here, after any town discount.
+func shop_cost(track_id: String, level: int) -> int:
+	var cost := Upgrades.next_cost(track_id, level)
+	if cost > 0 and town_done("chandlery"):
+		cost = int(roundf(cost * Town.SHOP_DISCOUNT / 10.0)) * 10
+	return cost
 
 
 ## Which tier's model goes on a stand: the next one to buy, or the top one
@@ -944,6 +1203,7 @@ func _sync_players() -> void:
 			_upgrades_state.rpc_id(id, upgrades)
 			_radio_state.rpc_id(id, radio_on, radio_track)
 			_ledger_state.rpc_id(id, ledger)
+			_town_state.rpc_id(id, town_funds, landmarks_landed, saltmere_rung, storm_season)
 			_finds_state.rpc_id(id, _finds_seed, _finds_count, finds.taken_indices())
 			_bag_update.rpc_id(id, 0, 0)
 			if dig_field() != null:
@@ -1056,7 +1316,8 @@ func _begin_low_tide() -> void:
 	_spawn_finds.rpc(_finds_seed, _finds_count)
 	_toast.rpc(BARKS_TIDE_OUT.pick_random())
 	_fx.rpc("horn", Vector3.ZERO)
-	weather.roll(tide_number, _rng)
+	weather.roll(tide_number, _rng, forecast, storm_season)
+	forecast = -1
 	gulls.spawn(mini(2 + tide_number / 2, 6))
 	# now and then something big washes up
 	if tide_number == 2 or (tide_number > 2 and _rng.randf() < 0.3):
@@ -1096,6 +1357,14 @@ func _end_tide() -> void:
 		tide_number, UIKit.cash(earned), hauls - _tide_start_hauls, _tide_finds]
 	if left > 0:
 		report += "\n(the sea took back %d you missed)" % left
+	report += _town_payouts()
+	whale_streak = whale_streak + 1 if _whale_this_tide else 0
+	best_whale_streak = maxi(best_whale_streak, whale_streak)
+	_whale_this_tide = false
+	if town_done("office"):
+		var roll := _rng.randf() * (0.5 if storm_season else 1.0)
+		forecast = 2 if roll < 0.15 else (1 if roll < 0.45 else 0)
+		report += "\nThe harbour clock says: %s next tide." % ["fair weather", "rain", "a storm"][forecast]
 	report += "\n\nSpend it at the dock, or ring the bell for another go."
 	_tide_report.rpc(report)
 	save_now(false)
@@ -1323,7 +1592,7 @@ func _server_check_delivery() -> void:
 			bonus = _rng.randi_range(600, 4800)
 		elif s.kind == "vault" and not landmarks_landed.has("vault"):
 			bonus = VAULT_WAGES
-		var worth := int(roundf(s.value * Sites.pay_mult(site)))
+		var worth := int(roundf(s.value * Sites.pay_mult(site) * (Town.SQUARE_PAY if town_done("square") else 1.0) * (STORM_SEASON_PAY if storm_season else 1.0)))
 		var level_pay := 0
 		if s.uprightness() > 0.94:
 			level_pay = int(roundf(worth * LEVEL_BONUS))
@@ -1354,7 +1623,10 @@ func _server_check_delivery() -> void:
 		_cash_pop.rpc(s.global_position + Vector3(0, 2.0, 0), worth + bonus + level_pay)
 		get_tree().create_timer(4.0).timeout.connect(_check_new_spots)
 		if Sites.landmarks(site).has(s.kind) and not landmarks_landed.has(s.kind):
+			var done_before := town_done_ids()
 			landmarks_landed.append(s.kind)
+			_town_state.rpc(town_funds, landmarks_landed, saltmere_rung, storm_season)
+			get_tree().create_timer(6.0).timeout.connect(_check_projects.bind(done_before))
 			var what := s.item_name
 			get_tree().create_timer(1.4).timeout.connect(func() -> void:
 				_banner.rpc("A PIECE OF SALTMERE!", "The %s is coming home. Take it to the Town Projects board at the dock." % what))
@@ -1550,6 +1822,10 @@ func request_interact() -> void:
 			_fx.rpc("clunk", RACK_POS)
 		else:
 			_private_toast.rpc_id(id, "%s has the shotgun." % Net.player_name(gun_holder))
+		return
+
+	if near_bell_rope(p.global_position):
+		_ring_bell(id)
 		return
 
 	if near_radio(p.hand_position()):
@@ -1944,6 +2220,9 @@ func request_buy(track_id: String) -> void:
 	if not docked():
 		_private_toast.rpc_id(_sender(), "The shop's at the harbour dock. Sail there at high tide.")
 		return
+	if track_id.begins_with("town:"):
+		_fund_project(track_id.substr(5), _sender())
+		return
 	if track_id == "shells":
 		if not has_shotgun or shells >= SHELLS_MAX or money < SHELL_COST:
 			return
@@ -1954,7 +2233,7 @@ func request_buy(track_id: String) -> void:
 		save_now(false)
 		return
 	var level := int(upgrades.get(track_id, 0))
-	var cost := Upgrades.next_cost(track_id, level)
+	var cost := shop_cost(track_id, level)
 	var locked := Upgrades.locked_reason(track_id, upgrades)
 	if not locked.is_empty():
 		_private_toast.rpc_id(_sender(), "%s: %s." % [Upgrades.track(track_id).get("name", ""), locked])
@@ -2540,7 +2819,11 @@ func open_shop() -> void:
 
 ## Chalks the next upgrade of each track and its price on the board.
 func shop_open() -> bool:
-	return (_shop != null and is_instance_valid(_shop)) or chart_open() or lobby_open() or ledger_open()
+	return (_shop != null and is_instance_valid(_shop)) or chart_open() or lobby_open() or ledger_open() or finale_playing()
+
+
+func finale_playing() -> bool:
+	return _finale != null and is_instance_valid(_finale)
 
 
 func lobby_open() -> bool:
@@ -2627,7 +2910,8 @@ func _excavator_home(message: String) -> void:
 
 ## The crew's progress, for the sea chest's earned-only wardrobe.
 func cosmetic_stats() -> Dictionary:
-	return {"hauls": hauls, "tides": tide_number, "curios": curios.size(), "whales": whales_saved}
+	return {"hauls": hauls, "tides": tide_number, "curios": curios.size(), "whales": whales_saved,
+		"bandstand": 1 if town_done("bandstand") else 0}
 
 
 func _earned_cosmetics() -> Array:
@@ -3372,6 +3656,11 @@ func get_save_data() -> Dictionary:
 		"curios": curios,
 		"ledger": ledger,
 		"landmarks": landmarks_landed,
+		"town": town_funds,
+		"rung": saltmere_rung,
+		"storm_season": storm_season,
+		"best_whale_streak": best_whale_streak,
+		"whale_streak": whale_streak,
 		"metal_hauls": _metal_hauls,
 		"tide_number": tide_number,
 		"upgrades": upgrades,
@@ -3419,6 +3708,15 @@ func _load_from_save() -> bool:
 	landmarks_landed = []
 	for k in w.get("landmarks", []):
 		landmarks_landed.append(str(k))
+	saltmere_rung = bool(w.get("rung", false))
+	storm_season = bool(w.get("storm_season", false))
+	best_whale_streak = int(w.get("best_whale_streak", 0))
+	whale_streak = int(w.get("whale_streak", 0))
+	town_funds = {}
+	var saved_town: Dictionary = w.get("town", {})
+	for k in saved_town:
+		town_funds[str(k)] = int(saved_town[k])
+	_apply_town()
 	_sync_site_progress()
 	_open_spots = _spots_open_now()
 	_metal_hauls = int(w.get("metal_hauls", 0))
@@ -3785,6 +4083,8 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return "Under way. %s at the wheel. Enjoy the sea air." % (Net.player_name(helm_id) if helm_id != 0 else "Nobody")
 	if docked():
 		var stand := targeted_stand(me)
+		if stand.begins_with("town:"):
+			return _town_hint(stand.substr(5))
 		if stand == "shells":
 			if not has_shotgun:
 				return "Shells, for a shotgun you haven't found yet."
@@ -3793,7 +4093,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 			return "[E] Buy %d shotgun shells for %s (you have %d)" % [SHELL_PACK, UIKit.cash(SHELL_COST), shells] if money >= SHELL_COST else "Need %s for shells" % UIKit.cash(SHELL_COST)
 		if stand != "":
 			var level := int(upgrades.get(stand, 0))
-			var cost := Upgrades.next_cost(stand, level)
+			var cost := shop_cost(stand, level)
 			if cost < 0:
 				return "Sold out. You've got the best there is."
 			return "[E] Buy %s for %s" % [Upgrades.tier_name(stand, level + 1), UIKit.cash(cost)] if money >= cost else "Need %s for %s" % [UIKit.cash(cost), Upgrades.tier_name(stand, level + 1)]
@@ -3838,6 +4138,10 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 			return "[E] Rig a sling to this point (%d of %d slings used)" % [on_hook.rigged.size(), crane.max_slings]
 		if on_hook.rigged.size() > 1 and on_hook.nearest_exposed_point(hand, RIG_REACH, true) >= 0:
 			return "[E] Take this sling off"
+	if near_bell_rope(me.global_position):
+		if ledger.size() < Story.PAGE_COUNT:
+			return "The bell rope. Agnes's note says to find the rest of the Ledger first."
+		return "[E] Ring the Saltmere Bell" if saltmere_rung else "[E] Pull the rope. Ring the Saltmere Bell."
 	if near_radio(hand):
 		if radio_on:
 			return "[E] Turn the radio off   (playing: %s)" % Sfx.radio_song_name(radio_track)

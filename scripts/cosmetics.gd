@@ -19,6 +19,7 @@ const HATS := [
 	{"name": "Tricorn", "stat": "hauls", "need": 10},
 	{"name": "Admiral's bicorne", "stat": "hauls", "need": 25},
 	{"name": "Diving helmet", "stat": "curios", "need": 12},
+	{"name": "Bandmaster's cap", "stat": "bandstand", "need": 1},
 ]
 const PETS := [
 	{"name": "No pet", "stat": "", "need": 0},
@@ -37,6 +38,7 @@ const STAT_WORDS := {
 	"tides": "Work %d tides",
 	"curios": "Put %d curios on the shelves",
 	"whales": "Save %d whale",
+	"bandstand": "Rebuild the bandstand on the quay",
 }
 
 
@@ -66,7 +68,9 @@ static func how_to_earn(slot: String, idx: int, stats: Dictionary) -> String:
 	var stat := str(item["stat"])
 	if stat.is_empty():
 		return ""
-	var words: String = STAT_WORDS[stat] % int(item["need"])
+	var words: String = STAT_WORDS[stat]
+	if words.contains("%d"):
+		words = words % int(item["need"])
 	return "%s (%d/%d)" % [words, mini(int(stats.get(stat, 0)), int(item["need"])), int(item["need"])]
 
 

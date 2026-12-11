@@ -441,6 +441,22 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 			var badge := Build.sphere_mesh(0.045, GOLD, 8)
 			badge.position = Vector3(0, 0.46, -0.37)
 			head.add_child(badge)
+		10:  # bandmaster's cap: tall red drum of a hat, gold braid and a white plume
+			var drum := Build.cylinder_mesh(0.33, 0.3, Color(0.62, 0.1, 0.08), 16, 0.36)
+			drum.position.y = 0.52
+			head.add_child(Build.with_pattern(drum, Build.Pattern.FABRIC))
+			for k in 2:
+				var braid := Build.cylinder_mesh(0.34 + k * 0.012, 0.035, GOLD, 16)
+				braid.position.y = 0.41 + k * 0.2
+				head.add_child(braid)
+			var peak2 := Build.box_mesh(Vector3(0.4, 0.03, 0.22), INK, 0.3)
+			peak2.position = Vector3(0, 0.38, -0.34)
+			peak2.rotation.x = 0.25
+			head.add_child(peak2)
+			var plume := Build.capsule_mesh(0.06, 0.32, Color(0.97, 0.96, 0.93))
+			plume.position = Vector3(0, 0.82, -0.12)
+			plume.rotation.x = -0.25
+			head.add_child(plume)
 		2:  # sou'wester
 			var dome := Build.dome_mesh(0.325, 0.27, OILSKIN, 16)
 			dome.position.y = 0.38
@@ -795,6 +811,7 @@ func _add_pet(pet: int, hat_style: int) -> void:
 				5: top = 0.98
 				6: top = 0.68
 				9: top = 0.74
+				10: top = 0.7
 				_: top = 0.62
 			crab.position = Vector3(0, top, 0)
 			head.add_child(crab)

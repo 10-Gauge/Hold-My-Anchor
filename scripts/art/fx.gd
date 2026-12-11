@@ -282,3 +282,21 @@ static func ripple(parent: Node, pos: Vector3, size: float = 1.0, life: float = 
 	tw.tween_property(ring, "scale", Vector3(size * 2.4, 0.15, size * 2.4), life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	tw.tween_property(ring.material_override, "albedo_color:a", 0.0, life)
 	tw.chain().tween_callback(ring.queue_free)
+
+
+## A firework bursting in the sky: a glowing ball of sparks that droops as it fades.
+static func firework(parent: Node, pos: Vector3, color: Color) -> void:
+	var p := _burst(parent, pos, 140, 2.2, _blob_mesh(0.09, true),
+		_grad([color.lightened(0.4), color, color.darkened(0.2)]),
+		Vector2(8.0, 12.0), 180.0, Vector3(0, -3.5, 0), Vector2(0.6, 1.2))
+	p.damping_min = 3.0
+	p.damping_max = 4.5
+	var flash := OmniLight3D.new()
+	flash.light_color = color
+	flash.light_energy = 6.0
+	flash.omni_range = 40.0
+	parent.add_child(flash)
+	flash.global_position = pos
+	var tw := flash.create_tween()
+	tw.tween_property(flash, "light_energy", 0.0, 0.9)
+	tw.tween_callback(flash.queue_free)

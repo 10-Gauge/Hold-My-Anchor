@@ -43,19 +43,27 @@ func _ready() -> void:
 # --- Host ---------------------------------------------------------------------------------
 
 ## Host: decide this tide's weather. The first tide is always fair.
-func roll(tide_number: int, rng: RandomNumberGenerator) -> void:
+## `preset` is a weather already forecast (CLEAR, RAIN, STORM), or -1 to roll.
+## `stormy` is storm season: twice the storms.
+func roll(tide_number: int, rng: RandomNumberGenerator, preset: int = -1, stormy: bool = false) -> void:
 	_target = 0.0
 	_announced = false
 	_start_in = -1.0
-	if tide_number <= 1:
+	if preset == CLEAR:
+		kind = CLEAR
 		return
-	var r := rng.randf()
-	if r < 0.15:
-		kind = STORM
-	elif r < 0.45:
-		kind = RAIN
+	if preset == RAIN or preset == STORM:
+		kind = preset
 	else:
-		return
+		if tide_number <= 1:
+			return
+		var r := rng.randf() * (0.5 if stormy else 1.0)
+		if r < 0.15:
+			kind = STORM
+		elif r < 0.45:
+			kind = RAIN
+		else:
+			return
 	_start_in = rng.randf_range(25.0, 120.0)
 
 

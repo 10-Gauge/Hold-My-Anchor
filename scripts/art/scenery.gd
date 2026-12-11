@@ -1249,6 +1249,39 @@ func _build_flats_dressing() -> void:
 var _stone_mats: Array[Material] = []
 
 var _tinted := {}
+var _dock_root: Node3D
+var _town_node: Node3D
+var _town_args: Array = [[], {}, [], {}]
+
+
+## What the harbour town looks like: finished project ids, money put in, and
+## landmarks home (see Town). Rebuilds the quay if we're tied up there.
+func set_town(done: Array, funds: Dictionary, landed: Array, extras: Dictionary = {}) -> void:
+	_town_args = [done.duplicate(), funds.duplicate(), landed.duplicate(), extras.duplicate()]
+	_rebuild_town()
+
+
+func _rebuild_town() -> void:
+	if _dock_root == null or not is_instance_valid(_dock_root):
+		return
+	if _town_node != null and is_instance_valid(_town_node):
+		_town_node.free()
+	_town_node = TownScene.build(_town_args[0], _town_args[1], _town_args[2], _town_args[3])
+	_dock_root.add_child(_town_node)
+
+
+## The captain's log chalk text on the quay, if we're tied up there.
+func town_log_label() -> Label3D:
+	if _town_node == null or not is_instance_valid(_town_node):
+		return null
+	return _town_node.find_child("LogText", true, false) as Label3D
+
+
+## The bell's pivot in the quay's tower, once it's built (for the finale).
+func town_bell_pivot() -> Node3D:
+	if _town_node == null or not is_instance_valid(_town_node):
+		return null
+	return _town_node.find_child("BellPivot", true, false) as Node3D
 
 
 func _wet_stone(r: Node3D) -> void:
@@ -2178,7 +2211,7 @@ func _build_dock() -> void:
 		"restaurant/crate_carrots.gltf", "restaurant/crate_potatoes.gltf", "spacebase/cargo_A.gltf"]
 	for i in 8:
 		var c := Kit.make(crate_models[i % crate_models.size()], _rng.randf_range(0.8, 1.2), Kit.WIDTH)
-		c.position = Vector3(QUAY_EDGE + _rng.randf_range(2.5, 4.5), DECK_Y, _rng.randf_range(10.0, 22.0) * (1 if i % 2 == 0 else -1))
+		c.position = Vector3(QUAY_EDGE + _rng.randf_range(2.5, 4.5), DECK_Y, _rng.randf_range(17.0, 22.0) * (1 if i % 2 == 0 else -1))
 		c.rotation.y = _rng.randf() * TAU
 		root.add_child(Kit.solid(c))
 	for i in 5:
@@ -2190,11 +2223,11 @@ func _build_dock() -> void:
 	root.add_child(Kit.solid(pile))
 	for i in 2:
 		var car := Kit.make(["city/car_sedan.gltf", "city/car_stationwagon.gltf"][i], 4.3)
-		car.position = Vector3(QUAY_EDGE + 8.5 + i * 2.6, DECK_Y, 18.0 + i * 0.6)
+		car.position = Vector3(QUAY_EDGE + 28.0 + i * 2.6, DECK_Y, 24.0 + i * 0.6)
 		car.rotation.y = 0.05 * i
 		root.add_child(Kit.solid(car))
 	var bin := Kit.make("city/dumpster.gltf", 2.0)
-	bin.position = Vector3(QUAY_EDGE + 9.0, DECK_Y, -20.0)
+	bin.position = Vector3(QUAY_EDGE + 36.0, DECK_Y, -25.0)
 	bin.rotation.y = PI / 2
 	root.add_child(Kit.solid(bin))
 	for z in [-8.0, 4.0]:
@@ -2203,6 +2236,8 @@ func _build_dock() -> void:
 		bench.rotation.y = -PI / 2
 		root.add_child(bench)
 	_build_store(root)
+	_dock_root = root
+	_rebuild_town()
 
 
 func _build_store(root: Node3D) -> void:

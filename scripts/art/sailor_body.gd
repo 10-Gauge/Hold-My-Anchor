@@ -9,9 +9,9 @@ const PEGS := ["pete", "sue", "ned"]
 const DECKHANDS := ["bill", "mags", "gus", "crumbs", "dot"]
 ## What each of them wears if nothing's picked from the sea chest.
 const OWN_HAT := {"pete": 4, "mags": 3, "bill": 4, "sue": 1, "gus": 1, "ned": 0, "dot": 3, "crumbs": 4}
-const HATS := ["beanie", "captain", "souwester", "bandana", "bowler", "cone", "bucket", "tricorn", "bicorne", "diving"]
+const HATS := ["beanie", "captain", "souwester", "bandana", "bowler", "cone", "bucket", "tricorn", "bicorne", "diving", "bandmaster"]
 ## Height of each hat above the brow, for anything that lands on it.
-const HAT_TOPS := [0.108, 0.082, 0.1, 0.087, 0.114, 0.465, 0.178, 0.095, 0.14, 0.205]
+const HAT_TOPS := [0.108, 0.082, 0.1, 0.087, 0.114, 0.465, 0.178, 0.095, 0.14, 0.205, 0.17]
 ## Turn off to fall back to the built sailors.
 const ENABLED := true
 const SHOVEL_SCALE := 0.9

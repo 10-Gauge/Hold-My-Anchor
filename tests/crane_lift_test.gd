@@ -534,6 +534,10 @@ func _sail_phase() -> void:
 				if not city_err.is_empty():
 					_finish(false, city_err)
 					return
+				var town_err := _check_town()
+				if not town_err.is_empty():
+					_finish(false, town_err)
+					return
 				var shells_before: int = world.shells
 				world.money = maxi(world.money, world.SHELL_COST)
 				world.request_buy("shells")
@@ -612,6 +616,47 @@ func _check_city() -> String:
 			return "landmark %s carries no Ledger page" % k
 	probe.queue_free()
 	_log("Saltmere sites gated by tank, deck and pages; 5 landmarks build and rig")
+	return ""
+
+
+## The Town Projects board takes money bit by bit, perks kick in, landmark
+## projects wait for their landmark, and the bell rope starts the ending.
+func _check_town() -> String:
+	var cash: int = world.money
+	world.money = 200000
+	var full := Upgrades.next_cost("winch", int(world.upgrades.get("winch", 0)))
+	for k in 3:
+		world._fund_project("chandlery", 1)
+	if not world.town_done("chandlery"):
+		return "chandlery not done after funding (%s)" % str(world.town_funds)
+	if full > 0 and world.shop_cost("winch", int(world.upgrades.get("winch", 0))) >= full:
+		return "chandlery didn't knock anything off shop prices"
+	for k in 8:
+		world._fund_project("tower", 1)
+	if world.town_done("tower"):
+		return "bell tower finished without the bell"
+	world.landmarks_landed.append("bell")
+	if not world.town_done("tower"):
+		return "bell tower not done with the bell home and paid for"
+	world._apply_town()
+	if world.scenery.town_bell_pivot() == null:
+		return "no bell hanging in the quay's tower"
+	var pages: Array = world.ledger.duplicate()
+	world.ledger = range(1, Story.PAGE_COUNT + 1)
+	world._ring_bell(1)
+	if not world.saltmere_rung or not world.finale_playing():
+		return "pulling the bell rope didn't start the ending"
+	if world.captains_log().find("[x] Ring the Saltmere Bell") < 0:
+		return "captain's log didn't tick off the bell"
+	world._finale.queue_free()
+	world._finale = null
+	world.ledger = pages
+	world.saltmere_rung = false
+	world.landmarks_landed.erase("bell")
+	world.town_funds = {}
+	world._apply_town()
+	world.money = cash
+	_log("town projects funded, chandlery discount on, bell tower waits for the bell, rope plays the ending")
 	return ""
 
 
