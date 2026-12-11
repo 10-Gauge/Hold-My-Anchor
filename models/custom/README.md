@@ -126,3 +126,16 @@ The five one-off pieces of old Saltmere, loaded by `salvage.gd` as `landmark_<ki
 | `landmark_vault.glb` | Bank vault door, wheel on +y, hinge on -x, lettering with its top towards -z | 2.5 x 0.75 x 2.5 | `basis = Basis(Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(0, -1, 0))` faces it to -x, right way up |
 | `landmark_bandstand.glb` | Octagonal bandstand roof, post stubs underneath, lyre weathervane pointing along z | 3.4 x 1.5 x 4.8 | As it is; scale x by 1.41 for an even octagon |
 | `landmark_bell.glb` | Saltmere Bell on its side, crown at -z, mouth at +z. `Clapper` is its own node, pivot (0, 0, -0.74), resting on the low side with a rolled page tied on | 2.1 x 2.1 x 2.6 | `rotation.x = PI / 2` hangs it mouth down; `Clapper.rotation.x = -0.374` hangs the clapper straight |
+
+## Quay town
+
+Buildings for `town_scene.gd`. Every one faces -x with its origin at the middle of the footprint on the ground, so it goes at the position the scene already uses with no turn. `_closed` is boarded up and grubby, `_open` has lit windows (they glow by themselves; add a lamp outside for light on the paving). No collision in the files.
+
+| File | What it is | Footprint z x x, height in m | Notes |
+|---|---|---|---|
+| `town_pub_closed.glb`, `town_pub_open.glb` | The Barnacle: painted pub front, timbered upper floor, barnacle sign | 8 x 6, eaves 6.5, chimneys 10.7 | Bow windows stand 0.4 and the sign 1.5 out from the wall, the sign 4 m up |
+| `town_museum_closed.glb`, `town_museum_open.glb` | Saltmere Museum: columns, pediment with an ammonite, steps | 8 x 7, 9.1 | Steps reach 1 m out from the wall |
+| `town_bank_closed.glb`, `town_bank_open.glb` | Bank of Saltmere with a golden pig on the roof | 7 x 6.5, 8.9 | Round doorway for the vault door: middle 1.45 up, radius 1.06, face of the surround at x -3.39 |
+| `town_office_closed.glb`, `town_office_open.glb` | Harbour master's office and clock tower | 7 x 6, vane 15.2 | Clock hole: middle 8.8 up, radius 1.33, 0.36 deep, outer edge at x -1.7. Stopped gears show until the clock covers them |
+| `town_belltower_closed.glb`, `town_belltower_open.glb` | Bell tower: a stump in scaffolding, then the finished tower | 4.4 x 4.4 (scaffolding 5.7, ladder to x -3.4), vane 20.2 | Belfry floor 10.1, beam middle 13.7, hang the bell from 13.5 |
+| `town_projects_board.glb` | Town Projects noticeboard, lettering included | 5.2 wide between posts, 4.2 | Eight bays for 1.1 x 0.85 plaques at x -0.12, y 2.05 and 1.05, z -1.8, -0.6, 0.6, 1.8 |
