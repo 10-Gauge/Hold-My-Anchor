@@ -808,7 +808,7 @@ func _add_grime(m: Node3D, count: int) -> void:
 
 
 ## The hatchback from the model library, sat on the seabed for thirty years:
-## mud and rust dulling the paint, barnacles and weed hanging off it.
+## mud and rust dulling the paint.
 func _model_car() -> Node3D:
 	var m := Node3D.new()
 	var car := Kit.make("city/car_hatchback.gltf", size.z)
@@ -828,20 +828,9 @@ func _model_car() -> Node3D:
 		grime.uv1_triplanar = true
 		grime.uv1_scale = Vector3.ONE * 0.8
 	grime.roughness = 0.9
+	# no stuck-on barnacle and weed blobs: on this body they floated off the
+	# sides; the grime overlay does the aging
 	_overlay(car, grime)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 77
-	for i in 26:
-		var b := Build.sphere_mesh(rng.randf_range(0.025, 0.05), Color(0.82, 0.8, 0.72), 6)
-		var side := 1.0 if rng.randf() < 0.5 else -1.0
-		b.position = Vector3(side * (size.x * 0.5 + 0.005), center_y - size.y * 0.5 + rng.randf_range(0.1, 0.55), rng.randf_range(-1.9, 1.9))
-		b.scale.y = 0.6
-		m.add_child(b)
-	for i in 7:
-		var weed := Build.capsule_mesh(0.025, rng.randf_range(0.25, 0.5), Color(0.22, 0.34, 0.16))
-		weed.position = Vector3((size.x * 0.5 + 0.02) * (1.0 if rng.randf() < 0.5 else -1.0), center_y + rng.randf_range(-0.1, 0.25), rng.randf_range(-1.8, 1.8))
-		weed.rotation.z = rng.randf_range(-0.3, 0.3)
-		m.add_child(weed)
 	return m
 
 
