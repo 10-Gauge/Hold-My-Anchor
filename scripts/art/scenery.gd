@@ -9,6 +9,7 @@ const DECK_Y := 2.0
 const BARGE_SIZE := Vector3(10.0, 2.0, 16.0)
 const RAMP_GAP_X := 3.0       # matches the excavator's bow ramp
 const RAMP_GAP_HALF := 1.5
+const LADDER_Z := 4.0         # boarding ladder on the port side, between the tyre fenders
 const HULL_RED := Color(0.62, 0.2, 0.14)
 const HULL_DARK := Color(0.2, 0.17, 0.16)
 const DECK_WOOD := Color(0.5, 0.4, 0.3)
@@ -55,6 +56,10 @@ var rock := Transform3D()
 var _sea_t := 0.0
 var _sea_amp := 0.0
 var _hpr := Vector3.ZERO
+## how far the tide has floated the barge up off the mud (m)
+var _lift := 0.0
+## the land at this spot: it keeps its height against the sea, not the mud
+var _shore: Node3D
 var _throttle_k := 0.0
 var _bow_water_was := 0.0
 var _spray: Array[CPUParticles3D] = []
@@ -575,6 +580,7 @@ func _build_barge() -> void:
 				(c as GeometryInstance3D).visible = false
 		ramp.add_child(plank_model)
 
+	_build_ladder(barge)
 	_build_drop_zone(barge)
 	_build_wheelhouse(barge)
 	_build_bunting(barge)
@@ -880,6 +886,42 @@ static func _hazard_paint(at: Vector3, length: float, width: float, along_z: boo
 	if along_z:
 		d.rotation.y = PI / 2
 	return d
+
+
+## Steel boarding ladder bolted down the port side, from below the keel band
+## up to a pair of grab hoops over the rail: the way back aboard for anyone in
+## the water when the gangplank's up.
+func _build_ladder(barge: Node3D) -> void:
+	var steel := Color(0.78, 0.74, 0.3)
+	var ladder := Node3D.new()
+	ladder.name = "Ladder"
+	ladder.position = Vector3(-BARGE_SIZE.x * 0.5 - 0.14, 0, LADDER_Z)
+	barge.add_child(ladder)
+	var foot := -0.3
+	var head := DECK_Y + 1.05
+	for sz in [-0.24, 0.24]:
+		var stile := Build.cylinder_mesh(0.03, head - foot, steel, 8)
+		stile.position = Vector3(0, (head + foot) * 0.5, sz)
+		ladder.add_child(stile)
+		# the hoop over the rail, back down to the deck
+		var over := Build.cylinder_mesh(0.03, 0.5, steel, 8)
+		over.rotation.z = PI / 2
+		over.position = Vector3(0.25, head, sz)
+		ladder.add_child(over)
+		var down := Build.cylinder_mesh(0.03, 1.05, steel, 8)
+		down.position = Vector3(0.5, DECK_Y + 0.525, sz)
+		ladder.add_child(down)
+		for y in [0.3, 1.3]:
+			var stay := Build.box_mesh(Vector3(0.14, 0.04, 0.05), HULL_DARK)
+			stay.position = Vector3(0.07, y, sz)
+			ladder.add_child(stay)
+	var y := foot + 0.15
+	while y < DECK_Y:
+		var rung := Build.cylinder_mesh(0.022, 0.48, steel.darkened(0.15), 6)
+		rung.rotation.x = PI / 2
+		rung.position = Vector3(0, y, 0)
+		ladder.add_child(rung)
+		y += 0.3
 
 
 func _build_drop_zone(barge: Node3D) -> void:
@@ -1342,6 +1384,7 @@ func _build_deck_clutter(barge: Node3D) -> void:
 func _build_harbour() -> void:
 	var town := Node3D.new()
 	town.name = "Harbour"
+	town.set_meta("shore", true)
 	_site_root.add_child(town)
 
 	# stone quay wall along the shore
@@ -1461,6 +1504,7 @@ func _build_harbour() -> void:
 		var boat := Props.rowboat([Color(0.25, 0.45, 0.4), Color(0.75, 0.3, 0.2), Color(0.85, 0.8, 0.6), Color(0.25, 0.35, 0.6)][i])
 		boat.position = Vector3(pier_x - 5.0 - i * 3.2, -0.15, 58 + _rng.randf_range(-3, 6))
 		boat.rotation = Vector3(0, _rng.randf_range(-0.4, 0.4), _rng.randf_range(-0.25, 0.25))
+		boat.set_meta("seabed", true)
 		town.add_child(boat)
 
 	# lighthouse out on the rocks
@@ -1856,6 +1900,7 @@ func build_site(id: int) -> void:
 	id = clampi(id, 0, Sites.count() - 1)
 	if _site_root != null:
 		_site_root.free()
+	_shore = null
 	site = id
 	_solid_here = true
 	_followers.clear()
@@ -1889,6 +1934,7 @@ func build_site(id: int) -> void:
 		_: _build_harbour()
 	_build_flats_dressing()
 	_build_seabed_junk()
+	_gather_shore()
 	for group in _site_root.get_children():
 		if not group is GeometryInstance3D:
 			_make_solid(group as Node3D)
@@ -1897,12 +1943,13 @@ func build_site(id: int) -> void:
 
 ## The sea this frame: its clock and amplitude (see Waves), how the barge is
 ## riding it as [heave, pitch, roll] (see BargeMotion), and how hard the
-## engine's working (-1 astern .. 1 full ahead) for the prop wash. Call it
-## before set_boat.
-func set_sea(t: float, amp: float, hpr: Vector3, throttle_k: float) -> void:
+## engine's working (-1 astern .. 1 full ahead) for the prop wash. `lift` is
+## how far the tide has carried her up off the mud. Call it before set_boat.
+func set_sea(t: float, amp: float, hpr: Vector3, throttle_k: float, lift: float = 0.0) -> void:
 	_sea_t = t
 	_sea_amp = amp
 	_hpr = hpr
+	_lift = lift
 	_throttle_k = throttle_k
 	for m in water_mats:
 		Waves.apply(m, t, amp)
@@ -1913,6 +1960,33 @@ func set_sea(t: float, amp: float, hpr: Vector3, throttle_k: float) -> void:
 func water_at(x: float, z: float, pos: Vector2, yaw: float, water_y: float) -> float:
 	var sea := Waves.to_sea(Vector2(x, z), pos, yaw)
 	return (rock * Vector3(x, water_y + Waves.height(sea, _sea_t, _sea_amp), z)).y
+
+
+## Splits the land off from what's lying on the flats. Once she's afloat the
+## barge comes up with the tide and the seabed drops away under her; the quay,
+## the cliffs and the hills behind have to stay put against the sea, so they
+## ride up with her (see set_boat).
+func _gather_shore() -> void:
+	_shore = Node3D.new()
+	_shore.name = "Shore"
+	_shore.position.y = _lift
+	for group in _site_root.get_children():
+		if group is GeometryInstance3D:
+			continue
+		# a whole group can be land (bar the odd thing marked "seabed"), or
+		# just the pieces of it marked "shore"
+		var all_land: bool = group.has_meta("shore")
+		for c in group.get_children():
+			var n := c as Node3D
+			if n != null and (n.has_meta("shore") or (all_land and not n.has_meta("seabed"))):
+				group.remove_child(n)
+				_shore.add_child(n)
+	# footings, so nothing's left hanging over a gap when the mud falls away
+	var foot := Build.box_mesh(Vector3(560, 8.0, 55), Color(0.3, 0.26, 0.2))
+	foot.position = Vector3(-15, -4.3, 97.5)
+	foot.set_meta("soft", true)
+	_shore.add_child(foot)
+	_site_root.add_child(_shore)
 
 
 func _make_solid(group: Node3D, ground := 0.0) -> void:
@@ -1933,8 +2007,12 @@ func _set_solid_here(on: bool) -> void:
 ## relative to her; at anchor everything sits exactly where it was built.
 func set_boat(pos: Vector2, yaw: float, speed: float, _sailing: bool = false, water_y: float = 1.35, delta: float = 0.016) -> void:
 	var boat := Transform3D(Basis(Vector3.UP, yaw), Vector3(pos.x, 0.0, pos.y))
-	rock = BargeMotion.attitude(_hpr).affine_inverse()
+	# the tide's lift goes in with her heave: the flats, the mud and whatever's
+	# lying on them all drop away under her as she floats up
+	rock = BargeMotion.attitude(_hpr + Vector3(_lift, 0.0, 0.0)).affine_inverse()
 	var inv := rock * boat.affine_inverse()
+	if _shore != null and is_instance_valid(_shore):
+		_shore.position.y = _lift
 	if site >= 0:
 		var here := Sites.sea_pos(site)
 		world_root.transform = inv * Transform3D(Basis(), Vector3(here.x, 0.0, here.y))
@@ -1960,7 +2038,7 @@ func set_boat(pos: Vector2, yaw: float, speed: float, _sailing: bool = false, wa
 		# the buoy rides the swell and leans with the face of each wave
 		var lean := Waves.slope(at, _sea_t, _sea_amp) * 0.7
 		var bob := Basis(Vector3.BACK, lean.x) * Basis(Vector3.RIGHT, -lean.y)
-		_marks[i].transform = inv * Transform3D(bob, Vector3(at.x, Waves.height(at, _sea_t, _sea_amp), at.y))
+		_marks[i].transform = inv * Transform3D(bob, Vector3(at.x, _lift + Waves.height(at, _sea_t, _sea_amp), at.y))
 		var label := _marks[i].get_node("Name") as Label3D
 		label.visible = show_names and not (moored and i == site)
 		var d := pos.distance_to(at)
@@ -2251,7 +2329,7 @@ func _update_wake(delta: float, pos: Vector2, yaw: float, speed: float, water_y:
 	var rising := (bow_water - _bow_water_was) / maxf(delta, 0.001)
 	_bow_water_was = bow_water
 	_spray_wait -= delta
-	if _spray_wait <= 0.0 and speed > 2.5 and bow_water > water_y + 0.12 and rising > 0.45 + 0.9 / (1.0 + v):
+	if _spray_wait <= 0.0 and speed > 2.5 and bow_water > water_y - _lift + 0.12 and rising > 0.45 + 0.9 / (1.0 + v):
 		_spray_wait = 1.8
 		# enough to come over the bow rail in a real head sea, no higher
 		var hard := clampf(rising * 0.5 + k * 0.5, 0.5, 1.2)
@@ -2338,6 +2416,7 @@ func _backdrop_hills(parent: Node3D, z: float, color: Color, height: Vector2) ->
 		outline.append(Vector2(width * 0.5, 0))
 		var hill := Build.extrude(outline, _rng.randf_range(30, 50), color.darkened(_rng.randf_range(0.0, 0.25)), 1.0)
 		hill.position = Vector3(-110 + i * 28, -0.5, z + _rng.randf_range(0, 30))
+		hill.set_meta("shore", true)
 		parent.add_child(hill)
 
 
@@ -2368,14 +2447,17 @@ func _build_bonehulk() -> void:
 	# sandbank island behind, with a lighthouse and a fisherman's hut
 	var bank := Build.box_mesh(Vector3(120, 2.0, 40), Color(0.72, 0.64, 0.48))
 	bank.position = Vector3(-10, 0.6, 86)
+	bank.set_meta("shore", true)
 	root.add_child(bank)
 	_backdrop_hills(root, 120.0, Color(0.5, 0.55, 0.32), Vector2(8, 16))
 	var lh := Props.lighthouse()
 	lh.position = Vector3(18, 1.6, 80)
+	lh.set_meta("shore", true)
 	lh.scale = Vector3.ONE * 1.4
 	root.add_child(lh)
 	var hut := Props.house(6, 4, 5, Color(0.55, 0.42, 0.3), Color(0.3, 0.3, 0.32))
 	hut.position = Vector3(-14, 1.6, 82)
+	hut.set_meta("shore", true)
 	hut.rotation.y = PI
 	root.add_child(hut)
 	for i in 10:
@@ -2423,15 +2505,18 @@ func _build_rustbucket() -> void:
 	# breaker's yard on the shore: sheds and two gantry cranes
 	var yard := Build.box_mesh(Vector3(150, 3.0, 50), Color(0.38, 0.36, 0.33))
 	yard.position = Vector3(-15, 1.5, 95)
+	yard.set_meta("shore", true)
 	root.add_child(yard)
 	for i in 5:
 		var shed := Props.house(14, 7, 10, Color(0.5, 0.52, 0.5).darkened(_rng.randf() * 0.2), Color(0.55, 0.3, 0.2))
 		shed.position = Vector3(-60 + i * 22, 3.0, 92)
+		shed.set_meta("shore", true)
 		shed.rotation.y = PI
 		root.add_child(shed)
 	for gx in [-20.0, 26.0]:
 		var gantry := Node3D.new()
 		gantry.position = Vector3(gx, 3.0, 80)
+		gantry.set_meta("shore", true)
 		root.add_child(gantry)
 		for lx in [-5.0, 5.0]:
 			var leg := Build.box_mesh(Vector3(0.8, 16, 0.8), Color(0.85, 0.55, 0.15))
@@ -2502,6 +2587,7 @@ func _build_saltmere() -> void:
 	# what's left of the town up on the cliff
 	var cliff := Build.box_mesh(Vector3(200, 12, 50), Color(0.5, 0.48, 0.42))
 	cliff.position = Vector3(-15, 4, 100)
+	cliff.set_meta("shore", true)
 	root.add_child(cliff)
 	var walls := [Color(0.85, 0.8, 0.7), Color(0.7, 0.72, 0.7), Color(0.8, 0.7, 0.6)]
 	var x := -60.0
@@ -2509,6 +2595,7 @@ func _build_saltmere() -> void:
 		var w := _rng.randf_range(5.0, 8.0)
 		var hs := Props.house(w, _rng.randf_range(4.0, 6.5), 6.0, walls[_rng.randi() % walls.size()], Color(0.28, 0.3, 0.32))
 		hs.position = Vector3(x + w * 0.5, 10.0, 84.0)
+		hs.set_meta("shore", true)
 		hs.rotation = Vector3(0, PI, _rng.randf_range(-0.04, 0.04))
 		root.add_child(hs)
 		x += w + _rng.randf_range(1.0, 5.0)
@@ -2725,6 +2812,7 @@ func _tint_tree(node: Node, tint: Color) -> void:
 func _saltmere_backdrop(root: Node3D) -> void:
 	var cliff := Build.box_mesh(Vector3(220, 12, 50), Color(0.5, 0.48, 0.42))
 	cliff.position = Vector3(-15, 4, 100)
+	cliff.set_meta("shore", true)
 	root.add_child(cliff)
 	var walls := [Color(0.85, 0.8, 0.7), Color(0.7, 0.72, 0.7), Color(0.8, 0.7, 0.6)]
 	var x := -70.0
@@ -2732,6 +2820,7 @@ func _saltmere_backdrop(root: Node3D) -> void:
 		var w := _rng.randf_range(5.0, 8.0)
 		var hs := Props.house(w, _rng.randf_range(4.0, 6.5), 6.0, walls[_rng.randi() % walls.size()], Color(0.28, 0.3, 0.32))
 		hs.position = Vector3(x + w * 0.5, 10.0, 84.0)
+		hs.set_meta("shore", true)
 		hs.rotation = Vector3(0, PI, _rng.randf_range(-0.04, 0.04))
 		root.add_child(hs)
 		x += w + _rng.randf_range(1.0, 5.0)

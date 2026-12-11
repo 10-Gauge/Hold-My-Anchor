@@ -23,7 +23,7 @@ const SITES := [
 	{"id": 3, "name": "Saltmere Edge", "unlock": 15, "needs": {"tank": 1},
 		"blurb": "The drowned edge of old Saltmere town. Posh junk, posher money.",
 		"pool": ["piano", "piano", "safe", "safe", "safe", "vending", "car"],
-		"pay": 1.6, "finds": 1.3, "chart": Vector2(0.55, 0.08),
+		"pay": 1.6, "finds": 1.3, "deep": 0.8, "chart": Vector2(0.55, 0.08),
 		"mud_dark": Color(0.27, 0.28, 0.2), "mud_light": Color(0.5, 0.5, 0.38)},
 	{"id": 4, "name": "Harbour Dock", "unlock": 0, "dock": true,
 		"blurb": "Tie up at the quay and shop at Harbour Supply Co. Nothing to dig here.",
@@ -34,13 +34,13 @@ const SITES := [
 		"blurb": "Cobbles, lamp posts and roofless shop fronts. Each visit there's one piece of the old town to raise.",
 		"pool": ["piano", "piano", "safe", "safe", "vending", "car", "car"],
 		"landmarks": ["clock", "statue", "vault", "bandstand"],
-		"pay": 1.9, "finds": 1.5, "chart": Vector2(0.86, 0.07),
+		"pay": 1.9, "finds": 1.5, "deep": 1.6, "chart": Vector2(0.86, 0.07),
 		"mud_dark": Color(0.26, 0.26, 0.22), "mud_light": Color(0.52, 0.5, 0.42)},
 	{"id": 6, "name": "Bell Tower Deeps", "unlock": 15, "needs": {"tank": 3, "barge": 2, "pages": 11},
 		"blurb": "The foot of the drowned church. Somewhere under the tower, the Saltmere Bell.",
 		"pool": ["piano", "safe", "safe", "vending", "car", "car"],
 		"landmarks": ["bell"],
-		"pay": 2.1, "finds": 1.6, "chart": Vector2(0.13, 0.05),
+		"pay": 2.1, "finds": 1.6, "deep": 2.4, "chart": Vector2(0.13, 0.05),
 		"mud_dark": Color(0.22, 0.23, 0.21), "mud_light": Color(0.45, 0.45, 0.4)},
 ]
 
@@ -98,6 +98,12 @@ static func finds_mult(id: int) -> float:
 	return float(get_site(id)["finds"])
 
 
+## Extra metres of water over the mud at high tide: the far spots lie further
+## down the shelf, so the tide stands deeper over them.
+static func deep(id: int) -> float:
+	return float(get_site(id).get("deep", 0.0))
+
+
 static func is_dock(id: int) -> bool:
 	return bool(get_site(id).get("dock", false))
 
@@ -118,8 +124,11 @@ const SEA_SCALE := 1800.0
 ## how close (m) the barge has to be to its anchorage to drop the hook there
 const ANCHOR_RADIUS := 45.0
 ## the shore and the land behind it, relative to the anchorage: no sailing in here
-const LAND_MIN := Vector2(-165.0, 46.0)
-const LAND_MAX := Vector2(165.0, 260.0)
+## (the box round all of it; the autopilot steers round this)
+const LAND_MIN := Vector2(-160.0, 60.0)
+const LAND_MAX := Vector2(160.0, 215.0)
+## how far the hull reaches past her middle when she noses into something
+const HULL_REACH := 8.0
 ## the edge of the known world
 const SEA_RADIUS := 1500.0
 
@@ -141,7 +150,28 @@ static func nearest(pos: Vector2) -> int:
 	return best
 
 
-## True if this point (barge centre) would be up on the land at spot `id`.
+## The solid ground the scenery builds at a spot, in the spot's own space
+## (x across, y = z toward the coast). Keep in step with the builders in
+## scenery.gd: anything not in here is open water the barge can sail over.
+static func land_rects(id: int) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	match id:
+		1, 2, 3, 5, 6:
+			# a bank, yard or cliff along the shore with hills behind
+			out.append(Rect2(Vector2(-150.0, 66.0), Vector2(304.0, 144.0)))
+		_:
+			# the harbour quay, the town and the fields behind it
+			out.append(Rect2(Vector2(-145.0, 72.0), Vector2(260.0, 98.0)))
+	if is_dock(id):
+		# the long stone quay she ties up beside
+		out.append(Rect2(Vector2(11.2, -30.0), Vector2(40.0, 60.0)))
+	return out
+
+
+## True if this point (barge centre) would put her hull on the land at spot `id`.
 static func on_land(id: int, pos: Vector2) -> bool:
 	var local := pos - sea_pos(id)
-	return local.x > LAND_MIN.x and local.x < LAND_MAX.x and local.y > LAND_MIN.y and local.y < LAND_MAX.y
+	for r in land_rects(id):
+		if r.grow(HULL_REACH).has_point(local):
+			return true
+	return false

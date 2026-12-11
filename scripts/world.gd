@@ -136,6 +136,8 @@ const SLING_REPLACE_MIN := 250
 ## spares for the rigging bin cost what a replacement does, bought ahead
 const SPARE_CABLE_FRAC := 0.25
 const SPARE_CABLE_MIN := 600
+## boarding ladder down the port side, for whoever's ended up in the water
+const LADDER_POS := Vector3(-BARGE_SIZE.x * 0.5, DECK_Y, SceneryScript.LADDER_Z)
 const BIN_POS := Vector3(-4.3, DECK_Y, 2.6)  # rigging bin, against the port rail abeam of the drop zone
 const BIN_REACH := 1.35
 const CAB_REACH := 2.2
@@ -148,8 +150,12 @@ const AUTOSAVE_SECONDS := 120.0
 const LOW_TIDE_SECONDS := 720.0
 const DRAIN_SECONDS := 7.0
 const FLOOD_SECONDS := 9.0
-const HIGH_WATER := 1.35
+## water over the mud at the top of the tide (the far spots add Sites.deep)
+const HIGH_WATER := 3.4
 const LOW_WATER := -0.8
+## once the tide's past this she's afloat and comes up with it, so from the
+## deck the sea stops here and it's the bottom that drops away
+const FLOAT_LEVEL := 1.35
 
 ## the best thing a lucky shovelful can turn up
 const DIG_FIND_MOST := 1500
@@ -257,7 +263,7 @@ var scenery: Node3D
 var barge_name := "The Optimist"
 var _deck_extra := 0.0
 ## crane boom reach for each barge level
-const BOOM_BY_BARGE := [12.0, 16.0, 20.0]
+const BOOM_BY_BARGE := [10.0, 13.0, 16.0]
 ## chance that a tide turns up one of the huge pieces, once the deck can take it
 const BIG_CHANCE := 0.35
 ## which salvage spot the barge is moored at (see Sites)
@@ -330,6 +336,7 @@ var my_bag_worth := 0
 
 var _tide_water: MeshInstance3D
 var _water_level := HIGH_WATER
+var _high_water := HIGH_WATER
 var _snap_accum := 0.0
 var _autosave_accum := 0.0
 var _check_accum := 0.0
@@ -535,7 +542,7 @@ func _build_tide_water() -> void:
 	_tide_water.mesh = plane
 	_tide_water.material_override = mat
 	scenery.water_mats.append(mat)
-	_tide_water.position = Vector3(0, HIGH_WATER, -20)
+	_tide_water.position = Vector3(0, FLOAT_LEVEL, -20)
 	_tide_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_tide_water)
 
@@ -648,8 +655,38 @@ func horizon_basis() -> Basis:
 	return scenery.rock.basis
 
 
+## Is this spot (a sailor's feet) at the foot of the boarding ladder, or on it?
+func at_ladder(p: Vector3) -> bool:
+	return p.y < DECK_Y - 0.05 and p.y > -1.2 and absf(p.z - LADDER_POS.z) < 0.6 \
+		and p.x < LADDER_POS.x + 0.2 and p.x > LADDER_POS.x - 1.1
+
+
+## Where the ladder lands you: on deck, just inboard of the rail.
+func ladder_top() -> Vector3:
+	return LADDER_POS + Vector3(0.9, 0.06, 0.0)
+
+
+## Height of the water in the scene, where the barge sits still: what anything
+## aboard or over the side compares its own height against.
 func water_level() -> float:
-	return _water_level
+	return _water_level - tide_lift()
+
+
+## How far the tide has lifted the barge off the mud (m), see FLOAT_LEVEL.
+func tide_lift() -> float:
+	return maxf(_water_level - FLOAT_LEVEL, 0.0)
+
+
+## Metres of water over the untouched mud right now.
+func water_depth() -> float:
+	return maxf(_water_level, 0.0)
+
+
+## Where the seabed is in the scene: it leans against the barge's rocking and
+## drops away under her as the tide lifts her. Worked out fresh, because the
+## scenery only catches up once a frame.
+func seabed_frame() -> Transform3D:
+	return BargeMotion.attitude(attitude + Vector3(tide_lift(), 0.0, 0.0)).affine_inverse()
 
 
 func dig_allowed() -> bool:
@@ -1370,7 +1407,7 @@ func local_player() -> PlayerScript:
 # --- Host simulation ----------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
-	_update_water()
+	_update_water(delta)
 	if not multiplayer.is_server():
 		sea_time += delta
 		_apply_gravity()
@@ -1510,13 +1547,23 @@ func _carry_seabed_salvage() -> void:
 	_sea_frame_ok = steady
 
 
-func _update_water() -> void:
-	var target := HIGH_WATER
+## How high the tide stands over the mud at a spot. Alongside the quay she's
+## tied up hard and the dock was built to her deck, so nothing lifts there.
+func high_water_at(id: int) -> float:
+	return FLOAT_LEVEL if Sites.is_dock(id) else HIGH_WATER + Sites.deep(id)
+
+
+func _update_water(delta: float = 0.0) -> void:
+	if sailing() and scenery != null and scenery.site >= 0:
+		# under way the bottom shelves gently from one spot's depth to the next
+		_high_water = move_toward(_high_water, high_water_at(scenery.site), delta)
+	else:
+		_high_water = high_water_at(site)
+	var target := _high_water
 	match tide_state:
-		"high": target = HIGH_WATER
 		"low": target = LOW_WATER
-		"draining": target = lerpf(LOW_WATER, HIGH_WATER, clampf(tide_time_left / DRAIN_SECONDS, 0.0, 1.0))
-		"flooding": target = lerpf(HIGH_WATER, LOW_WATER, clampf(tide_time_left / FLOOD_SECONDS, 0.0, 1.0))
+		"draining": target = lerpf(LOW_WATER, _high_water, clampf(tide_time_left / DRAIN_SECONDS, 0.0, 1.0))
+		"flooding": target = lerpf(_high_water, LOW_WATER, clampf(tide_time_left / FLOOD_SECONDS, 0.0, 1.0))
 	_water_level = target
 	_tide_water.visible = _water_level > LOW_WATER + 0.05
 
@@ -1626,6 +1673,14 @@ func _end_tide() -> void:
 	save_now(false)
 
 
+## Buries a piece in the mud at a spot on the flats, wherever the tide has
+## the flats sitting under the barge just now.
+func _bury(s: SalvageScript, spot: Vector3, yaw: float) -> void:
+	s.bury_at(spot, yaw)
+	s.global_transform = seabed_frame() * s.global_transform
+	s.pin_here()
+
+
 ## Puts something new in every empty salvage slot, anywhere on the spot's
 ## soft mud: not handed to the crane, it's up to the crew to settle her where
 ## she'll reach. With `rebury` (the sea's just come back in), ordinary salvage
@@ -1634,6 +1689,7 @@ func _end_tide() -> void:
 func _refresh_salvage(rebury := false) -> void:
 	if Sites.is_dock(site):
 		return
+	_update_water()
 	if rebury:
 		for i in salvage.size():
 			var s := salvage[i]
@@ -1674,7 +1730,7 @@ func _refresh_salvage(rebury := false) -> void:
 		_delivering.erase(i)
 		s.set_kind(kind)
 		used.append(spot)
-		s.bury_at(spot, xf.basis.get_euler().y)
+		_bury(s, spot, xf.basis.get_euler().y)
 	_send_site_tells()
 
 
@@ -1838,7 +1894,7 @@ func _bury_key_pieces(used: Array[Vector3]) -> void:
 			_delivering.erase(i)
 			s.set_kind(k)
 			used.append(spot)
-			s.bury_at(spot, xf.basis.get_euler().y)
+			_bury(s, spot, xf.basis.get_euler().y)
 			break
 
 
@@ -2310,7 +2366,7 @@ func _server_check_delivery() -> void:
 		if not s.active or _delivering.has(i):
 			continue
 		if s.global_position.y < -15.0:
-			s.bury_at(_pick_burial_spot([]), 0.0)
+			_bury(s, _pick_burial_spot([]), 0.0)
 			continue
 		if s.buried or crane.attached == s:
 			continue
@@ -2872,7 +2928,7 @@ func rope_floor(p: Vector3) -> float:
 			and p.z < BARGE_SIZE.z * 0.5 + _deck_extra:
 		return DECK_Y
 	var f := dig_field()
-	return f.height_at(p) if f != null else 0.0
+	return f.height_at(p) if f != null else -tide_lift()
 
 
 ## Host, every tick: shapes the mud round anything newly buried and keeps the
@@ -4514,7 +4570,7 @@ func _arrive_at(id: int, keep_pose := false) -> void:
 			if _under_barge(at, SalvageScript.KINDS[str(d["kind"])]["size"]):
 				continue  # she's settled right on top of it
 			salvage[slot].set_kind(str(d["kind"]))
-			salvage[slot].bury_at(at, xf.basis.get_euler().y)
+			_bury(salvage[slot], at, xf.basis.get_euler().y)
 		else:
 			_salvage_from_dict(salvage[slot], _dict_from_site(d))
 	_refresh_salvage()
@@ -4561,7 +4617,7 @@ func _update_boat_visual(delta: float) -> void:
 		attitude = attitude.lerp(_net_attitude, 1.0 - exp(-10.0 * delta))
 	var amp := sea_amp()
 	scenery.set_sea(sea_time, amp, attitude,
-		float(throttle) / float(THROTTLE_SPEEDS.size() - 2) if sailing() and fuel > 0.0 else 0.0)
+		float(throttle) / float(THROTTLE_SPEEDS.size() - 2) if sailing() and fuel > 0.0 else 0.0, tide_lift())
 	scenery.set_boat(_vis_pos, _vis_yaw, boat_speed, sailing() and moor_t < 0.0, _water_level, delta)
 	crane.list_deg = load_list
 	_tide_water.transform = scenery.rock * Transform3D(Basis(), Vector3(0.0, _water_level, -20.0))
@@ -4737,7 +4793,7 @@ func _salvage_to_dict(s: SalvageScript) -> Dictionary:
 	if not on_deck(xf.origin):
 		# out on the seabed: kept as it lies there, not as it looks from a
 		# barge that's riding the swell
-		xf = scenery.rock.affine_inverse() * xf
+		xf = seabed_frame().affine_inverse() * xf
 	var q := xf.basis.get_rotation_quaternion()
 	return {
 		"kind": s.kind,
@@ -4764,7 +4820,8 @@ func _salvage_from_dict(s: SalvageScript, d: Dictionary) -> void:
 	s.weigh(s.dry_mass + s.slop_kg)
 	s.freeze = s.buried
 	if not on_deck(s.global_position):
-		s.global_transform = scenery.rock * s.global_transform
+		_update_water()
+		s.global_transform = seabed_frame() * s.global_transform
 	s.linear_velocity = Vector3.ZERO
 	s.angular_velocity = Vector3.ZERO
 	s.pin_here()
@@ -5305,6 +5362,8 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		if excavator.operator_id != 0:
 			return "%s's driving the excavator." % Net.player_name(excavator.operator_id)
 		return "[E] Climb into the mini excavator"
+	if at_ladder(pos):
+		return "[W] or [E] Climb the ladder back aboard"
 	if helm_id != my_id and near_chest(pos):
 		return "[E] Open the sea chest: change sailor, try on what the crew's earned"
 	if not Net.crew_ready:

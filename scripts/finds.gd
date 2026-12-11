@@ -227,7 +227,8 @@ func settle(field: DigField) -> void:
 		var h := field.height_at(item.global_position)
 		var depth: float = _buried[i] if i < _buried.size() else 0.0
 		if depth > 0.0:
-			if h > -depth + 0.04:
+			# measured from the untouched flats, wherever the tide has them
+			if h - field.to_global(Vector3.ZERO).y > -depth + 0.04:
 				continue  # still under the mud
 			# the mud's come off it: there it is, in the bottom of the hole
 			_buried[i] = 0.0
