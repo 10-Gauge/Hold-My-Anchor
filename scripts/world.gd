@@ -324,7 +324,7 @@ func _ready() -> void:
 	# crew, and one on the console in front of the helmsman
 	var house_c: Vector3 = SceneryScript.HOUSE_CENTER
 	var house_h: Vector2 = SceneryScript.HOUSE_HALF
-	_fuel_gauges.append(_build_fuel_gauge(Vector3(house_c.x + house_h.x - 0.12, DECK_Y + 3.05, -2.75), PI / 2, 0.34))
+	_fuel_gauges.append(_build_fuel_gauge(Vector3(house_c.x + house_h.x - 0.25, DECK_Y + 3.05, -2.3), PI / 2, 0.34))
 	_fuel_gauges.append(_build_fuel_gauge(Vector3(-2.25, DECK_Y + 1.17, -0.62), PI, 0.15))
 	add_child(_wheel)
 	add_child(Build.static_collider(Vector3(0.34, 1.0, 0.34), WHEEL_POS + Vector3(0, 0.5, 0), "WheelCollider"))
@@ -3477,8 +3477,8 @@ func _build_fuel_gauge(pos: Vector3, yaw: float, r: float) -> Node3D:
 		board.position = Vector3(0, 0, -0.06)
 		g.add_child(board)
 		for sx in [-1.0, 1.0]:
-			var leg := Build.box_mesh(Vector3(0.07, 0.5, 0.07), Color(0.2, 0.2, 0.2))
-			leg.position = Vector3(sx * r * 0.9, -r * 1.35 - 0.2, -0.08)
+			var leg := Build.box_mesh(Vector3(0.07, 0.22, 0.07), Color(0.2, 0.2, 0.2))
+			leg.position = Vector3(sx * r * 0.9, -r * 1.35 - 0.06, -0.08)
 			g.add_child(leg)
 	var bezel := Build.cylinder_mesh(r * 1.15, r * 0.25, Color.WHITE, 28)
 	bezel.material_override = brass
@@ -3504,7 +3504,7 @@ func _build_fuel_gauge(pos: Vector3, yaw: float, r: float) -> Node3D:
 		l.modulate = Color(0.1, 0.08, 0.06)
 		l.pixel_size = r * 0.0028
 		var ea: float = e[1]
-		l.position = Vector3(sin(ea), cos(ea), 0) * r * 0.55 + Vector3(0, 0, r * 0.15)
+		l.position = Vector3(sin(ea), cos(ea), 0) * r * 0.55 + Vector3(0, 0, r * 0.15 + 0.006)
 		g.add_child(l)
 	var title := Label3D.new()
 	title.name = "Readout"
@@ -3512,8 +3512,8 @@ func _build_fuel_gauge(pos: Vector3, yaw: float, r: float) -> Node3D:
 	title.font_size = 64
 	title.outline_size = 0
 	title.modulate = Color(0.1, 0.08, 0.06)
-	title.pixel_size = r * 0.0022
-	title.position = Vector3(0, -r * 0.5, r * 0.15)
+	title.pixel_size = r * 0.0019
+	title.position = Vector3(0, -r * 0.68, r * 0.15 + 0.006)  # clear of the E and F
 	title.text = "FUEL"
 	g.add_child(title)
 	var pivot := Node3D.new()
@@ -3531,7 +3531,7 @@ func _build_fuel_gauge(pos: Vector3, yaw: float, r: float) -> Node3D:
 	var glass := Build.cylinder_mesh(r * 1.02, 0.01, Color.WHITE, 28)
 	glass.material_override = Build.glass(Color(0.85, 0.92, 1.0, 0.15))
 	glass.rotation.x = PI / 2
-	glass.position.z = r * 0.2
+	glass.position.z = r * 0.2 + 0.008
 	g.add_child(glass)
 	return g
 
