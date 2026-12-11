@@ -94,6 +94,8 @@ var snap_enabled := true
 var strain := 0.0
 ## seconds until the parted cable's been replaced
 var cable_out := 0.0
+## the parted cable stays parted until a spare's reeved or the dock fits a new one
+var cable_gone := false
 ## how many points can be rigged to the hook at once (Rigging upgrades)
 var max_slings := 1
 ## what the slings on the current load can hold (set by the world each tick)
@@ -1337,7 +1339,8 @@ func server_step(delta: float) -> void:
 
 	if cable_out > 0.0:
 		# no cable: the block lies where it fell until the new one's on
-		cable_out -= delta
+		if not cable_gone:
+			cable_out -= delta
 		stalled = false
 		tension_kg = 0.0
 		strain = 0.0
@@ -1560,6 +1563,7 @@ func part_cable() -> void:
 
 ## Host: a new cable's gone on ahead of time; the hook's back next tick.
 func cable_fitted() -> void:
+	cable_gone = false
 	if cable_out > 0.0:
 		cable_out = 0.001
 
@@ -1901,7 +1905,7 @@ func _process(delta: float) -> void:
 	_show_heat()
 	if cable_out > 0.0:
 		# parted: a frayed end swinging off the boom, and nothing to the block
-		if not multiplayer.is_server():
+		if not multiplayer.is_server() and not cable_gone:
 			cable_out = maxf(cable_out - delta, 0.0)
 		var sway := (CABLE_OUT_SECONDS - cable_out) * 2.6
 		var swing := 0.35 * exp(-(CABLE_OUT_SECONDS - cable_out) * 0.6)

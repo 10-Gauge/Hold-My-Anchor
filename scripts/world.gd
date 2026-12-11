@@ -1328,6 +1328,8 @@ func _sync_players() -> void:
 			_upgrades_state.rpc_id(id, upgrades)
 			if broken_slings > 0 or spare_slings > 0 or spare_cables > 0:
 				_rig_state.rpc_id(id, broken_slings, spare_slings, spare_cables)
+				if crane.cable_gone:
+					_set_cable_gone.rpc_id(id, true)
 			_radio_state.rpc_id(id, radio_on, radio_track)
 			_barge_name_is.rpc_id(id, barge_name)
 			_ledger_state.rpc_id(id, ledger)
@@ -1370,8 +1372,6 @@ func _physics_process(delta: float) -> void:
 	crane.server_step(delta)
 	_server_sea(delta)
 	_server_check_snap()
-	if _spare_reel_due and crane.cable_out <= 0.0:
-		_fit_spare_cable("")
 	_server_excavator(delta)
 	_server_field()
 	_server_hook_guiding()
@@ -1791,14 +1791,16 @@ func _server_check_snap() -> void:
 		hook_holder = 0
 		# there's only the one cable, so it's a fee even when slings are lost for good
 		var billed := break_cost == "repair" or break_cost == "lost"
-		# a spare reel in the bin saves the bill
+		# the crane's dead until a spare reel out of the bin goes on, or the
+		# dock fits a new one
 		_spare_reel_due = billed and spare_cables > 0
-		if _spare_reel_due:
-			billed = false
-		var cable_fee := _charge(_repair_fee("crane", CABLE_REPAIR_FRAC, CABLE_REPAIR_MIN)) if billed else 0
-		var cable_bill := _break_bill(cable_fee, billed, "A new cable", "Crane's out while a new one's reeved.")
-		if _spare_reel_due:
-			cable_bill = "There's a spare reel in the rigging bin: press E there to get it on now."
+		var cable_bill := "Crane's out while a new one's reeved."
+		if billed:
+			_set_cable_gone.rpc(true)
+			if _spare_reel_due:
+				cable_bill = "Crane's dead in the water. There's a spare reel in the rigging bin: someone get to it and press E."
+			else:
+				cable_bill = "No spare reel in the bin, so the crane's dead until the dock fits a new one (%s). Buy spares for next time." % UIKit.cash(_repair_fee("crane", CABLE_REPAIR_FRAC, CABLE_REPAIR_MIN))
 		_crane_snap.rpc("cable", hook_at, false)
 		_toast.rpc("The crane cable's parted! The %s %s. %s" % [s.item_name,
 			"is still stuck fast" if s.buried else "dropped like a stone", cable_bill])
@@ -1963,7 +1965,9 @@ func use_bin(id: int) -> bool:
 
 ## Host only: tells a sailor poking about in the bin what's in there.
 func _bin_report(id: int) -> void:
-	if crane.cable_out > 0.0:
+	if crane.cable_gone:
+		_private_toast.rpc_id(id, "No spare cable reel in the bin. The crane's out until the dock fits a new one.")
+	elif crane.cable_out > 0.0:
 		_private_toast.rpc_id(id, "No spare cable reel in the bin. They're reeving a new one the slow way.")
 	elif broken_slings > 0:
 		_private_toast.rpc_id(id, "%d sling%s snapped and no spares in the bin. Harbour Supply Co. sells them." % [broken_slings, "" if broken_slings == 1 else "s"])
@@ -1977,9 +1981,7 @@ func _fit_spare_cable(who: String) -> void:
 	_spare_reel_due = false
 	spare_cables = maxi(spare_cables - 1, 0)
 	_rig_state.rpc(broken_slings, spare_slings, spare_cables)
-	if who.is_empty():
-		_toast.rpc("The spare cable reel's on. No bill this time, but that's one less in the bin (%d left)." % spare_cables)
-	else:
+	if true:
 		crane.cable_fitted()
 		_cable_back.rpc()
 		_toast.rpc("%s reeved the spare cable from the bin. Crane's back in business (%d reel%s left)." % [who, spare_cables, "" if spare_cables == 1 else "s"])
@@ -3360,7 +3362,15 @@ func _rig_state(broken: int, slings: int, cables: int) -> void:
 ## The new cable went on early: joiners stop drawing the frayed end.
 @rpc("authority", "call_remote", "reliable")
 func _cable_back() -> void:
+	crane.cable_gone = false
 	crane.cable_out = 0.0
+
+
+@rpc("authority", "call_local", "reliable")
+func _set_cable_gone(on: bool) -> void:
+	crane.cable_gone = on
+	if on:
+		crane.show_cable_out()
 
 
 ## A sling or the hoist cable letting go, for everyone to see and hear.
@@ -4063,6 +4073,12 @@ func request_tow() -> void:
 
 func _arrive_at(id: int) -> void:
 	sea_anchored = false
+	if crane.cable_gone and Sites.is_dock(id):
+		var fee := _charge(_repair_fee("crane", CABLE_REPAIR_FRAC, CABLE_REPAIR_MIN))
+		_spare_reel_due = false
+		crane.cable_fitted()
+		_cable_back.rpc()
+		_toast.rpc("The dock reeved a new crane cable%s." % (": -%s" % UIKit.cash(fee) if fee > 0 else ", on tick"))
 	site = id
 	sail_to = -1
 	moor_t = -1.0
@@ -4342,6 +4358,7 @@ func get_save_data() -> Dictionary:
 		"broken_slings": broken_slings,
 		"spare_slings": spare_slings,
 		"spare_cables": spare_cables,
+		"cable_gone": crane.cable_gone,
 		"crane": {"yaw": crane.yaw, "boom": crane.boom_length, "rope": crane.rope_length},
 		"salvage": items,
 		"site": sail_to if sailing() else site,
@@ -4413,6 +4430,9 @@ func _load_from_save() -> bool:
 	broken_slings = maxi(int(w.get("broken_slings", 0)), 0)
 	spare_slings = maxi(int(w.get("spare_slings", 0)), 0)
 	spare_cables = maxi(int(w.get("spare_cables", 0)), 0)
+	if bool(w.get("cable_gone", false)):
+		_spare_reel_due = spare_cables > 0
+		_set_cable_gone.rpc(true)
 
 	var c: Dictionary = w.get("crane", {})
 	if not c.is_empty():
