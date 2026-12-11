@@ -661,6 +661,7 @@ func _physics_process(delta: float) -> void:
 	if global_position.y < -20.0:
 		global_position = world.spawn_point(peer_id)
 		velocity = Vector3.ZERO
+	_keep_above_ground()
 
 	_send_accum += delta
 	if _send_accum >= 1.0 / SEND_RATE:
@@ -989,3 +990,18 @@ func _build_bubble() -> void:
 	_bubble_label.position.y = 0.09  # sits in the body, above the tail
 	_bubble.add_child(_bubble_label)
 	_bubble.visible = false
+
+
+## Something heavy (the whale, a swinging load) can shove a sailor through the
+## thin skin of the mud. Out on the flats, anyone who ends up well under the
+## ground is popped back up onto it.
+func _keep_above_ground() -> void:
+	if world == null or world.sailing() or world.on_deck(global_position):
+		return
+	var field: DigField = world.dig_field()
+	var ground := 0.0
+	if field != null and field.contains(global_position):
+		ground = field.height_at(global_position)
+	if global_position.y < ground - 0.8:
+		global_position.y = ground + 0.1
+		velocity = Vector3.ZERO
