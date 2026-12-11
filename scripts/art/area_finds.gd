@@ -1,6 +1,6 @@
 class_name AreaFinds
 ## Models for the finds that only turn up out at the islands and dive spots
-## (Finds.KINDS after the dock jobs): beach shells and drift, the garrison's
+## (F.KINDS after the dock jobs): beach shells and drift, the garrison's
 ## leavings, the Calloway's stores, the galleon's treasure, the deep stuff.
 ## Each sits on its origin at about real size.
 
@@ -25,6 +25,7 @@ static func has(kind: String) -> bool:
 
 static func model(kind: String) -> Node3D:
 	var n := Node3D.new()
+	var F: GDScript = load("res://scripts/finds.gd")
 	if LIBRARY.has(kind):
 		var e: Array = LIBRARY[kind]
 		var m := Kit.make(str(e[0]), float(e[1]))
@@ -77,7 +78,7 @@ static func model(kind: String) -> Node3D:
 			b.position.y = 0.04
 			n.add_child(b)
 			var glass := Build.glass(Color(0.35, 0.6, 0.4, 0.45))
-			b.add_child(Finds._lathe(PackedVector2Array([Vector2(0.0, -0.11), Vector2(0.038, -0.11), Vector2(0.04, -0.1), Vector2(0.04, 0.03), Vector2(0.016, 0.07), Vector2(0.013, 0.11), Vector2(0.016, 0.115)]), 14, glass))
+			b.add_child(F._lathe(PackedVector2Array([Vector2(0.0, -0.11), Vector2(0.038, -0.11), Vector2(0.04, -0.1), Vector2(0.04, 0.03), Vector2(0.016, 0.07), Vector2(0.013, 0.11), Vector2(0.016, 0.115)]), 14, glass))
 			var cork := Build.cylinder_mesh(0.013, 0.03, Color(0.7, 0.52, 0.32), 10)
 			cork.position.y = 0.12
 			b.add_child(cork)
@@ -108,18 +109,18 @@ static func model(kind: String) -> Node3D:
 			n.add_child(t)
 		"casings":
 			for k in 7:
-				var c := Finds._rod(Vector3.ZERO, Vector3(0, 0.07, 0), 0.007, brass, 8)
+				var c: MeshInstance3D = F._rod(Vector3.ZERO, Vector3(0, 0.07, 0), 0.007, brass, 8)
 				c.position = Vector3(cos(k * 2.1) * 0.03, 0.007, sin(k * 1.7) * 0.03)
 				c.rotation = Vector3(PI / 2, k * 0.9, 0)
 				n.add_child(c)
 		"dogtag":
 			var steel := Build.mat(Color(0.72, 0.72, 0.74), 0.35, 0.9)
-			var tag := Build.extrude(Finds._round_rect(0.05, 0.028, 0.008), 0.002, Color(0.72, 0.72, 0.74))
+			var tag := Build.extrude(F._round_rect(0.05, 0.028, 0.008), 0.002, Color(0.72, 0.72, 0.74))
 			tag.material_override = steel
 			tag.rotation.x = -PI / 2
 			tag.position.y = 0.002
 			n.add_child(tag)
-			Finds._arc(n, Vector3(0.0, 0.002, -0.05), Vector3.RIGHT, Vector3.BACK, 0.05, 0.0, PI * 1.6, 10, 0.0015, steel)
+			F._arc(n, Vector3(0.0, 0.002, -0.05), Vector3.RIGHT, Vector3.BACK, 0.05, 0.0, PI * 1.6, 10, 0.0015, steel)
 		"helmet":
 			var shell := Build.dome_mesh(0.15, 0.11, Color(0.33, 0.37, 0.24), 18)
 			shell.material_override = Build.mat(Color(0.33, 0.37, 0.24), 0.75, 0.3, Build.Pattern.RUST)
@@ -130,13 +131,13 @@ static func model(kind: String) -> Node3D:
 			n.add_child(brim)
 			n.rotation.z = 0.3
 		"flipflop":
-			var sole := Build.extrude(Finds._round_rect(0.1, 0.26, 0.045), 0.02, Color(0.2, 0.55, 0.85))
+			var sole := Build.extrude(F._round_rect(0.1, 0.26, 0.045), 0.02, Color(0.2, 0.55, 0.85))
 			sole.rotation.x = -PI / 2
 			sole.position.y = 0.0
 			n.add_child(sole)
 			var strap := Build.mat(Color(0.95, 0.85, 0.2), 0.6)
-			Finds._arc(n, Vector3(0, 0.02, 0.0), Vector3.RIGHT, Vector3.UP, 0.04, 0.2, PI - 0.2, 6, 0.006, strap)
-			n.add_child(Finds._rod(Vector3(0, 0.02, -0.06), Vector3(0, 0.045, -0.005), 0.005, strap))
+			F._arc(n, Vector3(0, 0.02, 0.0), Vector3.RIGHT, Vector3.UP, 0.04, 0.2, PI - 0.2, 6, 0.006, strap)
+			n.add_child(F._rod(Vector3(0, 0.02, -0.06), Vector3(0, 0.045, -0.005), 0.005, strap))
 		"pearl", "blackpearl":
 			# in a half-open oyster
 			var shell_col := Color(0.55, 0.5, 0.45)
@@ -174,9 +175,9 @@ static func model(kind: String) -> Node3D:
 			g.position.y = 0.025
 			g.rotation.y = 0.4
 			n.add_child(g)
-			g.add_child(Finds._rod(Vector3(-0.02, 0, 0), Vector3(0.24, 0, 0), 0.011, iron, 8, 0.013))
-			g.add_child(Finds._rod(Vector3(-0.08, 0, 0), Vector3(0.12, -0.004, 0), 0.016, wood, 8))
-			var grip := Finds._rod(Vector3(-0.06, -0.004, 0), Vector3(-0.15, -0.05, 0), 0.018, wood, 8, 0.024)
+			g.add_child(F._rod(Vector3(-0.02, 0, 0), Vector3(0.24, 0, 0), 0.011, iron, 8, 0.013))
+			g.add_child(F._rod(Vector3(-0.08, 0, 0), Vector3(0.12, -0.004, 0), 0.016, wood, 8))
+			var grip: MeshInstance3D = F._rod(Vector3(-0.06, -0.004, 0), Vector3(-0.15, -0.05, 0), 0.018, wood, 8, 0.024)
 			g.add_child(grip)
 			var cap := Build.sphere_mesh(0.026, Color.WHITE, 10)
 			cap.material_override = brass
@@ -186,23 +187,23 @@ static func model(kind: String) -> Node3D:
 			lock.material_override = brass
 			lock.position = Vector3(-0.03, 0.006, 0.016)
 			g.add_child(lock)
-			g.add_child(Finds._rod(Vector3(-0.04, 0.012, 0.018), Vector3(-0.055, 0.04, 0.018), 0.004, iron, 5))
-			Finds._arc(g, Vector3(-0.05, -0.02, 0), Vector3.RIGHT, Vector3.DOWN, 0.018, 0.0, PI, 6, 0.003, brass)
+			g.add_child(F._rod(Vector3(-0.04, 0.012, 0.018), Vector3(-0.055, 0.04, 0.018), 0.004, iron, 5))
+			F._arc(g, Vector3(-0.05, -0.02, 0), Vector3.RIGHT, Vector3.DOWN, 0.018, 0.0, PI, 6, 0.003, brass)
 		"spyglass":
 			var s := Node3D.new()
 			s.rotation.z = PI / 2
 			s.position.y = 0.026
 			n.add_child(s)
-			s.add_child(Finds._rod(Vector3(0, -0.14, 0), Vector3(0, 0.0, 0), 0.026, brass, 14))
-			s.add_child(Finds._rod(Vector3(0, 0.0, 0), Vector3(0, 0.1, 0), 0.021, brass, 14))
-			s.add_child(Finds._rod(Vector3(0, 0.1, 0), Vector3(0, 0.17, 0), 0.016, brass, 14))
-			s.add_child(Finds._rod(Vector3(0, -0.1, 0), Vector3(0, -0.03, 0), 0.027, Build.mat(Color(0.3, 0.18, 0.1), 0.6), 14))
+			s.add_child(F._rod(Vector3(0, -0.14, 0), Vector3(0, 0.0, 0), 0.026, brass, 14))
+			s.add_child(F._rod(Vector3(0, 0.0, 0), Vector3(0, 0.1, 0), 0.021, brass, 14))
+			s.add_child(F._rod(Vector3(0, 0.1, 0), Vector3(0, 0.17, 0), 0.016, brass, 14))
+			s.add_child(F._rod(Vector3(0, -0.1, 0), Vector3(0, -0.03, 0), 0.027, Build.mat(Color(0.3, 0.18, 0.1), 0.6), 14))
 			var lens := Build.cylinder_mesh(0.022, 0.004, Color(0.6, 0.75, 0.9), 14)
 			lens.material_override = Build.glass(Color(0.6, 0.75, 0.9, 0.6))
 			lens.position.y = -0.142
 			s.add_child(lens)
 		"goldbar":
-			var bar := Finds._lathe(PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.11, 0.0), Vector2(0.095, 0.045), Vector2(0.0, 0.045)]), 4, gold)
+			var bar: MeshInstance3D = F._lathe(PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.11, 0.0), Vector2(0.095, 0.045), Vector2(0.0, 0.045)]), 4, gold)
 			bar.rotation.y = PI / 4
 			bar.scale = Vector3(1.0, 1.0, 0.45)
 			n.add_child(bar)
@@ -232,7 +233,7 @@ static func model(kind: String) -> Node3D:
 		"rum":
 			var b := Node3D.new()
 			n.add_child(b)
-			b.add_child(Finds._lathe(PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.045, 0.0), Vector2(0.048, 0.02), Vector2(0.046, 0.15), Vector2(0.018, 0.2), Vector2(0.015, 0.25), Vector2(0.018, 0.26)]), 14, Build.glass(Color(0.35, 0.2, 0.08, 0.75))))
+			b.add_child(F._lathe(PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.045, 0.0), Vector2(0.048, 0.02), Vector2(0.046, 0.15), Vector2(0.018, 0.2), Vector2(0.015, 0.25), Vector2(0.018, 0.26)]), 14, Build.glass(Color(0.35, 0.2, 0.08, 0.75))))
 			var label := Build.cylinder_mesh(0.049, 0.07, Color(0.85, 0.78, 0.6), 14)
 			label.position.y = 0.08
 			b.add_child(label)
@@ -258,13 +259,13 @@ static func model(kind: String) -> Node3D:
 			s.position.y = 0.01
 			n.add_child(s)
 			# the frame: an arc with two arms up to the apex
-			Finds._arc(s, Vector3(0, 0.0, 0.1), Vector3.RIGHT, Vector3.FORWARD, 0.18, -0.55, 0.55, 8, 0.008, brass)
+			F._arc(s, Vector3(0, 0.0, 0.1), Vector3.RIGHT, Vector3.FORWARD, 0.18, -0.55, 0.55, 8, 0.008, brass)
 			for a in [-0.55, 0.55]:
-				s.add_child(Finds._rod(Vector3(0, 0.0, 0.1) + Vector3(sin(a), 0, -cos(a)) * 0.18, Vector3(0, 0.0, 0.1), 0.006, brass))
-			s.add_child(Finds._rod(Vector3(0, 0.002, 0.1), Vector3(0.06, 0.002, -0.07), 0.005, brass))
-			var scope := Finds._rod(Vector3(-0.07, 0.02, 0.0), Vector3(0.05, 0.02, 0.02), 0.012, black, 10)
+				s.add_child(F._rod(Vector3(0, 0.0, 0.1) + Vector3(sin(a), 0, -cos(a)) * 0.18, Vector3(0, 0.0, 0.1), 0.006, brass))
+			s.add_child(F._rod(Vector3(0, 0.002, 0.1), Vector3(0.06, 0.002, -0.07), 0.005, brass))
+			var scope: MeshInstance3D = F._rod(Vector3(-0.07, 0.02, 0.0), Vector3(0.05, 0.02, 0.02), 0.012, black, 10)
 			s.add_child(scope)
-			var handle := Finds._rod(Vector3(0.0, -0.005, 0.03), Vector3(0.0, -0.005, -0.03), 0.01, wood, 8)
+			var handle: MeshInstance3D = F._rod(Vector3(0.0, -0.005, 0.03), Vector3(0.0, -0.005, -0.03), 0.01, wood, 8)
 			handle.position.y = 0.012
 			s.add_child(handle)
 		"captcap":
@@ -299,7 +300,7 @@ static func model(kind: String) -> Node3D:
 			dome.material_override = Build.mat(Color(0.75, 0.5, 0.25), 0.3, 0.9)
 			dome.position.y = 0.24
 			h.add_child(dome)
-			var collar := Finds._lathe(PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.22, 0.0), Vector2(0.23, 0.04), Vector2(0.16, 0.12), Vector2(0.0, 0.12)]), 18, brass)
+			var collar: MeshInstance3D = F._lathe(PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.22, 0.0), Vector2(0.23, 0.04), Vector2(0.16, 0.12), Vector2(0.0, 0.12)]), 18, brass)
 			h.add_child(collar)
 			for dir in [Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]:
 				var port := Build.torus_mesh(0.045, 0.06, Color.WHITE, 16)
@@ -312,7 +313,7 @@ static func model(kind: String) -> Node3D:
 				glass.basis = port.basis
 				glass.position = port.position
 				h.add_child(glass)
-			h.add_child(Finds._rod(Vector3(0, 0.36, -0.08), Vector3(0, 0.42, -0.16), 0.025, brass, 10))
+			h.add_child(F._rod(Vector3(0, 0.36, -0.08), Vector3(0, 0.42, -0.16), 0.025, brass, 10))
 		"astrolabe":
 			var a := Node3D.new()
 			a.rotation.x = -PI / 2 + 0.25
@@ -323,9 +324,9 @@ static func model(kind: String) -> Node3D:
 			ring.rotation.x = PI / 2
 			a.add_child(ring)
 			for k in 4:
-				var spoke := Finds._rod(Vector3.ZERO, Vector3(cos(k * PI / 2), sin(k * PI / 2), 0) * 0.088, 0.005, gold)
+				var spoke: MeshInstance3D = F._rod(Vector3.ZERO, Vector3(cos(k * PI / 2), sin(k * PI / 2), 0) * 0.088, 0.005, gold)
 				a.add_child(spoke)
-			a.add_child(Finds._rod(Vector3(-0.09, -0.02, 0.008), Vector3(0.09, 0.02, 0.008), 0.004, brass))
+			a.add_child(F._rod(Vector3(-0.09, -0.02, 0.008), Vector3(0.09, 0.02, 0.008), 0.004, brass))
 			var shackle := Build.torus_mesh(0.012, 0.018, Color.WHITE, 12)
 			shackle.material_override = gold
 			shackle.position = Vector3(0, 0.115, 0)
@@ -335,7 +336,7 @@ static func model(kind: String) -> Node3D:
 			hub.rotation.x = PI / 2
 			a.add_child(hub)
 		"phone":
-			var body := Build.extrude(Finds._round_rect(0.075, 0.155, 0.01), 0.008, Color(0.08, 0.08, 0.09))
+			var body := Build.extrude(F._round_rect(0.075, 0.155, 0.01), 0.008, Color(0.08, 0.08, 0.09))
 			body.rotation.x = -PI / 2
 			n.add_child(body)
 			var screen := Build.box_mesh(Vector3(0.066, 0.001, 0.14), Color(0.1, 0.18, 0.22), 0.05)
@@ -355,8 +356,8 @@ static func model(kind: String) -> Node3D:
 				lens.scale = Vector3(1.15, 1.0, 1.0)
 				lens.position = Vector3(s * 0.034, 0.026, 0)
 				n.add_child(lens)
-				n.add_child(Finds._rod(Vector3(s * 0.064, 0.03, 0), Vector3(s * 0.07, 0.012, -0.13), 0.003, frame))
-			n.add_child(Finds._rod(Vector3(-0.01, 0.034, 0), Vector3(0.01, 0.034, 0), 0.003, frame))
+				n.add_child(F._rod(Vector3(s * 0.064, 0.03, 0), Vector3(s * 0.07, 0.012, -0.13), 0.003, frame))
+			n.add_child(F._rod(Vector3(-0.01, 0.034, 0), Vector3(0.01, 0.034, 0), 0.003, frame))
 			n.rotation.z = 0.1
 		"reel":
 			var r := Node3D.new()
@@ -370,7 +371,7 @@ static func model(kind: String) -> Node3D:
 				r.add_child(side)
 			var spool := Build.cylinder_mesh(0.035, 0.044, Color(0.2, 0.6, 0.3), 16)
 			r.add_child(spool)
-			r.add_child(Finds._rod(Vector3(0, 0.028, 0.0), Vector3(0, 0.035, 0.05), 0.004, black))
+			r.add_child(F._rod(Vector3(0, 0.028, 0.0), Vector3(0, 0.035, 0.05), 0.004, black))
 			var knob := Build.cylinder_mesh(0.008, 0.02, Color(0.1, 0.1, 0.1), 8)
 			knob.position = Vector3(0, 0.045, 0.05)
 			r.add_child(knob)
