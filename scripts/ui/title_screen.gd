@@ -96,7 +96,13 @@ func show_main() -> void:
 	board.position = Vector2(logo.position.x + TitleLogo.WIDTH * 0.5 - 200, 372)
 	root.add_child(board)
 	var centre_x := logo.position.x + TitleLogo.WIDTH * 0.5
-	board.resized.connect(func() -> void: board.position.x = centre_x - board.size.x * 0.5)
+	board.resized.connect(func() -> void:
+		board.position.x = centre_x - board.size.x * 0.5
+		# on short screens shrink the logo and signboard together so the
+		# bottom button never drops off the edge
+		var need := board.position.y + board.size.y + 28.0
+		var room := get_viewport().get_visible_rect().size.y
+		root.scale = Vector2.ONE * minf(1.0, room / need))
 	var ropes := _Ropes.new()
 	root.add_child(ropes)
 	ropes.board = board

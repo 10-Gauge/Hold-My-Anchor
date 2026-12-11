@@ -432,7 +432,7 @@ func _run() -> void:
 	world.money = 640
 	world.tide_state = "high"
 	world.gulls.clear()
-	world.site = Sites.DOCK
+	world._arrive_at(Sites.DOCK)
 	world.ramp_down = true
 	await _wait(3.5)
 	cam.global_position = Vector3(2.0, 7.5, -14.0)

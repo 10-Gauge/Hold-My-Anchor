@@ -750,7 +750,14 @@ func _set_rich(r: RichTextLabel, text: String, font_size: int) -> void:
 	var widest := 0.0
 	for line in _key_re.sub(text, " $1 ", true).split("\n"):
 		widest = maxf(widest, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
-	r.custom_minimum_size.x = widest * 1.12 + 16.0
+	# long ones wrap rather than run off the screen or under the bag counter
+	var cap := get_viewport().get_visible_rect().size.x * 0.52
+	if widest * 1.12 + 16.0 > cap:
+		r.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		r.custom_minimum_size.x = cap
+	else:
+		r.autowrap_mode = TextServer.AUTOWRAP_OFF
+		r.custom_minimum_size.x = widest * 1.12 + 16.0
 
 
 func set_crane(text: String, stalled: bool) -> void:
