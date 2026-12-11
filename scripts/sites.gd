@@ -23,7 +23,7 @@ const SITES := [
 	{"id": 3, "name": "Saltmere Edge", "unlock": 15, "needs": {"tank": 1},
 		"blurb": "The drowned edge of old Saltmere town. Posh junk, posher money.",
 		"pool": ["piano", "piano", "safe", "safe", "safe", "vending", "car"],
-		"pay": 1.6, "finds": 1.3, "chart": Vector2(0.55, 0.08),
+		"pay": 1.6, "finds": 1.3, "deep": 0.8, "chart": Vector2(0.55, 0.08),
 		"mud_dark": Color(0.27, 0.28, 0.2), "mud_light": Color(0.5, 0.5, 0.38)},
 	{"id": 4, "name": "Harbour Dock", "unlock": 0, "dock": true,
 		"blurb": "Tie up at the quay and shop at Harbour Supply Co. Nothing to dig here.",
@@ -34,13 +34,13 @@ const SITES := [
 		"blurb": "Cobbles, lamp posts and roofless shop fronts. Each visit there's one piece of the old town to raise.",
 		"pool": ["piano", "piano", "safe", "safe", "vending", "car", "car"],
 		"landmarks": ["clock", "statue", "vault", "bandstand"],
-		"pay": 1.9, "finds": 1.5, "chart": Vector2(0.86, 0.07),
+		"pay": 1.9, "finds": 1.5, "deep": 1.6, "chart": Vector2(0.86, 0.07),
 		"mud_dark": Color(0.26, 0.26, 0.22), "mud_light": Color(0.52, 0.5, 0.42)},
 	{"id": 6, "name": "Bell Tower Deeps", "unlock": 15, "needs": {"tank": 3, "barge": 2, "pages": 11},
 		"blurb": "The foot of the drowned church. Somewhere under the tower, the Saltmere Bell.",
 		"pool": ["piano", "safe", "safe", "vending", "car", "car"],
 		"landmarks": ["bell"],
-		"pay": 2.1, "finds": 1.6, "chart": Vector2(0.13, 0.05),
+		"pay": 2.1, "finds": 1.6, "deep": 2.4, "chart": Vector2(0.13, 0.05),
 		"mud_dark": Color(0.22, 0.23, 0.21), "mud_light": Color(0.45, 0.45, 0.4)},
 ]
 
@@ -96,6 +96,12 @@ static func pay_mult(id: int) -> float:
 
 static func finds_mult(id: int) -> float:
 	return float(get_site(id)["finds"])
+
+
+## Extra metres of water over the mud at high tide: the far spots lie further
+## down the shelf, so the tide stands deeper over them.
+static func deep(id: int) -> float:
+	return float(get_site(id).get("deep", 0.0))
 
 
 static func is_dock(id: int) -> bool:

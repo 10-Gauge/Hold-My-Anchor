@@ -10,6 +10,7 @@ const EYE_HEIGHT := 1.55
 ## Deeper than this and you're swimming, not wading.
 const SWIM_DEPTH := 1.25
 const SWIM_SPEED := 2.6
+const LADDER_SPEED := 1.8
 ## seconds of air with your head under
 const BREATH_SECONDS := 15.0
 const SEND_RATE := 20.0
@@ -42,6 +43,7 @@ var swimming := false
 ## 0..1 of a lungful, while your head's under
 var breath := 1.0
 var _gasping := false
+var _on_ladder := false
 var _ripple_t := 0.0
 var _has_net_state := false
 var _target_pos := Vector3.ZERO
@@ -679,7 +681,32 @@ func _physics_process(delta: float) -> void:
 	_tick_signal(delta)
 
 
+## The boarding ladder on the barge's side: push into it (or press E) at the
+## foot and it's hand over hand up to the deck. True while we're on it.
+func _climb_ladder(delta: float, active: bool) -> bool:
+	if not world.at_ladder(global_position):
+		_on_ladder = false
+		return false
+	if active and (Input.is_action_just_pressed("interact") or Input.is_action_pressed("move_forward") \
+			or Input.is_action_pressed("jump")):
+		_on_ladder = true
+	if not _on_ladder:
+		return false
+	swimming = false
+	velocity = Vector3.ZERO
+	var rung := Vector3(world.LADDER_POS.x - 0.45, global_position.y + LADDER_SPEED * delta, world.LADDER_POS.z)
+	global_position = global_position.lerp(rung, 1.0 - exp(-delta * 10.0))
+	global_position.y = rung.y
+	if global_position.y >= world.DECK_Y - 0.1:
+		# over the rail and aboard
+		global_position = world.ladder_top()
+		_on_ladder = false
+	return true
+
+
 func _walk(delta: float, active: bool) -> void:
+	if _climb_ladder(delta, active):
+		return
 	var depth: float = world.water_level() - global_position.y
 	swimming = depth > SWIM_DEPTH and not is_on_floor() or depth > SWIM_DEPTH + 0.15
 	if swimming:

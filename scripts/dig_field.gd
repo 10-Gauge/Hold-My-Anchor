@@ -262,11 +262,13 @@ func height_local(p: Vector3) -> float:
 	return lerpf(a, b, gz - z0)
 
 
-## Height of the mud at a global xz (0 off the edge of the field).
+## Height of the mud at a global xz (the untouched flats off the edge of the
+## field), in the scene: the flats themselves drop away under the barge as
+## the tide lifts her.
 func height_at(global: Vector3) -> float:
 	var g := _to_grid(global)
 	if g.x < 0.0 or g.y < 0.0 or g.x > NX - 1 or g.y > NZ - 1:
-		return 0.0
+		return to_global(Vector3.ZERO).y
 	var x0 := mini(int(g.x), NX - 2)
 	var z0 := mini(int(g.y), NZ - 2)
 	var fx := g.x - x0

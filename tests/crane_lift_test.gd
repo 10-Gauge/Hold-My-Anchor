@@ -60,6 +60,42 @@ func _next_dig_spot(s) -> Vector3:
 	return s.to_global(p) * Vector3(1, 0, 1)
 
 
+## Where the untouched mud is in the scene, just off the barge's side.
+func _mud_y() -> float:
+	return (world.scenery.world_root.global_transform * Vector3(9.0, 0.0, 0.0)).y
+
+
+## Top of the tide: proper swimming depth over the flats, the barge floating
+## on top of it, and the buried salvage down on the bottom where the mud is.
+func _check_deep_water() -> String:
+	var water: float = world.water_level()
+	var mud := _mud_y()
+	if water - mud < 2.8:
+		return "high water is only %.2f m over the mud beside the barge" % (water - mud)
+	if world.DECK_Y < water + 0.3:
+		return "deck (%.2f) isn't clear of the water (%.2f) at high tide" % [world.DECK_Y, water]
+	if absf(world.water_depth() - (water - mud)) > 0.7:
+		return "water_depth() says %.2f m but there's %.2f m over the mud" % [world.water_depth(), water - mud]
+	for s in world.salvage:
+		if s.active and s.buried and not world.on_deck(s.global_position) and absf(s.top_y() - mud) > 0.9:
+			return "buried %s is at %.2f with the mud at %.2f: it's not on the bottom" % [s.kind, s.top_y(), mud]
+	if world.high_water_at(6) < world.high_water_at(0) + 1.5 or world.high_water_at(Sites.DOCK) > world.FLOAT_LEVEL:
+		return "far spots should be deeper than home waters, and nothing should lift at the dock"
+	_log("high water: %.2f m over the mud, deck %.2f m clear of it" % [water - mud, world.DECK_Y - water])
+	return ""
+
+
+## Tide out: she's back down on the mud, and so is everything that was under her.
+func _check_on_the_mud() -> String:
+	var mud := _mud_y()
+	if absf(mud) > 0.05:
+		return "mud is at %.2f beside the barge at low tide, should be 0" % mud
+	for s in world.salvage:
+		if s.active and s.buried and not world.on_deck(s.global_position) and absf(s.top_y()) > 0.9:
+			return "buried %s was left at %.2f when the tide went out" % [s.kind, s.top_y()]
+	return ""
+
+
 func _goto(phase: String) -> void:
 	_log("-> " + phase)
 	_phase = phase
@@ -89,12 +125,20 @@ func _physics_process(delta: float) -> void:
 				if not law.is_empty():
 					_finish(false, law)
 					return
+				var deep := _check_deep_water()
+				if not deep.is_empty():
+					_finish(false, deep)
+					return
 				world.start_draining()
 				_goto("draining")
 
 		"draining":
 			if world.tide_state == "low":
 				_log("tide is out (%.0f s window)" % world.tide_time_left)
+				var sat := _check_on_the_mud()
+				if not sat.is_empty():
+					_finish(false, sat)
+					return
 				# park the tide so the test can't run out of time, and put a
 				# known car in a known spot with the other slots out of the way
 				world.tide_time_left = 9999.0
