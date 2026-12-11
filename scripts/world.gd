@@ -218,6 +218,13 @@ var _log_t := 0.0
 var forecast := -1
 ## one-off pieces of old Saltmere already landed (Sites.landmarks)
 var landmarks_landed: Array = []
+## Where each piece of old Saltmere lies, picked once at the start of a game and
+## kept for good: kind -> {site, x, z, yaw, found}. A piece the crew have dug
+## down to gets a marker pole, so they can come back once the crane can lift it.
+var key_spots := {}
+## found pieces the marker poles stand over: [kind, site, x, z] (everyone has it)
+var _key_marks_list: Array = []
+var _marks_site := -2
 ## host: spots on the chart the crew can already sail to, to announce new ones
 var _open_spots: Array = []
 var _ledger_ui: Control
@@ -1339,6 +1346,7 @@ func _sync_players() -> void:
 			_barge_name_is.rpc_id(id, barge_name)
 			_ledger_state.rpc_id(id, ledger)
 			_town_state.rpc_id(id, town_funds, landmarks_landed, saltmere_rung, storm_season)
+			_key_marks.rpc_id(id, _key_mark_list())
 			_finds_state.rpc_id(id, _finds_seed, _finds_count, _finds_extra, finds.taken_indices())
 			_bag_update.rpc_id(id, 0, 0)
 			if dig_field() != null:
@@ -1622,17 +1630,13 @@ func _refresh_salvage() -> void:
 			if SalvageScript.BIG_KINDS.has(s.kind):
 				have_big = true
 	var barge_lvl := int(upgrades.get("barge", 0))
-	var landmark := _next_landmark()
-	for s in salvage:
-		if s.active and Sites.landmarks(site).has(s.kind):
-			landmark = ""
+	_bury_key_pieces(used)
 	var big_kind := ""
-	# never alongside a piece of the old town: there isn't room off the stern for both
-	if landmark == "" and not have_big and barge_lvl >= 1 and _rng.randf() < BIG_CHANCE:
+	if not have_big and barge_lvl >= 1 and _rng.randf() < BIG_CHANCE:
 		big_kind = "bus" if barge_lvl >= 2 and _rng.randf() < 0.5 else "wheelhouse"
 	var out_there := 0
 	for s in salvage:
-		if s.active and not on_deck(s.global_position):
+		if s.active and not on_deck(s.global_position) and not _is_key_piece(s.kind):
 			out_there += 1
 	for i in salvage.size():
 		var s := salvage[i]
@@ -1642,14 +1646,6 @@ func _refresh_salvage() -> void:
 			break
 		out_there += 1
 		_delivering.erase(i)
-		if landmark != "":
-			# a piece of the old town: one per visit, off the stern where the crane reaches
-			s.set_kind(landmark)
-			var lm_spot := _pick_big_spot(used)
-			used.append(lm_spot)
-			s.bury_at(lm_spot, PI / 2 if s.is_long() else _rng.randf_range(-0.4, 0.4))
-			landmark = ""
-			continue
 		if big_kind != "":
 			# the big piece claims the first free slot so it gets first pick of ground
 			s.set_kind(big_kind)
@@ -1668,16 +1664,152 @@ func _refresh_salvage() -> void:
 		s.bury_at(spot, _rng.randf_range(-PI, PI))
 
 
-## The next one-off piece of Saltmere waiting at this spot, or "". The
-## bandstand roof only turns up once there's a deck long enough to take it.
-func _next_landmark() -> String:
+static func _is_key_piece(kind: String) -> bool:
+	return SalvageScript.KINDS.has(kind) and SalvageScript.KINDS[kind].has("landmark")
+
+
+## Every piece of old Saltmere still out at this spot lies where it was put at
+## the start of the game, tide after tide, until the crew lift it.
+func _bury_key_pieces(used: Array[Vector3]) -> void:
+	_plan_key_spots()
+	var present := {}
+	for s in salvage:
+		if s.active:
+			present[s.kind] = true
 	for k in Sites.landmarks(site):
-		if landmarks_landed.has(k):
+		if landmarks_landed.has(k) or present.has(k) or not key_spots.has(k):
 			continue
-		if k == "bandstand" and int(upgrades.get("barge", 0)) < 2:
+		var d: Dictionary = key_spots[k]
+		if int(d["site"]) != site:
 			continue
-		return str(k)
-	return ""
+		for i in salvage.size():
+			var s := salvage[i]
+			if s.active and not _delivering.has(i):
+				continue
+			_delivering.erase(i)
+			s.set_kind(k)
+			var spot := Vector3(float(d["x"]), 0.0, float(d["z"]))
+			used.append(spot)
+			s.bury_at(spot, float(d["yaw"]))
+			break
+
+
+## Picks a resting place for every piece of old Saltmere that hasn't got one.
+## They go anywhere round the stern and sides that the crane will reach once
+## it's fully upgraded, so some can be lifted straight away and some have to
+## wait for a longer boom; the bandstand roof always needs the longest.
+func _plan_key_spots() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _rng.randi()
+	for i in Sites.count():
+		var used: Array[Vector3] = []
+		for k in Sites.landmarks(i):
+			if key_spots.has(k):
+				used.append(Vector3(float(key_spots[k]["x"]), 0.0, float(key_spots[k]["z"])))
+		for k in Sites.landmarks(i):
+			if key_spots.has(k):
+				continue
+			var size: Vector3 = SalvageScript.KINDS[k]["size"]
+			var lo := 16.5 if k == "bandstand" else 7.0
+			var best := Vector3(0, 0, -15)
+			var best_gap := -1.0
+			for attempt in 300:
+				var a := rng.randf_range(-PI, PI)
+				var r := rng.randf_range(lo, 18.5)
+				var p := Vector3(CRANE_POS.x + sin(a) * r, 0.0, CRANE_POS.z + cos(a) * r)
+				if not _burial_ground(p, maxf(size.x, size.z) * 0.5 + 1.5):
+					continue
+				var gap := _gap_to(p, used)
+				if gap > best_gap:
+					best_gap = gap
+					best = p
+				if gap >= 9.0:
+					break
+			used.append(best)
+			key_spots[k] = {"site": i, "x": snappedf(best.x, 0.01), "z": snappedf(best.z, 0.01),
+				"yaw": PI / 2 if bool(SalvageScript.KINDS[k].get("long", false)) else snappedf(rng.randf_range(-0.4, 0.4), 0.01),
+				"found": false}
+
+
+## Somewhere off the stern or beside the barge, on the soft mud, clear of the
+## hull and the gangplank, with `margin` metres of field all round.
+func _burial_ground(p: Vector3, margin: float) -> bool:
+	var r := DigField.rect()
+	if p.x < r.position.x + margin or p.x > r.end.x - margin or p.z < r.position.y + margin or p.z > r.end.y - margin:
+		return false
+	if absf(p.x) < 7.5 + margin * 0.5 and p.z > -10.5 - margin * 0.5:
+		return false  # the barge itself
+	if p.z > 1.0:
+		return false  # the boom would swing over the wheelhouse to get there
+	if p.x > 4.0 and p.x < 13.5 + margin * 0.5 and absf(p.z) < 3.0 + margin * 0.5:
+		return false  # the gangplank
+	return true
+
+
+func _key_mark_list() -> Array:
+	var out: Array = []
+	for k in key_spots:
+		var d: Dictionary = key_spots[k]
+		if bool(d.get("found", false)) and not landmarks_landed.has(k):
+			out.append([str(k), int(d["site"]), float(d["x"]), float(d["z"])])
+	return out
+
+
+@rpc("authority", "call_local", "reliable")
+func _key_marks(list: Array) -> void:
+	_key_marks_list = list
+	_marks_site = -2
+
+
+## Marker poles over the pieces of old Saltmere the crew have found here, with
+## what each one is and what the crane still needs to lift it.
+func _show_key_marks() -> void:
+	if scenery == null or scenery.world_root == null:
+		return
+	_marks_site = scenery.site
+	var old: Node = scenery.world_root.get_node_or_null("KeyMarks")
+	if old != null:
+		old.free()
+	var root := Node3D.new()
+	root.name = "KeyMarks"
+	scenery.world_root.add_child(root)
+	for m in _key_marks_list:
+		var kind := str(m[0])
+		if int(m[1]) != scenery.site or landmarks_landed.has(kind) or not SalvageScript.KINDS.has(kind):
+			continue
+		var info: Dictionary = SalvageScript.KINDS[kind]
+		var size: Vector3 = info["size"]
+		var at := Vector3(float(m[2]), 0.0, float(m[3]))
+		var side := -1.0 if at.x > 0.0 else 1.0
+		var pole_at := at + Vector3(side * (maxf(size.x, size.z) * 0.5 + 1.0), 0.0, 0.0)
+		var pole := Build.cylinder_mesh(0.06, 3.4, Color(0.95, 0.95, 0.9), 8)
+		pole.position = pole_at + Vector3(0, 1.5, 0)
+		root.add_child(pole)
+		for b in 3:
+			var band := Build.cylinder_mesh(0.07, 0.3, Color(0.95, 0.45, 0.08), 8)
+			band.position = pole_at + Vector3(0, 0.6 + b * 0.9, 0)
+			root.add_child(band)
+		var flag := Build.box_mesh(Vector3(0.03, 0.5, 0.8), Color(0.98, 0.78, 0.15))
+		flag.position = pole_at + Vector3(0, 2.9, 0.42)
+		root.add_child(flag)
+		var label := Label3D.new()
+		label.text = "%s\n%s" % [str(info["name"]).capitalize(), _key_reach_note(at, float(info["mass"]))]
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.font_size = 44
+		label.outline_size = 10
+		label.pixel_size = 0.008
+		label.modulate = Color(1.0, 0.9, 0.55)
+		label.position = pole_at + Vector3(0, 3.7, 0)
+		root.add_child(label)
+
+
+func _key_reach_note(at: Vector3, mass: float) -> String:
+	var r := Vector2(at.x - CRANE_POS.x, at.z - CRANE_POS.z).length()
+	if r > crane.boom_max - 0.5:
+		return "Too far out: needs a %d m crane boom" % ceili(r + 0.5)
+	if crane.rated_at(r) < mass:
+		return "Too heavy this far out: needs more crane"
+	return "In reach of the crane"
 
 
 ## Keeps Sites.progress (what the far spots on the chart ask for) up to date.
@@ -1733,21 +1865,17 @@ static func _gap_to(p: Vector3, used: Array[Vector3]) -> float:
 	return gap
 
 
+## Ordinary salvage goes anywhere round the stern and sides the crane can
+## reach as she is now, so a longer boom spreads it further out.
 func _pick_burial_spot(used: Array[Vector3]) -> Vector3:
-	var regions := [
-		[Vector2(-7.0, 7.0), Vector2(-16.0, -10.5)],   # off the stern
-		[Vector2(-11.0, -7.5), Vector2(-9.0, 1.0)],    # port side
-		[Vector2(7.5, 11.0), Vector2(-10.0, -3.5)],    # starboard, clear of the ramp
-	]
+	var far := maxf(crane.boom_max - 0.5, 11.5)
 	var best := Vector3(0, 0, -13)
 	var best_gap := -1.0
-	for attempt in 40:
-		var r: Array = regions[_rng.randi() % regions.size()]
-		var xr: Vector2 = r[0]
-		var zr: Vector2 = r[1]
-		var p := Vector3(_rng.randf_range(xr.x, xr.y), 0, _rng.randf_range(zr.x, zr.y))
-		var reach := Vector2(p.x - CRANE_POS.x, p.z - CRANE_POS.z).length()
-		if reach > 11.5 or reach < 5.5:
+	for attempt in 60:
+		var a := _rng.randf_range(-PI, PI)
+		var reach := _rng.randf_range(5.5, far)
+		var p := Vector3(CRANE_POS.x + sin(a) * reach, 0, CRANE_POS.z + cos(a) * reach)
+		if not _burial_ground(p, 2.5):
 			continue
 		var gap := _gap_to(p, used)
 		if gap >= 5.5:
@@ -2092,6 +2220,7 @@ func _server_check_delivery() -> void:
 			var done_before := town_done_ids()
 			landmarks_landed.append(s.kind)
 			_town_state.rpc(town_funds, landmarks_landed, saltmere_rung, storm_season)
+			_key_marks.rpc(_key_mark_list())
 			get_tree().create_timer(6.0).timeout.connect(_check_projects.bind(done_before))
 			var what := s.item_name
 			get_tree().create_timer(1.4).timeout.connect(func() -> void:
@@ -2184,6 +2313,7 @@ func _on_salvage_broke_free(i: int) -> void:
 
 
 func _apply_upgrades() -> void:
+	_marks_site = -2  # the marker poles say what the crane still needs
 	crane.capacity_kg = Upgrades.value("crane", int(upgrades.get("crane", 0))) * 1000.0
 	crane.set_counterweight(int(upgrades.get("counterweight", 0)))
 	crane.winch_speed = Upgrades.value("winch", int(upgrades.get("winch", 0)))
@@ -2561,6 +2691,11 @@ func _measure_salvage_near(at: Vector3, who: String, machine := false) -> void:
 		var now_exposed := s.exposed_count()
 		if now_exposed <= was:
 			continue
+		if was == 0 and key_spots.has(s.kind) and not bool(key_spots[s.kind].get("found", false)):
+			key_spots[s.kind]["found"] = true
+			_key_marks.rpc(_key_mark_list())
+			_banner.rpc("A PIECE OF OLD SALTMERE!", "The %s. It isn't going anywhere: there's a marker on it now." % s.item_name)
+			_toast.rpc("%s: %s" % [s.item_name.capitalize(), _key_reach_note(s.global_position, float(SalvageScript.KINDS[s.kind]["mass"]))])
 		if machine:
 			_toast.rpc("The excavator's uncovered a hook point on the %s (%d of %d)!" % [s.item_name, now_exposed, s.points.size()])
 		elif was == 0:
@@ -4424,6 +4559,7 @@ func get_save_data() -> Dictionary:
 		"curios": curios,
 		"ledger": ledger,
 		"landmarks": landmarks_landed,
+		"key_spots": key_spots,
 		"town": town_funds,
 		"rung": saltmere_rung,
 		"storm_season": storm_season,
@@ -4486,6 +4622,14 @@ func _load_from_save() -> bool:
 		if page > 0:
 			ledger.append(page)
 	ledger.sort()
+	key_spots = {}
+	var saved_spots: Dictionary = w.get("key_spots", {})
+	for k in saved_spots:
+		var d: Dictionary = saved_spots[k]
+		key_spots[str(k)] = {"site": int(d.get("site", 0)), "x": float(d.get("x", 0.0)), "z": float(d.get("z", -15.0)),
+			"yaw": float(d.get("yaw", 0.0)), "found": bool(d.get("found", false))}
+	_key_marks_list = _key_mark_list()
+	_marks_site = -2
 	saltmere_rung = bool(w.get("rung", false))
 	storm_season = bool(w.get("storm_season", false))
 	best_whale_streak = int(w.get("best_whale_streak", 0))
@@ -4666,6 +4810,8 @@ func _snapshot(s: Array) -> void:
 
 func _process(delta: float) -> void:
 	_sync_site_progress()
+	if scenery != null and scenery.site != _marks_site:
+		_show_key_marks()
 	if _curios_shown != curios.size():
 		_refresh_curios()
 	if not multiplayer.is_server() and _has_snapshot:

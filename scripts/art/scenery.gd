@@ -2524,7 +2524,7 @@ func _build_high_street() -> void:
 	_site_root.add_child(root)
 	var cobble := Build.mat(Color(0.42, 0.4, 0.36), 0.7, 0.0, Build.Pattern.STONE)
 	# the road runs across the stern, then up the port side towards the shore
-	for seg in [[Vector3(0, 0.03, -36), Vector3(120, 0.06, 7)], [Vector3(-31, 0.03, 4), Vector3(7, 0.06, 70)]]:
+	for seg in [[Vector3(0, 0.03, -36), Vector3(120, 0.06, 7)], [Vector3(-40, 0.03, 4), Vector3(7, 0.06, 70)]]:
 		var road := Build.box_mesh(seg[1], Color(0.42, 0.4, 0.36))
 		road.material_override = cobble
 		road.position = seg[0]
@@ -2542,14 +2542,14 @@ func _build_high_street() -> void:
 	var z := -26.0
 	while z < 36.0:
 		var w := _rng.randf_range(7.0, 10.0)
-		_sunken_building(root, kinds[_rng.randi() % kinds.size()], Vector3(-41.0, -2.4, z + w * 0.5), PI / 2, w)
-		_sunken_building(root, kinds[_rng.randi() % kinds.size()], Vector3(36.0, -2.6, z + w * 0.5), -PI / 2, w)
+		_sunken_building(root, kinds[_rng.randi() % kinds.size()], Vector3(-50.0, -2.4, z + w * 0.5), PI / 2, w)
+		_sunken_building(root, kinds[_rng.randi() % kinds.size()], Vector3(45.0, -2.6, z + w * 0.5), -PI / 2, w)
 		z += w + _rng.randf_range(0.5, 3.0)
 	# lamp posts along the kerbs
 	for i in 12:
 		var lamp := Kit.make("city/streetlight.gltf", 5.0)
 		var along := -55.0 + i * 10.0
-		lamp.position = Vector3(along, -0.4, -32.2) if i < 10 else Vector3(-27.5, -0.4, -10.0 + (i - 10) * 22.0)
+		lamp.position = Vector3(along, -0.4, -32.2) if i < 10 else Vector3(-36.5, -0.4, -10.0 + (i - 10) * 22.0)
 		lamp.rotation = Vector3(_rng.randf_range(-0.2, 0.2), PI if i < 10 else PI / 2, _rng.randf_range(-0.25, 0.25))
 		_tint_tree(lamp, Color(0.55, 0.6, 0.55))
 		root.add_child(lamp)
@@ -2567,7 +2567,7 @@ func _build_high_street() -> void:
 	post.add_child(cap)
 	# the town square's fountain, bone dry at low tide
 	var basin := Build.cylinder_mesh(3.2, 0.7, STONE, 24)
-	basin.position = Vector3(-31.0, 0.15, 30.0)
+	basin.position = Vector3(-40.0, 0.15, 30.0)
 	root.add_child(basin)
 	var water := Build.cylinder_mesh(2.9, 0.1, Color(0.22, 0.3, 0.28), 24)
 	water.position = Vector3(0, 0.33, 0)

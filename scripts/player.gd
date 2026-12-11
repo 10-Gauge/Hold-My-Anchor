@@ -772,7 +772,7 @@ func _try_dig() -> void:
 		var now := Time.get_ticks_msec()
 		if now - _hard_ground_ms > 8000:
 			_hard_ground_ms = now
-			world.hud.toast("It's packed solid out here. The mud's only soft inside the red flags.")
+			world.hud.toast("It's packed solid out here. The mud's only soft inside the roped-off dig.")
 			if multiplayer.is_server():
 				world.bark(peer_id, "packed", 0.5)
 			else:

@@ -14,14 +14,14 @@ extends Node3D
 ## clients, so everyone stands on exactly the same ground.
 
 const CELL := 0.25
-const W := 192            # cells along x
-const D := 160            # cells along z
+const W := 256            # cells along x
+const D := 224            # cells along z
 const NX := W + 1         # height samples along x
 const NZ := D + 1
 ## local xz of the first sample (the field's own position is the centre)
 const HALF := Vector2(W * CELL * 0.5, D * CELL * 0.5)
 ## where the field sits on the flats (centre), in the spot's own space
-const CENTRE := Vector2(0.0, -10.0)
+const CENTRE := Vector2(0.0, -2.0)
 const FLOOR := -3.4       # bedrock: nobody digs deeper than this
 const REPOSE := 0.24      # steepest step between neighbouring samples (~44 degrees)
 const HEAP_MAX := 0.6     # spoil heaps don't pile higher than this
@@ -88,66 +88,79 @@ func _init() -> void:
 	_stake_out()
 
 
-## A row of little flags round the edge, so it's plain where the mud's soft.
+## A rope line on stakes all the way round the edge, so it's plain where the
+## mud's soft: weathered posts with orange tops and a sagging orange rope
+## between them, low enough to step over.
 func _stake_out() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 41
+	var out := HALF + Vector2(0.15, 0.15)
+	var corners := [Vector2(-out.x, -out.y), Vector2(out.x, -out.y), Vector2(out.x, out.y), Vector2(-out.x, out.y)]
 	var spots: Array[Vector3] = []
-	var out := HALF + Vector2(0.4, 0.4)
-	for i in 9:
-		var x := lerpf(-out.x, out.x, i / 8.0)
-		spots.append(Vector3(x, 0, -out.y))
-		if absf(x) > 8.0:  # the barge lies across the middle of this side
-			spots.append(Vector3(x, 0, out.y))
-	for i in range(1, 7):
-		var z := lerpf(-out.y, out.y, i / 7.0)
-		spots.append(Vector3(-out.x, 0, z))
-		spots.append(Vector3(out.x, 0, z))
+	for c in 4:
+		var a: Vector2 = corners[c]
+		var b: Vector2 = corners[(c + 1) % 4]
+		var n := maxi(int(round(a.distance_to(b) / 3.2)), 1)
+		for i in n:
+			var q := a.lerp(b, float(i) / n)
+			spots.append(Vector3(q.x, 0, q.y))
 
 	var stake := CylinderMesh.new()
-	stake.top_radius = 0.022
-	stake.bottom_radius = 0.03
-	stake.height = 1.3
+	stake.top_radius = 0.045
+	stake.bottom_radius = 0.055
+	stake.height = 1.0
 	stake.radial_segments = 6
-	stake.material = Build.mat(Color(0.62, 0.47, 0.3), 0.9, 0.0, Build.Pattern.WOOD)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const FOLDS := 6
-	for i in FOLDS:
-		var strip: Array[Vector3] = []
-		for k in [i, i + 1]:
-			var f := float(k) / FOLDS
-			var wave := sin(f * 5.0) * 0.045 * f
-			var half := 0.18 * (1.0 - f * 0.96)
-			strip.append(Vector3(f * 0.58, half - f * 0.05, wave))
-			strip.append(Vector3(f * 0.58, -half - f * 0.05, wave))
-		for v in [0, 2, 1, 1, 2, 3]:
-			st.add_vertex(strip[v])
-	st.generate_normals()
-	var flag := st.commit()
-	var cloth := StandardMaterial3D.new()
-	cloth.albedo_color = Color(0.86, 0.16, 0.1)
-	cloth.roughness = 0.9
-	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
-	flag.surface_set_material(0, cloth)
+	stake.material = Build.mat(Color(0.55, 0.42, 0.28), 0.9, 0.0, Build.Pattern.WOOD)
+	var cap := CylinderMesh.new()
+	cap.top_radius = 0.05
+	cap.bottom_radius = 0.06
+	cap.height = 0.22
+	cap.radial_segments = 6
+	cap.material = Build.mat(Color(1.0, 0.42, 0.05), 0.7)
+	var rope := CylinderMesh.new()
+	rope.top_radius = 0.022
+	rope.bottom_radius = 0.022
+	rope.height = 1.0
+	rope.radial_segments = 5
+	rope.material = Build.mat(Color(1.0, 0.5, 0.1), 0.8)
 
-	var poles := MultiMesh.new()
-	var flags := MultiMesh.new()
-	for e in [[poles, stake, "Stakes"], [flags, flag, "Flags"]]:
-		var mm: MultiMesh = e[0]
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = e[1]
-		mm.instance_count = spots.size()
-		var mi := MultiMeshInstance3D.new()
-		mi.name = e[2]
-		mi.multimesh = mm
-		add_child(mi)
+	var tops: Array[Vector3] = []
+	var posts := _multi(stake, spots.size(), "Stakes")
+	var caps := _multi(cap, spots.size(), "StakeTops")
 	for i in spots.size():
-		var lean := Basis.from_euler(Vector3(rng.randf_range(-0.12, 0.12), 0, rng.randf_range(-0.12, 0.12)))
-		poles.set_instance_transform(i, Transform3D(lean, spots[i] + lean * Vector3(0, 0.45, 0)))
-		# they all stream the same way, give or take
-		var blow := lean * Basis(Vector3.UP, 0.5 + rng.randf_range(-0.25, 0.25))
-		flags.set_instance_transform(i, Transform3D(blow, spots[i] + lean * Vector3(0, 0.93, 0)))
+		var lean := Basis.from_euler(Vector3(rng.randf_range(-0.07, 0.07), 0, rng.randf_range(-0.07, 0.07)))
+		posts.set_instance_transform(i, Transform3D(lean, spots[i] + lean * Vector3(0, 0.35, 0)))
+		caps.set_instance_transform(i, Transform3D(lean, spots[i] + lean * Vector3(0, 0.82, 0)))
+		tops.append(spots[i] + lean * Vector3(0, 0.62, 0))
+	# two straight pieces per span make a sag in the middle
+	var ropes := _multi(rope, spots.size() * 2, "Rope")
+	for i in tops.size():
+		var a: Vector3 = tops[i]
+		var b: Vector3 = tops[(i + 1) % tops.size()]
+		var mid := (a + b) * 0.5 - Vector3(0, 0.12, 0)
+		for k in 2:
+			var p: Vector3 = a if k == 0 else mid
+			var q: Vector3 = mid if k == 0 else b
+			var along := q - p
+			var y := along.normalized()
+			var x := y.cross(Vector3.UP).normalized()
+			if x.length() < 0.1:
+				x = Vector3.RIGHT
+			var z := x.cross(y)
+			var basis := Basis(x, y * along.length(), z)
+			ropes.set_instance_transform(i * 2 + k, Transform3D(basis, (p + q) * 0.5))
+
+
+func _multi(mesh: Mesh, count: int, label: String) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = count
+	var mi := MultiMeshInstance3D.new()
+	mi.name = label
+	mi.multimesh = mm
+	add_child(mi)
+	return mm
 
 
 ## Hands the field its look: a copy of the flats material told to read heights.
