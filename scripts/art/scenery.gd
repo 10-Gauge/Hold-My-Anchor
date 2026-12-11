@@ -2373,3 +2373,14 @@ func _build_store(root: Node3D) -> void:
 	var till := Build.box_mesh(Vector3(0.4, 0.3, 0.5), Color(0.75, 0.6, 0.3))
 	till.position = counter.position + Vector3(0, 0.65, 0.8)
 	store.add_child(till)
+	var register := Props.custom_model("cash_register")
+	if register != null:
+		register.position = counter.position + Vector3(0, 0.5, 1.55)
+		register.rotation.y = -PI / 2 - 0.25
+		store.add_child(register)
+		till.visible = false
+	# how to hook a load up, in pictures, on the wall behind the till
+	var chart := HookChart.build()
+	chart.position = Vector3(STORE_DEPTH - 0.17, 2.35, 0)
+	chart.rotation.y = -PI / 2
+	store.add_child(chart)

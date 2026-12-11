@@ -106,6 +106,12 @@ func _dress(look: Dictionary, first_person: bool) -> void:
 			(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
 
+## What ViewArms needs to draw this sailor's own arms: the skeleton, the arm
+## mesh, and where each hand grips a shaft, in its hand bone's space.
+func arm_parts() -> Dictionary:
+	return {"skeleton": _skel, "arms": _node("Arms"), "grips": [_grip_l, _grip_r]}
+
+
 func _node(n: String) -> Node3D:
 	return _skel.find_child(n, true, false) as Node3D
 

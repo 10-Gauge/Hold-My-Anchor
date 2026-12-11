@@ -52,14 +52,15 @@ static func _clod_mesh(radius: float) -> Mesh:
 	var m := SphereMesh.new()
 	m.radius = radius
 	m.height = radius * 1.3
-	m.radial_segments = 7
-	m.rings = 3
+	m.radial_segments = 9
+	m.rings = 5
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.vertex_color_is_srgb = true
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.roughness = 0.95
 	mat.metallic_specular = 0.2
+	mat.disable_receive_shadows = true  # in our own shadow they went black
 	m.material = mat
 	return m
 
@@ -133,7 +134,7 @@ static func mud_puff(parent: Node, pos: Vector3, radius: float = 0.6) -> void:
 
 ## Crumbs kicked up where the blade goes in, on top of the spray.
 static func mud_chunks(parent: Node, pos: Vector3) -> void:
-	_burst(parent, pos, 16, 0.8, _clod_mesh(0.022),
+	_burst(parent, pos, 20, 0.8, _clod_mesh(0.015),
 		_grad([Color(0.38, 0.3, 0.22), Color(0.55, 0.45, 0.34)]),
 		Vector2(1.4, 3.0), 50.0, Vector3(0, -14, 0), Vector2(0.5, 1.5))
 

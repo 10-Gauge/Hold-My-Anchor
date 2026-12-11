@@ -85,6 +85,69 @@ func _init() -> void:
 			_body.add_child(cs)
 			_chunks.append(cs)
 	_mark_all()
+	_stake_out()
+
+
+## A row of little flags round the edge, so it's plain where the mud's soft.
+func _stake_out() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41
+	var spots: Array[Vector3] = []
+	var out := HALF + Vector2(0.4, 0.4)
+	for i in 9:
+		var x := lerpf(-out.x, out.x, i / 8.0)
+		spots.append(Vector3(x, 0, -out.y))
+		if absf(x) > 8.0:  # the barge lies across the middle of this side
+			spots.append(Vector3(x, 0, out.y))
+	for i in range(1, 7):
+		var z := lerpf(-out.y, out.y, i / 7.0)
+		spots.append(Vector3(-out.x, 0, z))
+		spots.append(Vector3(out.x, 0, z))
+
+	var stake := CylinderMesh.new()
+	stake.top_radius = 0.022
+	stake.bottom_radius = 0.03
+	stake.height = 1.3
+	stake.radial_segments = 6
+	stake.material = Build.mat(Color(0.62, 0.47, 0.3), 0.9, 0.0, Build.Pattern.WOOD)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const FOLDS := 6
+	for i in FOLDS:
+		var strip: Array[Vector3] = []
+		for k in [i, i + 1]:
+			var f := float(k) / FOLDS
+			var wave := sin(f * 5.0) * 0.045 * f
+			var half := 0.18 * (1.0 - f * 0.96)
+			strip.append(Vector3(f * 0.58, half - f * 0.05, wave))
+			strip.append(Vector3(f * 0.58, -half - f * 0.05, wave))
+		for v in [0, 2, 1, 1, 2, 3]:
+			st.add_vertex(strip[v])
+	st.generate_normals()
+	var flag := st.commit()
+	var cloth := StandardMaterial3D.new()
+	cloth.albedo_color = Color(0.86, 0.16, 0.1)
+	cloth.roughness = 0.9
+	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
+	flag.surface_set_material(0, cloth)
+
+	var poles := MultiMesh.new()
+	var flags := MultiMesh.new()
+	for e in [[poles, stake, "Stakes"], [flags, flag, "Flags"]]:
+		var mm: MultiMesh = e[0]
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = e[1]
+		mm.instance_count = spots.size()
+		var mi := MultiMeshInstance3D.new()
+		mi.name = e[2]
+		mi.multimesh = mm
+		add_child(mi)
+	for i in spots.size():
+		var lean := Basis.from_euler(Vector3(rng.randf_range(-0.12, 0.12), 0, rng.randf_range(-0.12, 0.12)))
+		poles.set_instance_transform(i, Transform3D(lean, spots[i] + lean * Vector3(0, 0.45, 0)))
+		# they all stream the same way, give or take
+		var blow := lean * Basis(Vector3.UP, 0.5 + rng.randf_range(-0.25, 0.25))
+		flags.set_instance_transform(i, Transform3D(blow, spots[i] + lean * Vector3(0, 0.93, 0)))
 
 
 ## Hands the field its look: a copy of the flats material told to read heights.

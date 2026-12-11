@@ -48,6 +48,7 @@ var _spade: Node3D
 var _clod: Node3D
 var _hands: Array[Node3D] = []
 var _sleeves: Array[Node3D] = []
+var _arms: ViewArms
 var _t := 0.0
 var _walk := 0.0
 var _phase := 0.0
@@ -57,7 +58,10 @@ var _last_basis := Basis.IDENTITY
 var _kick := 0.0
 
 
-func build(skin: Color, sleeve: Color) -> void:
+func build(skin: Color, sleeve: Color, arms: ViewArms = null) -> void:
+	_arms = arms
+	if _arms != null:
+		add_child(_arms)
 	_spade = Node3D.new()
 	_spade.name = "Spade"
 	add_child(_spade)
@@ -111,6 +115,9 @@ func build(skin: Color, sleeve: Color) -> void:
 		var hand := Node3D.new()
 		hand.position = Vector3(0, float(along), 0)
 		_spade.add_child(hand)
+		_hands.append(hand)
+		if _arms != null:
+			continue
 		var fist := MeshInstance3D.new()
 		var sm := SphereMesh.new()
 		sm.radius = 1.0
@@ -129,7 +136,6 @@ func build(skin: Color, sleeve: Color) -> void:
 		thumb.scale = Vector3(0.02, 0.035, 0.02)
 		thumb.position = Vector3(-0.035, 0.03, 0.035)
 		hand.add_child(thumb)
-		_hands.append(hand)
 		var arm := Node3D.new()
 		add_child(arm)
 		var cyl := MeshInstance3D.new()
@@ -279,6 +285,9 @@ func _pose(p: Array) -> void:
 	for i in _hands.size():
 		var hand_at := _spade.transform * _hands[i].position
 		var sh: Vector3 = shoulders[i]
+		if _arms != null:
+			_arms.hold(i, hand_at, up, sh)
+			continue
 		var arm := _sleeves[i]
 		var span := hand_at - sh
 		var reach := maxf(span.length(), 0.05)

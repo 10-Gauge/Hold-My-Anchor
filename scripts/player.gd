@@ -124,7 +124,8 @@ func _build_view() -> void:
 	_view = ShovelView.new()
 	_view.name = "ShovelView"
 	camera.add_child(_view)
-	_view.build(_model.skin_color if _model != null else Color(0.9, 0.7, 0.55), _model.sleeve_color if _model != null else crew_color)
+	_view.build(_model.skin_color if _model != null else Color(0.9, 0.7, 0.55), _model.sleeve_color if _model != null else crew_color,
+		_model.first_person_arms() if _model != null else null)
 	_view.bit.connect(_on_blade_bit)
 	_view.tossed.connect(_on_clod_tossed)
 
@@ -646,7 +647,7 @@ func _try_dig() -> void:
 		var now := Time.get_ticks_msec()
 		if now - _hard_ground_ms > 8000:
 			_hard_ground_ms = now
-			world.hud.toast("It's packed solid out here. The mud's only soft round the barge.")
+			world.hud.toast("It's packed solid out here. The mud's only soft inside the red flags.")
 		return
 	_dig_aim = at
 	play_dig.rpc(at)

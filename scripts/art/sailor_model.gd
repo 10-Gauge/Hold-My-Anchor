@@ -63,6 +63,11 @@ var skin_color := Color(0.9, 0.7, 0.55)
 var sleeve_color := Color.WHITE
 
 
+## Arms to hold things with in first person, or null for the built sailors.
+func first_person_arms() -> ViewArms:
+	return ViewArms.create(_body) if _body != null else null
+
+
 ## peg: 1 forces a peg leg, 0 forbids one, -1 leaves it to chance.
 ## look: what they've put on from the sea chest (see Cosmetics).
 func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1, look: Dictionary = {}) -> void:
