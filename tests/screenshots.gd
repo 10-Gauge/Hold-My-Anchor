@@ -298,16 +298,16 @@ func _run() -> void:
 	world._apply_upgrades()
 	var ex = world.excavator
 	ex.ramp_k = 1.0
-	ex.position = Vector3(-3.0, 0.0, -9.2)
-	ex.yaw = PI
-	ex.rotation.y = PI
-	ex.scoop_t = 0.42
+	var foot: float = ex.deck_max_z + ex.RAMP_LEN + 2.2
+	ex.position = Vector3(ex.RAMP_X, 0.0, foot)
+	ex.yaw = 0.0
+	ex.rotation.y = 0.0
+	ex.scoop_t = 0.55
 	await _wait(0.5)
-	ex.scoop_t = 0.42
-	cam.global_position = Vector3(4.5, 3.4, -6.0)
-	cam.look_at(Vector3(-3.0, 1.0, -11.0), Vector3.UP)
+	cam.global_position = Vector3(ex.RAMP_X + 11.0, 2.6, foot - 3.5)
+	cam.look_at(Vector3(ex.RAMP_X, 1.0, foot - 2.5), Vector3.UP)
 	await _wait(0.2)
-	ex.scoop_t = 0.42
+	ex.scoop_t = 0.55
 	await _capture("%02d_excavator" % i)
 	i += 1
 	ex.park()
