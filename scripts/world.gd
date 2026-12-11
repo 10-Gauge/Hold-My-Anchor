@@ -2425,29 +2425,6 @@ func _build_sea_chest() -> void:
 		handle.position = Vector3(sx * (w * 0.5 + 0.03), h * 0.6, 0)
 		handle.rotation.z = PI / 2
 		root.add_child(handle)
-	# a sleeve hanging out, because nobody packs properly
-	var sleeve := Build.capsule_mesh(0.07, 0.34, Color(0.25, 0.55, 0.85))
-	sleeve.position = Vector3(0.22, h - 0.06, -d * 0.5 - 0.05)
-	sleeve.rotation.x = 0.4
-	root.add_child(Build.with_pattern(sleeve, Build.Pattern.STRIPES))
-	# shaving mirror leaning on the rail behind it
-	var frame := Build.box_mesh(Vector3(0.46, 0.62, 0.04), Color(0.3, 0.18, 0.1))
-	frame.material_override = wood
-	frame.position = Vector3(-0.2, h + 0.48, d * 0.5 + 0.05)
-	frame.rotation.x = 0.18
-	root.add_child(frame)
-	var glass := MeshInstance3D.new()
-	var q := QuadMesh.new()
-	q.size = Vector2(0.38, 0.54)
-	glass.mesh = q
-	var gm := StandardMaterial3D.new()
-	gm.albedo_color = Color(0.75, 0.85, 0.9)
-	gm.metallic = 1.0
-	gm.roughness = 0.08
-	glass.material_override = gm
-	glass.position = Vector3(-0.2, h + 0.48, d * 0.5 + 0.02)
-	glass.rotation = Vector3(0.18, PI, 0)
-	root.add_child(glass)
 	var label := Label3D.new()
 	label.text = "SEA CHEST"
 	label.font_size = 34
