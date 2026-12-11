@@ -114,10 +114,8 @@ const FLOOD_SECONDS := 9.0
 const HIGH_WATER := 1.35
 const LOW_WATER := -0.8
 
-const DIG_FINDS := [
-	["a bottle cap", 10], ["a bent fork", 20], ["somebody's dentures", 60],
-	["half a doubloon", 650], ["a sand dollar", 35], ["a rusty spanner", 30], ["a glass eye", 90],
-]
+## the best thing a lucky shovelful can turn up
+const DIG_FIND_MOST := 1500
 const BARKS_HOOKED := [
 	"Hooked! Haul away, ya barnacles!",
 	"She's clipped on. Don't you damn well drop her.",
@@ -278,6 +276,7 @@ var _delivering: Dictionary = {}  # salvage index -> true while paying out
 var _bags: Dictionary = {}  # peer -> [count, worth]
 var _finds_seed := 0
 var _finds_count := 0
+var _finds_extra: Array = []  # [kind, where] of each one a shovel turned up this tide
 var _tide_start_money := 0
 var _tide_start_hauls := 0
 var _tide_finds := 0
@@ -1209,7 +1208,7 @@ func _sync_players() -> void:
 			_radio_state.rpc_id(id, radio_on, radio_track)
 			_ledger_state.rpc_id(id, ledger)
 			_town_state.rpc_id(id, town_funds, landmarks_landed, saltmere_rung, storm_season)
-			_finds_state.rpc_id(id, _finds_seed, _finds_count, finds.taken_indices())
+			_finds_state.rpc_id(id, _finds_seed, _finds_count, _finds_extra, finds.taken_indices())
 			_bag_update.rpc_id(id, 0, 0)
 			if dig_field() != null:
 				_field_full.rpc_id(id, dig_field().pack())
@@ -1950,15 +1949,24 @@ func request_dig(at: Vector3) -> void:
 		return
 	_send_field_patch(res[1])
 	_send_field_patch(f.dump(_spoil_spot(p, at), taken * 0.85))
-	var spot := at + Vector3(0, 0.25, 0)
 	_measure_salvage_near(at, who)
 	_dig_for_pages(at)
-	# loose mud: once in a while there's something buried in it
-	var roll := _rng.randf()
-	if roll < 0.02 + Upgrades.value("luck", int(upgrades.get("luck", 0))) / 600.0:
-		var find: Array = DIG_FINDS[_rng.randi() % DIG_FINDS.size()]
-		money += int(find[1])
-		_dig_reward.rpc(spot, int(find[1]), 0, 0, str(find[0]), who)
+	# loose mud: once in a while there's something in it, left lying there to pick up
+	if _rng.randf() < 0.02 + Upgrades.value("luck", int(upgrades.get("luck", 0))) / 600.0:
+		_turn_up_find(at)
+
+
+func _turn_up_find(at: Vector3) -> void:
+	_find_turned_up.rpc(FindsScript.pick_kind(_rng, DIG_FIND_MOST), at + Vector3(_rng.randf_range(-0.15, 0.15), 0.0, _rng.randf_range(-0.15, 0.15)))
+
+
+@rpc("authority", "call_local", "reliable")
+func _find_turned_up(kind_index: int, at: Vector3) -> void:
+	_finds_extra.append([kind_index, at])
+	finds.add_dug_up(kind_index, at)
+	finds.settle(dig_field())
+	Fx.sparkle(self, at + Vector3(0, 0.25, 0))
+	Sfx.play("pop", at, -4.0, 0.15, "SFX", 1.25)
 
 
 ## How wide and deep one shovelful is with the crew's spades: [radius, depth].
@@ -2608,27 +2616,6 @@ func _fx(kind: String, pos: Vector3) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _dig_reward(pos: Vector3, amount: int, streak: int, bonus: int, trinket: String, who: String) -> void:
-	# the coin ping climbs in pitch as the streak builds
-	var pitch := 1.0 + minf(streak, 20) * 0.035
-	if amount > 0:
-		Fx.coins(self, pos, mini(2 + amount * 2, 12))
-		Fx.small_cash(self, pos + Vector3(0, 0.6, 0), "+%s" % UIKit.cash(amount))
-		Sfx.play("coin", pos, -6.0, 0.02, "SFX", pitch)
-	if trinket != "":
-		Fx.sparkle(self, pos)
-		Fx.small_cash(self, pos + Vector3(0, 1.1, 0), trinket.capitalize() + "!", Color(0.6, 0.95, 1.0))
-		Sfx.play("cash", pos, -4.0, 0.0)
-		hud.toast("%s dug up %s (+%s)" % [who, trinket, UIKit.cash(amount)])
-	if bonus > 0:
-		Fx.confetti(self, pos + Vector3(0, 0.5, 0))
-		Fx.small_cash(self, pos + Vector3(0, 1.6, 0), "DIG STREAK x%d! +%s" % [streak, UIKit.cash(bonus)], Color(1.0, 0.55, 0.3))
-		Sfx.play("cash", pos, -2.0, 0.0, "SFX", 1.2)
-	elif streak >= 5 and streak % 5 == 0:
-		Fx.small_cash(self, pos + Vector3(0, 1.4, 0), "x%d" % streak, Color(1.0, 0.7, 0.4))
-
-
-@rpc("authority", "call_local", "reliable")
 func _stashed(from: Vector3, count: int, total: int, worth: int) -> void:
 	stash_crate.receive(from, count, total)
 	Fx.cash_text(self, STASH_POS + Vector3(0, 1.6, 0), worth)
@@ -2738,15 +2725,18 @@ func _ambience() -> void:
 func _spawn_finds(seed_value: int, count: int) -> void:
 	_finds_seed = seed_value
 	_finds_count = count
+	_finds_extra.clear()
 	finds.spawn(seed_value, count)
 	finds.settle(dig_field())
 
 
 @rpc("authority", "call_remote", "reliable")
-func _finds_state(seed_value: int, count: int, taken: PackedInt32Array) -> void:
+func _finds_state(seed_value: int, count: int, extra: Array, taken: PackedInt32Array) -> void:
 	if count <= 0:
 		return
 	finds.spawn(seed_value, count)
+	for e in extra:
+		finds.add_dug_up(int(e[0]), e[1])
 	for i in taken:
 		finds.take(i)
 
@@ -2885,9 +2875,7 @@ func _server_excavator(delta: float) -> void:
 	_send_field_patch(f.dump(excavator.dump_point(), taken * 0.9, 1.3))
 	_measure_salvage_near(at, who, true)
 	if _rng.randf() < 0.08:
-		var find: Array = DIG_FINDS[_rng.randi() % DIG_FINDS.size()]
-		money += int(find[1])
-		_dig_reward.rpc(at + Vector3(0, 0.6, 0), int(find[1]), 0, 0, str(find[0]), who)
+		_turn_up_find(at)
 
 
 ## Host: puts the excavator back on its deck spot (tide's turning, or we're off).

@@ -38,6 +38,7 @@ var _walk_amount := 0.0
 var _last_anim_pos := Vector3.ZERO
 var _dig_t := 0.0
 var _dig_aim := Vector3.ZERO
+var _hard_ground_ms := -10000
 var _pick_t := 0.0
 var _cheer_t := 0.0
 const CHEER_TIME := 1.8
@@ -642,6 +643,10 @@ func _try_dig() -> void:
 		return
 	var at := _dig_target()
 	if not world.dig_field().contains(at):
+		var now := Time.get_ticks_msec()
+		if now - _hard_ground_ms > 8000:
+			_hard_ground_ms = now
+			world.hud.toast("It's packed solid out here. The mud's only soft round the barge.")
 		return
 	_dig_aim = at
 	play_dig.rpc(at)

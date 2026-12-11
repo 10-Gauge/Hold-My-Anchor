@@ -114,59 +114,92 @@ func spawn(seed_value: int, count: int) -> void:
 	clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	var total_weight := 0
-	for k in KINDS:
-		total_weight += int(k[2])
 	var placed := 0
 	var tries := 0
 	var cluster_centre := Vector3.ZERO
 	var cluster_left := 0
+	var centres: Array[Vector3] = []
 	while placed < count and tries < count * 20:
 		tries += 1
 		# finds come in little patches (a spilled toolbox, a burst bag) plus strays
 		if cluster_left <= 0:
-			var a := rng.randf() * TAU
-			var r := sqrt(rng.randf_range(AREA_MIN_R * AREA_MIN_R, AREA_MAX_R * AREA_MAX_R))
-			cluster_centre = Vector3(cos(a) * r, 0.0, sin(a) * r * 0.8 - 6.0)
-			cluster_left = 1 if rng.randf() < 0.35 else rng.randi_range(3, 7)
+			# of a few likely places, the one furthest from the patches already
+			# laid (closer together near the barge), so no stretch of beach is bare
+			var best_gap := -1.0
+			for attempt in 10:
+				var a := rng.randf() * TAU
+				var r := lerpf(AREA_MIN_R, AREA_MAX_R, pow(rng.randf(), 0.75))
+				var c := Vector3(cos(a) * r, 0.0, sin(a) * r * 0.8 - 6.0)
+				if _blocked(c):
+					continue
+				var gap := 1000.0
+				for o in centres:
+					gap = minf(gap, o.distance_to(c))
+				gap /= 14.0 + r
+				if gap > best_gap:
+					best_gap = gap
+					cluster_centre = c
+			centres.append(cluster_centre)
+			cluster_left = rng.randi_range(1, 3)
 		var pos := cluster_centre
 		if placed > 0 and cluster_left > 0:
 			pos += Vector3(rng.randf_range(-2.2, 2.2), 0.0, rng.randf_range(-2.2, 2.2))
 		cluster_left -= 1
 		if _blocked(pos):
 			continue
-		var pick := rng.randi() % total_weight
-		var kind_index := 0
-		for ki in KINDS.size():
-			pick -= int(KINDS[ki][2])
-			if pick < 0:
-				kind_index = ki
-				break
+		var kind_index := pick_kind(rng)
 		# on the dig patch plenty are under the mud, and turn up as it's dug
 		var depth := 0.0
 		if DigField.rect().has_point(Vector2(pos.x, pos.z)) and rng.randf() < BURIED_CHANCE:
 			depth = rng.randf_range(0.15, 0.55)
-		var node := Node3D.new()
-		node.name = "Find%d" % placed
-		node.position = pos
-		node.visible = depth <= 0.0
-		node.rotation.y = rng.randf() * TAU
-		var holder := Node3D.new()
-		# lying in the mud at an angle, a little sunk in, big enough to spot
-		holder.position.y = 0.02
-		holder.rotation = Vector3(rng.randf_range(-0.35, 0.35), 0.0, rng.randf_range(-0.35, 0.35))
-		holder.scale = Vector3.ONE * 1.5
-		holder.add_child(model(str(KINDS[kind_index][3])))
-		node.add_child(holder)
-		var tier := tier_of_value(int(KINDS[kind_index][1]))
-		node.add_child(_glint(tier))
-		if tier >= 2:
-			node.add_child(_beam(tier))
-		add_child(node)
-		_items.append(node)
-		_info.append(kind_index)
-		_buried.append(depth)
+		_place(kind_index, pos, depth, rng)
 		placed += 1
+
+
+func _place(kind_index: int, pos: Vector3, depth: float, rng: RandomNumberGenerator) -> void:
+	var node := Node3D.new()
+	node.name = "Find%d" % _items.size()
+	node.position = pos
+	node.visible = depth <= 0.0
+	node.rotation.y = rng.randf() * TAU
+	var holder := Node3D.new()
+	# lying in the mud at an angle, a little sunk in, big enough to spot
+	holder.position.y = 0.02
+	holder.rotation = Vector3(rng.randf_range(-0.35, 0.35), 0.0, rng.randf_range(-0.35, 0.35))
+	holder.scale = Vector3.ONE * 1.5
+	holder.add_child(model(str(KINDS[kind_index][3])))
+	node.add_child(holder)
+	var tier := tier_of_value(int(KINDS[kind_index][1]))
+	node.add_child(_glint(tier))
+	if tier >= 2:
+		node.add_child(_beam(tier))
+	add_child(node)
+	_items.append(node)
+	_info.append(kind_index)
+	_buried.append(depth)
+
+
+## Something a shovel's just turned up, lying there to be picked up like any other.
+func add_dug_up(kind_index: int, pos: Vector3) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(pos)
+	_place(clampi(kind_index, 0, KINDS.size() - 1), pos, 0.0, rng)
+
+
+## A kind at random, common ones most often, worth `most` at the outside.
+static func pick_kind(rng: RandomNumberGenerator, most: int = 1000000) -> int:
+	var total := 0
+	for k in KINDS:
+		if int(k[1]) <= most:
+			total += int(k[2])
+	var pick := rng.randi() % total
+	for ki in KINDS.size():
+		if int(KINDS[ki][1]) > most:
+			continue
+		pick -= int(KINDS[ki][2])
+		if pick < 0:
+			return ki
+	return 0
 
 
 ## Sits every find on whatever mud is under it now (holes get dug under them,

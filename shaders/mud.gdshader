@@ -201,8 +201,9 @@ void fragment() {
 	wet = max(wet, max(stain * 0.7, lip * 0.5));
 
 	ALBEDO = col;
-	ROUGHNESS = mix(0.95, 0.12, wet);
-	SPECULAR = mix(0.3, 0.7, wet);
+	// wet, but not a mirror: the sun blew out to white on the walls of a hole
+	ROUGHNESS = mix(0.95, 0.42, wet);
+	SPECULAR = mix(0.3, 0.5, wet);
 
 	// fake ripple normal from the same pattern
 	float d = 0.05;

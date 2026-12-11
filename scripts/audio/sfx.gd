@@ -50,6 +50,14 @@ const SOUNDS := {
 	"buy": 1,
 	"fanfare": 1,
 }
+## seconds to skip into a take whose thump comes well after it starts
+const TAKE_START := {"land_deck_1": 0.28, "land_deck_2": 0.34, "schlorp_1": 0.2}
+## decibels to bring takes of one sound nearer each other
+const TAKE_DB := {
+	"splash_2": -5.0, "splash_3": 4.0, "chain_2": 4.0, "chain_3": -3.0, "chain_4": -3.0, "chain_5": -3.5,
+	"coin_2": 3.0, "bang_2": -2.0, "bang_3": 3.0, "splash_small_1": -2.0, "splash_small_2": -2.0,
+	"gull_6": -2.0, "splat_2": 3.0, "land_mud_1": -1.0,
+}
 const LOOPS := ["winch", "engine", "barge_engine", "drone", "rain", "waves"]
 
 var _streams: Dictionary = {}  # name -> Array of AudioStream
@@ -119,6 +127,8 @@ func play(sound: String, pos: Variant = null, volume_db := 0.0, pitch_var := 0.0
 	var take: AudioStream = stream(sound)
 	if take == null:
 		return
+	var from := float(take.get_meta("from", 0.0))
+	var db := float(take.get_meta("db", 0.0))
 	var pitch := base_pitch + _rng.randf_range(-pitch_var, pitch_var)
 	if pos is Vector3:
 		var root := get_tree().current_scene
@@ -127,7 +137,7 @@ func play(sound: String, pos: Variant = null, volume_db := 0.0, pitch_var := 0.0
 		var p := AudioStreamPlayer3D.new()
 		p.stream = take
 		p.bus = bus
-		p.volume_db = volume_db
+		p.volume_db = volume_db + db
 		p.pitch_scale = pitch
 		p.unit_size = 7.0
 		p.max_distance = 70.0
@@ -135,15 +145,15 @@ func play(sound: String, pos: Variant = null, volume_db := 0.0, pitch_var := 0.0
 		root.add_child(p)
 		p.global_position = pos
 		p.finished.connect(p.queue_free)
-		p.play()
+		p.play(from)
 	else:
 		var p := _ui_players[_ui_next]
 		_ui_next = (_ui_next + 1) % _ui_players.size()
 		p.stream = take
 		p.bus = bus
-		p.volume_db = volume_db
+		p.volume_db = volume_db + db
 		p.pitch_scale = pitch
-		p.play()
+		p.play(from)
 
 
 func play_ui(sound: String, volume_db := -4.0) -> void:
@@ -314,6 +324,9 @@ func _load_all() -> void:
 				continue
 			if sound in LOOPS and s is AudioStreamOggVorbis:
 				(s as AudioStreamOggVorbis).loop = true
+			var take := "%s_%d" % [sound, i + 1]
+			s.set_meta("from", float(TAKE_START.get(take, 0.0)))
+			s.set_meta("db", float(TAKE_DB.get(take, 0.0)))
 			takes.append(s)
 		if not takes.is_empty():
 			_streams[sound] = takes

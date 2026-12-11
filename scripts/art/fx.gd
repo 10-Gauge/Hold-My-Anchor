@@ -47,6 +47,23 @@ static func _blob_mesh(radius: float, unshaded: bool = false) -> Mesh:
 	return m
 
 
+## A rough little lump of mud, coloured as given (the plain blobs come out paler).
+static func _clod_mesh(radius: float) -> Mesh:
+	var m := SphereMesh.new()
+	m.radius = radius
+	m.height = radius * 1.3
+	m.radial_segments = 7
+	m.rings = 3
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.roughness = 0.95
+	mat.metallic_specular = 0.2
+	m.material = mat
+	return m
+
+
 static func _flake_mesh(size: float) -> Mesh:
 	var m := BoxMesh.new()
 	m.size = Vector3(size, size * 0.15, size * 0.6)
@@ -66,11 +83,13 @@ static func _grad(colors: Array) -> Gradient:
 	return g
 
 
-## A shovelful of wet mud flung up.
+## A shovelful of wet mud flung up: a handful of lumps in a spray of crumbs.
 static func mud(parent: Node, pos: Vector3) -> void:
-	_burst(parent, pos, 14, 0.9, _blob_mesh(0.07),
-		_grad([Color(0.25, 0.18, 0.12), Color(0.4, 0.3, 0.2)]),
-		Vector2(2.5, 4.5), 35.0, Vector3(0, -12, 0), Vector2(0.6, 1.5))
+	var cols := _grad([Color(0.4, 0.31, 0.23), Color(0.58, 0.47, 0.35)])
+	_burst(parent, pos, 9, 0.9, _clod_mesh(0.026), cols,
+		Vector2(2.2, 3.8), 30.0, Vector3(0, -12, 0), Vector2(0.7, 1.5))
+	_burst(parent, pos, 34, 0.8, _clod_mesh(0.009), cols,
+		Vector2(2.0, 4.6), 42.0, Vector3(0, -12, 0), Vector2(0.6, 1.6))
 
 
 ## The mud letting go of something big.
@@ -112,11 +131,11 @@ static func mud_puff(parent: Node, pos: Vector3, radius: float = 0.6) -> void:
 	p.explosiveness = 1.0
 
 
-## Chunky clods that bounce off the mud, on top of the spray.
+## Crumbs kicked up where the blade goes in, on top of the spray.
 static func mud_chunks(parent: Node, pos: Vector3) -> void:
-	var p := _burst(parent, pos, 6, 1.1, _flake_mesh(0.16),
-		_grad([Color(0.2, 0.14, 0.09), Color(0.32, 0.24, 0.16)]),
-		Vector2(2.0, 3.5), 45.0, Vector3(0, -14, 0), Vector2(0.7, 1.4))
+	_burst(parent, pos, 16, 0.8, _clod_mesh(0.022),
+		_grad([Color(0.38, 0.3, 0.22), Color(0.55, 0.45, 0.34)]),
+		Vector2(1.4, 3.0), 50.0, Vector3(0, -14, 0), Vector2(0.5, 1.5))
 
 
 ## A little puff and twinkle when a find is picked up.

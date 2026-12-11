@@ -67,12 +67,22 @@ func build(skin: Color, sleeve: Color) -> void:
 	if sz.z > sz.x:
 		model.rotation.y = PI * 0.5
 	_spade.add_child(model)
+	# standing over the hole our own shadow turned the blade navy blue
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var m3 := mi as MeshInstance3D
+		for i in m3.mesh.get_surface_count():
+			var bm := m3.mesh.surface_get_material(i) as BaseMaterial3D
+			if bm != null:
+				bm = bm.duplicate()
+				bm.disable_receive_shadows = true
+				m3.set_surface_override_material(i, bm)
 
 	# a wet clod that rides the blade from the pry to the toss
 	_clod = Node3D.new()
 	var mud := StandardMaterial3D.new()
 	mud.albedo_color = Color(0.5, 0.38, 0.27)
-	mud.roughness = 0.55
+	mud.roughness = 0.9
+	mud.disable_receive_shadows = true  # our own shadow turned it black
 	var tex := Build.texture("mud", "albedo")
 	if tex != null:
 		mud.albedo_texture = tex
@@ -89,7 +99,7 @@ func build(skin: Color, sleeve: Color) -> void:
 		lump.mesh = sm
 		lump.material_override = mud
 		var r: float = e[0]
-		lump.scale = Vector3(r * 1.6, r * 0.55, r * 1.3)
+		lump.scale = Vector3(r * 1.25, r * 0.6, r * 0.95)
 		lump.position = e[1]
 		_clod.add_child(lump)
 	_clod.visible = false
