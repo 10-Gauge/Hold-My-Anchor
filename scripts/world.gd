@@ -416,6 +416,7 @@ func _ready() -> void:
 	critters.name = "Critters"
 	critters.world = self
 	add_child(critters)
+	add_child(preload("res://scripts/deck_inertia.gd").new())
 	_build_bell_and_shop()
 	_wheel = Props.ships_wheel()
 	_wheel.name = "ShipsWheel"

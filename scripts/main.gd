@@ -11,6 +11,7 @@ extends Node3D
 ##   --quit-after=SECS    exit after a while (CI)
 ##   --no-intro           skip the loading screen and opening shot
 ##   --autotest           (with --host) run the scripted crane lift check and quit
+##   --inertiatest        (with --host --with-barge) check cargo on deck feels her stop, and quit
 ##   (--host, --autotest and --shots skip the crew lobby: sailors are handed out
 ##   automatically and the voyage starts at once)
 
@@ -163,6 +164,10 @@ func _handle_cmdline() -> void:
 		var first: Node = load("res://tests/new_start_test.gd").new()
 		first.name = "NewStartTest"
 		add_child(first)
+	if "--inertiatest" in args:
+		var deck: Node = load("res://tests/deck_inertia_test.gd").new()
+		deck.name = "DeckInertiaTest"
+		add_child(deck)
 	if "--autotest" in args:
 		var test: Node = load("res://tests/crane_lift_test.gd").new()
 		test.name = "Autotest"

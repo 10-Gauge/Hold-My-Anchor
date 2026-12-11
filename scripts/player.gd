@@ -105,6 +105,8 @@ void fragment() {
 }"""
 static var _bubble_mat_shader: Shader
 var _knock_k := 0.0
+var _shove := Vector3.ZERO
+const SHOVE_FADE := 9.0  # m/s of a shove lost each second
 var _stars: Node3D
 var _gun: Node3D
 ## the spade in our own hands (first person only)
@@ -284,6 +286,14 @@ func hold_shake(amount: float) -> void:
 
 func add_shake(amount: float) -> void:
 	_shake = clampf(_shake + amount, 0.0, 1.0)
+
+
+## Something's thrown us off our feet for a moment (the barge stopping dead
+## under us): a push on top of wherever we were walking. Our own sailor only.
+func shove(push: Vector3) -> void:
+	if not is_multiplayer_authority() or is_seated() or is_at_helm() or is_in_excavator():
+		return
+	_shove = (_shove + push).limit_length(6.0)
 
 
 ## Teammates see a little health bar under your name.
@@ -745,6 +755,16 @@ func _walk(delta: float, active: bool) -> void:
 	else:
 		velocity.x = move_toward(velocity.x, 0, SPEED * 8.0 * delta)
 		velocity.z = move_toward(velocity.z, 0, SPEED * 8.0 * delta)
+	if _shove != Vector3.ZERO:
+		# thrown along the deck: it carries us with it and dies away
+		var walk := Vector2(velocity.x, velocity.z)
+		velocity.x += _shove.x
+		velocity.z += _shove.z
+		move_and_slide()
+		velocity.x = walk.x
+		velocity.z = walk.y
+		_shove = _shove.move_toward(Vector3.ZERO, SHOVE_FADE * delta)
+		return
 	move_and_slide()
 
 
