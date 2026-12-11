@@ -483,7 +483,26 @@ func _refresh_pit() -> void:
 
 # --- Models -------------------------------------------------------------------------
 
+## A finished model from models/custom, sat in the hitbox (centred unless
+## `y` says where its origin goes). Null if it isn't there.
+func _custom_model(file: String, y: float = INF) -> Node3D:
+	var path := "res://models/custom/%s.glb" % file
+	if not ResourceLoader.exists(path):
+		return null
+	var ps := load(path) as PackedScene
+	if ps == null:
+		return null
+	var holder := Node3D.new()
+	var inst := ps.instantiate() as Node3D
+	inst.position.y = center_y if y == INF else y
+	holder.add_child(inst)
+	return holder
+
+
 func _model_piano() -> Node3D:
+	var custom := _custom_model("piano")
+	if custom != null:
+		return custom
 	var m := Node3D.new()
 	var wood := Color(0.22, 0.12, 0.08)
 	var body := Build.box_mesh(Vector3(1.5, 1.2, 0.55), wood, 0.4)
@@ -516,6 +535,9 @@ func _model_piano() -> Node3D:
 
 
 func _model_safe() -> Node3D:
+	var custom := _custom_model("ships_safe")
+	if custom != null:
+		return custom
 	var m := Node3D.new()
 	var steel := Color(0.25, 0.3, 0.28)
 	var body := Build.box_mesh(Vector3(1.0, 1.1, 1.0), steel, 0.45)
@@ -544,6 +566,9 @@ func _model_safe() -> Node3D:
 
 
 func _model_vending() -> Node3D:
+	var custom := _custom_model("vending")
+	if custom != null:
+		return custom
 	var m := Node3D.new()
 	var red := Color(0.75, 0.15, 0.12)
 	var body := Build.box_mesh(Vector3(1.0, 1.9, 0.85), red, 0.5)
@@ -576,6 +601,9 @@ func _model_vending() -> Node3D:
 
 
 func _model_rowboat() -> Node3D:
+	var custom := _custom_model("rowboat", -size.y * 0.5)
+	if custom != null:
+		return custom
 	var m := Props.rowboat(Color(0.3, 0.42, 0.36))
 	m.position.y = -0.4
 	var holder := Node3D.new()
@@ -599,6 +627,13 @@ func _model_carcass() -> Node3D:
 
 
 func _model_wheelhouse() -> Node3D:
+	var custom := _custom_model("trawler_wheelhouse")
+	if custom != null:
+		var helm := Props.ships_wheel()
+		helm.position = Vector3(0, center_y - 0.75, -0.5)
+		helm.scale = Vector3.ONE * 0.9
+		custom.add_child(helm)
+		return custom
 	# the top of a sunk fishing trawler: cabin, windows, a wheel still inside
 	var m := Node3D.new()
 	var white := Color(0.82, 0.8, 0.72)
@@ -651,6 +686,9 @@ func _model_wheelhouse() -> Node3D:
 
 
 func _model_bus() -> Node3D:
+	var custom := _custom_model("bus")
+	if custom != null:
+		return custom
 	# an old single-decker that went off the end of the harbour road
 	var m := Node3D.new()
 	var cream := Color(0.85, 0.8, 0.62)

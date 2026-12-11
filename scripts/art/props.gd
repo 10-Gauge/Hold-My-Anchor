@@ -122,6 +122,9 @@ static func post(height: float, radius: float = 0.15, color: Color = WOOD_DARK) 
 
 ## A small clinker rowboat, half sunk in the mud if you lower it a bit.
 static func rowboat(color: Color = Color(0.25, 0.45, 0.4)) -> Node3D:
+	var custom := custom_model("rowboat")
+	if custom != null:
+		return custom
 	var n := Node3D.new()
 	var side := PackedVector2Array([
 		Vector2(-1.8, 0.55), Vector2(-1.5, 0.1), Vector2(-0.8, 0.0), Vector2(0.9, 0.0),
@@ -162,6 +165,9 @@ static func wreck_ribs(length: float, rng: RandomNumberGenerator) -> Node3D:
 
 
 static func anchor() -> Node3D:
+	var custom := custom_model("anchor")
+	if custom != null:
+		return custom
 	var n := Node3D.new()
 	var dark := Color(0.2, 0.18, 0.17)
 	var shank := Build.box_mesh(Vector3(0.18, 1.8, 0.18), dark)
@@ -282,6 +288,20 @@ static func gull() -> Node3D:
 
 
 ## An old double-barrelled shotgun, rusty as anything. Points down -z.
+## A finished model from models/custom (origin as the README says), wrapped
+## in a holder. Null if it isn't there.
+static func custom_model(file: String) -> Node3D:
+	var path := "res://models/custom/%s.glb" % file
+	if not ResourceLoader.exists(path):
+		return null
+	var ps := load(path) as PackedScene
+	if ps == null:
+		return null
+	var holder := Node3D.new()
+	holder.add_child(ps.instantiate())
+	return holder
+
+
 static func shotgun() -> Node3D:
 	# held at the grip (origin), muzzle pointing down -z
 	var n := Node3D.new()
@@ -308,6 +328,28 @@ static func medkit() -> Node3D:
 ## Ship's wheel on a wooden pedestal. The wheel itself is the "Wheel" child,
 ## spinning about its local z.
 static func ships_wheel() -> Node3D:
+	var custom := custom_model("ships_wheel")
+	if custom != null:
+		# the model's helmsman stands at +z, ours at -z; and keep "Wheel" a
+		# direct child so callers can spin it
+		var model := custom.get_child(0) as Node3D
+		model.rotation.y = PI
+		var spin := model.find_child("Wheel", true, false) as Node3D
+		if spin != null:
+			var to_model := Transform3D.IDENTITY
+			var n: Node = spin
+			while n != model and n != null:
+				to_model = (n as Node3D).transform * to_model
+				n = n.get_parent()
+			var pivot := Node3D.new()
+			pivot.name = "Wheel"
+			pivot.transform = model.transform * to_model
+			spin.get_parent().remove_child(spin)
+			spin.transform = Transform3D.IDENTITY
+			pivot.add_child(spin)
+			custom.add_child(pivot)
+			return custom
+		model.rotation.y = 0.0
 	var root := Node3D.new()
 	var stand := Build.box_mesh(Vector3(0.32, 1.0, 0.32), WOOD_DARK)
 	stand.position.y = 0.5

@@ -280,6 +280,9 @@ func _beam(tier: int) -> Node3D:
 ## a glance: a hex bolt with its nut, a sardine tin rolled open, a pocket watch
 ## on its chain.
 static func model(kind: String) -> Node3D:
+	var custom := Props.custom_model("find_" + kind)
+	if custom != null:
+		return custom
 	if KIT_MODELS.has(kind):
 		var km: Array = KIT_MODELS[kind]
 		var holder := Node3D.new()

@@ -48,6 +48,7 @@ var _net_yaw := 0.0
 var _has_net := false
 var _engine: AudioStreamPlayer3D
 
+const CUSTOM_MODEL := "res://models/custom/excavator.glb"
 const YELLOW := Color(0.98, 0.72, 0.12)
 const DARK := Color(0.16, 0.15, 0.15)
 const STEEL := Color(0.45, 0.46, 0.47)
@@ -65,6 +66,8 @@ func _build_model() -> void:
 	_model = Node3D.new()
 	_model.name = "Model"
 	add_child(_model)
+	if _build_custom_model():
+		return
 	var yellow := Build.mat(YELLOW, 0.5, 0.15, Build.Pattern.PAINTED_METAL)
 	var dark := Build.mat(DARK, 0.7, 0.3)
 	var steel := Build.mat(STEEL, 0.4, 0.8)
@@ -250,6 +253,38 @@ func _build_model() -> void:
 	mud.visible = false
 	_bucket.add_child(mud)
 	_pose_arm(0.0)
+
+
+## The proper modelled digger, if it's there. Same pivots and rest pose as the
+## built one, so the arm animation carries straight over.
+func _build_custom_model() -> bool:
+	if not ResourceLoader.exists(CUSTOM_MODEL):
+		return false
+	var ps := load(CUSTOM_MODEL) as PackedScene
+	if ps == null:
+		return false
+	var inst := ps.instantiate() as Node3D
+	_model.add_child(inst)
+	_house = inst.find_child("House", true, false) as Node3D
+	_boom = inst.find_child("Boom", true, false) as Node3D
+	_stick = inst.find_child("Stick", true, false) as Node3D
+	_bucket = inst.find_child("Bucket", true, false) as Node3D
+	if _house == null or _boom == null or _stick == null or _bucket == null:
+		push_warning("Excavator model is missing a moving part")
+		inst.queue_free()
+		_house = null
+		_boom = null
+		return false
+	# the tracks are baked into the model; this just keeps the scroll harmless
+	_tracks_mat = StandardMaterial3D.new()
+	var mud := Build.sphere_mesh(0.2, Color(0.33, 0.25, 0.17), 10)
+	mud.name = "BucketMud"
+	mud.scale = Vector3(1.1, 0.6, 0.9)
+	mud.position = Vector3(0, -0.02, 0.12)
+	mud.visible = false
+	_bucket.add_child(mud)
+	_pose_arm(0.0)
+	return true
 
 
 ## Just the digger's body, for the scale model in the shop.
