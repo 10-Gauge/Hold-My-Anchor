@@ -207,8 +207,12 @@ func _process(delta: float) -> void:
 	_update_chase(delta)
 	if _gun != null:
 		_gun_kick = move_toward(_gun_kick, 0.0, delta * 5.0)
-		_gun.position = _gun.get_meta("rest") + Vector3(0, _gun_kick * 0.05, _gun_kick * 0.14)
-		_gun.rotation.x = _gun_kick * 0.35
+		if _gun.has_meta("held"):
+			# in their hands: the body works out where it sits
+			_gun.set_meta("kick", _gun_kick)
+		else:
+			_gun.position = _gun.get_meta("rest") + Vector3(0, _gun_kick * 0.05, _gun_kick * 0.14)
+			_gun.rotation.x = _gun_kick * 0.35
 	if _hp_root != null:
 		_hp_shown = move_toward(_hp_shown, _hp_target, delta * 1.5)
 		_hp_fill_mesh.size.x = HP_BAR_W * _hp_shown
@@ -333,6 +337,8 @@ func set_gun(on: bool) -> void:
 	if camera != null:
 		_gun.set_meta("rest", Vector3(0.24, -0.26, -0.42))
 		camera.add_child(_gun)
+	elif _model != null and _model.hold_gun(_gun):
+		return
 	else:
 		_gun.set_meta("rest", Vector3(0.28, 1.2, -0.35))
 		add_child(_gun)
@@ -440,6 +446,10 @@ func apply_character(idx: int, new_look: Dictionary = {}) -> void:
 	if Crew.valid(idx):
 		crew_color = Crew.info(idx)["color"]
 	var necklace := has_necklace()
+	# a gun in the old sailor's hands goes with them, so hand it back after
+	var armed := _gun != null and _gun.has_meta("held")
+	if armed:
+		set_gun(false)
 	if _model != null:
 		_model.queue_free()
 		remove_child(_model)
@@ -448,6 +458,8 @@ func apply_character(idx: int, new_look: Dictionary = {}) -> void:
 	_build_body()
 	if necklace:
 		add_necklace()
+	if armed:
+		set_gun(true)
 	if is_multiplayer_authority():
 		_build_view()
 	if is_inside_tree():

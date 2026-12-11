@@ -74,6 +74,17 @@ func set_tools(tiers: Vector3i) -> void:
 		_body.set_tools(tiers)
 
 
+## Puts the crew's shotgun in this sailor's hands, shouldered. False when
+## there's no proper body to hold it (the built sailors).
+func hold_gun(g: Node3D) -> bool:
+	if _body == null:
+		return false
+	_body.gun = g
+	g.set_meta("held", true)
+	_body.add_child(g)
+	return true
+
+
 ## For folk who aren't here to dig.
 func put_shovel_down() -> void:
 	if _body != null:
