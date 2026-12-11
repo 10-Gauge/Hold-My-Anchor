@@ -15,6 +15,8 @@ const LENGTH := 7.5
 var active := false
 var wetness := 1.0
 var pushers := 0
+## the spot's own space (the sea's edge is at SEA_Z in it), if there is one
+var site_root: Node3D
 var leaving := false  # swimming off after being saved (or the tide came in)
 ## hidden: how many more shotgun hits it'll take (host only)
 var toughness := 0
@@ -97,7 +99,7 @@ func server_step(delta: float, players: Dictionary) -> bool:
 		# it slowly turns to face the way it's going
 		var want := atan2(-dir.x, -dir.z)
 		rotation.y = lerp_angle(rotation.y, want, 1.0 - exp(-0.6 * delta))
-	if global_position.z < SEA_Z:
+	if _site_z() < SEA_Z:
 		leaving = true
 		_leave_t = 0.0
 		return true
@@ -238,7 +240,7 @@ func _process(delta: float) -> void:
 		# swim off out to sea, spouting, then dive
 		var fwd := -global_transform.basis.z
 		global_position += fwd * 3.0 * delta
-		if global_position.z < SEA_Z:
+		if _site_z() < SEA_Z:
 			global_position.y = lerpf(global_position.y, -1.2 - _leave_t * 0.2, 1.0 - exp(-1.0 * delta))
 		_spout.emitting = _leave_t < 6.0
 		if _leave_t > 14.0:
@@ -554,3 +556,9 @@ func _fluke_mesh() -> ArrayMesh:
 				Vector3(b.x, half, b.y), Vector3(a.x, -half, a.y), Vector3(b.x, -half, b.y)]:
 			st.add_vertex(v)
 	return st.commit()
+
+
+func _site_z() -> float:
+	if site_root != null and site_root.is_inside_tree():
+		return site_root.to_local(global_position).z
+	return global_position.z

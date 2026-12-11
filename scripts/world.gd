@@ -50,6 +50,9 @@ const THROTTLE_NAMES := ["ASTERN", "ALL STOP", "SLOW AHEAD", "HALF AHEAD", "FULL
 const BOAT_ACCEL := 1.2  # m/s per second
 const TURN_RATE := 0.24  # rad/s at full rudder with way on
 const ANCHOR_MAX_SPEED := 3.6
+## how far from a spot's anchorage (x, z) the barge can be left on the mud:
+## over the flats, clear of the shore and the deep water
+const SETTLE_AREA := Vector2(30.0, 24.0)
 const MOOR_SECONDS := 5.0
 const YAW_LAG := 0.9         # seconds for the turn to build or die away
 const SLIDE_SECONDS := 0.6   # how long she keeps skidding the old way in a turn
@@ -224,6 +227,14 @@ var _log_t := 0.0
 var forecast := -1
 ## one-off pieces of old Saltmere already landed (Sites.landmarks)
 var landmarks_landed: Array = []
+## Where each piece of old Saltmere lies, picked once at the start of a game and
+## kept for good: kind -> {site, x, z, yaw, found}. A piece the crew have dug
+## down to gets a marker pole, so they can come back once the crane can lift it.
+var key_spots := {}
+## found pieces the marker poles stand over: [kind, site, x, z] (everyone has it)
+var _key_marks_list: Array = []
+var _marks_site := -2
+var _marks_pos := Vector2.ZERO
 ## host: spots on the chart the crew can already sail to, to announce new ones
 var _open_spots: Array = []
 var _ledger_ui: Control
@@ -431,6 +442,7 @@ func _ready() -> void:
 	add_child(drones)
 	whale = WhaleScript.new()
 	whale.name = "Whale"
+	whale.site_root = scenery.world_root
 	add_child(whale)
 	SalvageScript.carcass_source = whale._model
 	gulls = GullsScript.new()
@@ -1376,6 +1388,7 @@ func _sync_players() -> void:
 			_barge_name_is.rpc_id(id, barge_name)
 			_ledger_state.rpc_id(id, ledger)
 			_town_state.rpc_id(id, town_funds, landmarks_landed, saltmere_rung, storm_season)
+			_key_marks.rpc_id(id, _key_mark_list())
 			_finds_state.rpc_id(id, _finds_seed, _finds_count, _finds_extra, finds.taken_indices())
 			_bag_update.rpc_id(id, 0, 0)
 			if dig_field() != null:
@@ -1607,7 +1620,8 @@ func _begin_low_tide() -> void:
 	gulls.spawn(mini(2 + tide_number / 2, 6))
 	# now and then something big washes up
 	if tide_number == 2 or (tide_number > 2 and _rng.randf() < 0.3):
-		var spot := Vector3(_rng.randf_range(-22.0, 22.0), 0, _rng.randf_range(-52.0, -44.0))
+		var spot := _site_to_world() * Vector3(_rng.randf_range(-22.0, 22.0), 0, _rng.randf_range(-52.0, -44.0))
+		spot.y = 0.0
 		whale.spawn(spot)
 		_banner.rpc("A WHALE IS STRANDED!", "Push it back to the sea, and keep it wet")
 		bark(0, "whale", 1.0, true)
@@ -1669,6 +1683,15 @@ func _refresh_salvage() -> void:
 	if Sites.is_dock(site):
 		return
 	_update_water()
+	# ordinary salvage nobody has dug down to yet goes back under and turns up
+	# somewhere new near her; anything with a hook point showing stays put
+	for i in salvage.size():
+		var s := salvage[i]
+		if s.active and s.buried and s.kind != "whale" and not _is_key_piece(s.kind) \
+				and s.exposed_mask == 0 and not _delivering.has(i) and not on_deck(s.global_position):
+			s.freeze = true
+			s.set_active(false)
+			s.global_position = Vector3(0, -30, 0)
 	var used: Array[Vector3] = []
 	var have_big := false
 	for s in salvage:
@@ -1677,18 +1700,17 @@ func _refresh_salvage() -> void:
 			if SalvageScript.BIG_KINDS.has(s.kind):
 				have_big = true
 	var barge_lvl := int(upgrades.get("barge", 0))
-	var landmark := _next_landmark()
-	for s in salvage:
-		if s.active and Sites.landmarks(site).has(s.kind):
-			landmark = ""
+	_bury_key_pieces(used)
 	var big_kind := ""
-	# never alongside a piece of the old town: there isn't room off the stern for both
-	if landmark == "" and not have_big and barge_lvl >= 1 and _rng.randf() < BIG_CHANCE:
+	if not have_big and barge_lvl >= 1 and _rng.randf() < BIG_CHANCE:
 		big_kind = "bus" if barge_lvl >= 2 and _rng.randf() < 0.5 else "wheelhouse"
 	var out_there := 0
+	var far := crane.boom_max - 0.5
 	for s in salvage:
-		if s.active and not on_deck(s.global_position):
-			out_there += 1
+		if s.active and not on_deck(s.global_position) and not _is_key_piece(s.kind):
+			var r := Vector2(s.global_position.x - CRANE_POS.x, s.global_position.z - CRANE_POS.z).length()
+			if r <= far:
+				out_there += 1  # half-dug ones she's sat away from don't count
 	for i in salvage.size():
 		var s := salvage[i]
 		if s.active and not _delivering.has(i):
@@ -1697,18 +1719,14 @@ func _refresh_salvage() -> void:
 			break
 		out_there += 1
 		_delivering.erase(i)
-		if landmark != "":
-			# a piece of the old town: one per visit, off the stern where the crane reaches
-			s.set_kind(landmark)
-			var lm_spot := _pick_big_spot(used)
-			used.append(lm_spot)
-			_bury(s, lm_spot, PI / 2 if s.is_long() else _rng.randf_range(-0.4, 0.4))
-			landmark = ""
-			continue
 		if big_kind != "":
 			# the big piece claims the first free slot so it gets first pick of ground
-			s.set_kind(big_kind)
 			var big_spot := _pick_big_spot(used)
+			if big_spot == Vector3.INF:
+				big_kind = ""
+				out_there -= 1
+				continue
+			s.set_kind(big_kind)
 			used.append(big_spot)
 			if big_kind == "bus":
 				used.append(big_spot + Vector3(3.5, 0, 0))
@@ -1716,23 +1734,172 @@ func _refresh_salvage() -> void:
 			_bury(s, big_spot, PI / 2 if big_kind == "bus" else _rng.randf_range(-0.4, 0.4))
 			big_kind = ""
 			continue
-		var kind := Sites.pick_kind(site, _rng)
-		s.set_kind(kind)
-		var spot := _pick_burial_spot(used)
+		var spot := _pick_burial_spot(used, true)
+		if spot == Vector3.INF:
+			break  # she's sat where the crane can't reach any soft mud
+		s.set_kind(Sites.pick_kind(site, _rng))
 		used.append(spot)
 		_bury(s, spot, _rng.randf_range(-PI, PI))
 
 
-## The next one-off piece of Saltmere waiting at this spot, or "". The
-## bandstand roof only turns up once there's a deck long enough to take it.
-func _next_landmark() -> String:
+static func _is_key_piece(kind: String) -> bool:
+	return SalvageScript.KINDS.has(kind) and SalvageScript.KINDS[kind].has("landmark")
+
+
+## Every piece of old Saltmere still out at this spot lies where it was put at
+## the start of the game, tide after tide, until the crew lift it.
+func _bury_key_pieces(used: Array[Vector3]) -> void:
+	_plan_key_spots()
+	var present := {}
+	for s in salvage:
+		if s.active:
+			present[s.kind] = true
 	for k in Sites.landmarks(site):
-		if landmarks_landed.has(k):
+		if landmarks_landed.has(k) or present.has(k) or not key_spots.has(k):
 			continue
-		if k == "bandstand" and int(upgrades.get("barge", 0)) < 2:
+		var d: Dictionary = key_spots[k]
+		if int(d["site"]) != site:
 			continue
-		return str(k)
-	return ""
+		for i in salvage.size():
+			var s := salvage[i]
+			if s.active and not _delivering.has(i):
+				continue
+			var xf := _site_to_world() * Transform3D(Basis(Vector3.UP, float(d["yaw"])), Vector3(float(d["x"]), 0.0, float(d["z"])))
+			var spot := Vector3(xf.origin.x, 0.0, xf.origin.z)
+			if _under_barge(spot, SalvageScript.KINDS[k]["size"]):
+				break  # she's sat right on top of it this tide
+			_delivering.erase(i)
+			s.set_kind(k)
+			used.append(spot)
+			_bury(s, spot, xf.basis.get_euler().y)
+			break
+
+
+func _under_barge(p: Vector3, size: Vector3) -> bool:
+	var r := maxf(size.x, size.z) * 0.5
+	return absf(p.x) < BARGE_SIZE.x * 0.5 + r and p.z > -BARGE_SIZE.z * 0.5 - r \
+		and p.z < BARGE_SIZE.z * 0.5 + _deck_extra + r
+
+
+## Picks a resting place for every piece of old Saltmere that hasn't got one:
+## anywhere on the spot's soft mud (in the spot's own space). The crew settle
+## the barge near one to dig it out and lift it, once the crane's up to it.
+func _plan_key_spots() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _rng.randi()
+	for i in Sites.count():
+		var used: Array[Vector3] = []
+		for k in Sites.landmarks(i):
+			if key_spots.has(k):
+				used.append(Vector3(float(key_spots[k]["x"]), 0.0, float(key_spots[k]["z"])))
+		for k in Sites.landmarks(i):
+			if key_spots.has(k):
+				continue
+			var size: Vector3 = SalvageScript.KINDS[k]["size"]
+			var m := maxf(size.x, size.z) * 0.5 + 2.0
+			var field := DigField.rect().grow(-m)
+			var best := Vector3(0, 0, -15)
+			var best_gap := -1.0
+			for attempt in 300:
+				var p := Vector3(rng.randf_range(field.position.x, field.end.x), 0.0, rng.randf_range(field.position.y, field.end.y))
+				# not right where she sits when she's brought in on autopilot
+				if absf(p.x) < 8.0 + m and p.z > -11.0 - m and p.z < 11.0 + m:
+					continue
+				var gap := _gap_to(p, used)
+				if gap > best_gap:
+					best_gap = gap
+					best = p
+				if gap >= 9.0:
+					break
+			used.append(best)
+			key_spots[k] = {"site": i, "x": snappedf(best.x, 0.01), "z": snappedf(best.z, 0.01),
+				"yaw": PI / 2 if bool(SalvageScript.KINDS[k].get("long", false)) else snappedf(rng.randf_range(-0.4, 0.4), 0.01),
+				"found": false}
+
+
+## Somewhere off the stern or beside the barge (p in the scene), on the soft
+## mud, clear of the hull and the gangplank, with `margin` metres of field all round.
+func _burial_ground(p: Vector3, margin: float) -> bool:
+	var r := DigField.rect()
+	var q := _site_to_world().affine_inverse() * p
+	if q.x < r.position.x + margin or q.x > r.end.x - margin or q.z < r.position.y + margin or q.z > r.end.y - margin:
+		return false
+	if absf(p.x) < 7.5 + margin * 0.5 and p.z > -10.5 - margin * 0.5:
+		return false  # the barge itself
+	if p.z > 1.0:
+		return false  # the boom would swing over the wheelhouse to get there
+	if p.x > 4.0 and p.x < 13.5 + margin * 0.5 and absf(p.z) < 3.0 + margin * 0.5:
+		return false  # the gangplank
+	return true
+
+
+func _key_mark_list() -> Array:
+	var out: Array = []
+	for k in key_spots:
+		var d: Dictionary = key_spots[k]
+		if bool(d.get("found", false)) and not landmarks_landed.has(k):
+			out.append([str(k), int(d["site"]), float(d["x"]), float(d["z"])])
+	return out
+
+
+@rpc("authority", "call_local", "reliable")
+func _key_marks(list: Array) -> void:
+	_key_marks_list = list
+	_marks_site = -2
+
+
+## Marker poles over the pieces of old Saltmere the crew have found here, with
+## what each one is and what the crane still needs to lift it.
+func _show_key_marks() -> void:
+	if scenery == null or scenery.world_root == null:
+		return
+	_marks_site = scenery.site
+	var old: Node = scenery.world_root.get_node_or_null("KeyMarks")
+	if old != null:
+		old.free()
+	var root := Node3D.new()
+	root.name = "KeyMarks"
+	scenery.world_root.add_child(root)
+	for m in _key_marks_list:
+		var kind := str(m[0])
+		if int(m[1]) != scenery.site or landmarks_landed.has(kind) or not SalvageScript.KINDS.has(kind):
+			continue
+		var info: Dictionary = SalvageScript.KINDS[kind]
+		var size: Vector3 = info["size"]
+		var at := Vector3(float(m[2]), 0.0, float(m[3]))
+		var side := -1.0 if at.x > 0.0 else 1.0
+		var pole_at := at + Vector3(side * (maxf(size.x, size.z) * 0.5 + 1.0), 0.0, 0.0)
+		var pole := Build.cylinder_mesh(0.06, 3.4, Color(0.95, 0.95, 0.9), 8)
+		pole.position = pole_at + Vector3(0, 1.5, 0)
+		root.add_child(pole)
+		for b in 3:
+			var band := Build.cylinder_mesh(0.07, 0.3, Color(0.95, 0.45, 0.08), 8)
+			band.position = pole_at + Vector3(0, 0.6 + b * 0.9, 0)
+			root.add_child(band)
+		var flag := Build.box_mesh(Vector3(0.03, 0.5, 0.8), Color(0.98, 0.78, 0.15))
+		flag.position = pole_at + Vector3(0, 2.9, 0.42)
+		root.add_child(flag)
+		var label := Label3D.new()
+		label.text = "%s\n%s" % [str(info["name"]).capitalize(), _key_reach_note(scenery.world_root.global_transform * at, float(info["mass"]))]
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.font_size = 44
+		label.outline_size = 10
+		label.pixel_size = 0.008
+		label.modulate = Color(1.0, 0.9, 0.55)
+		label.position = pole_at + Vector3(0, 3.7, 0)
+		root.add_child(label)
+
+
+## What it'll take to lift it with her sat where she is (at: in the scene).
+func _key_reach_note(at: Vector3, mass: float) -> String:
+	var r := Vector2(at.x - CRANE_POS.x, at.z - CRANE_POS.z).length()
+	if crane.capacity_kg < mass:
+		return "Too heavy for the crane: needs more capacity"
+	if r > crane.boom_max - 0.5:
+		return "Out of reach: settle her closer next tide"
+	if crane.rated_at(r) < mass:
+		return "Too heavy this far out: settle her closer, or more counterweight"
+	return "In reach of the crane"
 
 
 ## Keeps Sites.progress (what the far spots on the chart ask for) up to date.
@@ -1767,10 +1934,12 @@ func _check_new_spots() -> void:
 
 ## Big pieces go off the stern, where the crane can reach them square-on.
 func _pick_big_spot(used: Array[Vector3]) -> Vector3:
-	var best := Vector3(0, 0, -13)
+	var best := Vector3.INF
 	var best_gap := -1.0
 	for attempt in 30:
 		var p := Vector3(_rng.randf_range(-6.0, 6.0), 0, _rng.randf_range(-15.5, -11.0))
+		if not _burial_ground(p, 3.0):
+			continue
 		var gap := _gap_to(p, used)
 		if gap >= 7.0:
 			return p
@@ -1788,21 +1957,18 @@ static func _gap_to(p: Vector3, used: Array[Vector3]) -> float:
 	return gap
 
 
-func _pick_burial_spot(used: Array[Vector3]) -> Vector3:
-	var regions := [
-		[Vector2(-7.0, 7.0), Vector2(-16.0, -10.5)],   # off the stern
-		[Vector2(-11.0, -7.5), Vector2(-9.0, 1.0)],    # port side
-		[Vector2(7.5, 11.0), Vector2(-10.0, -3.5)],    # starboard, clear of the ramp
-	]
-	var best := Vector3(0, 0, -13)
+## Ordinary salvage goes anywhere round the stern and sides the crane can
+## reach as she is now, so a longer boom spreads it further out.
+## Vector3.INF if there's no soft mud in reach (she's sat off the dig).
+func _pick_burial_spot(used: Array[Vector3], strict := false) -> Vector3:
+	var far := maxf(crane.boom_max - 0.5, 11.5)
+	var best := Vector3.INF if strict else Vector3(0, 0, -13)
 	var best_gap := -1.0
-	for attempt in 40:
-		var r: Array = regions[_rng.randi() % regions.size()]
-		var xr: Vector2 = r[0]
-		var zr: Vector2 = r[1]
-		var p := Vector3(_rng.randf_range(xr.x, xr.y), 0, _rng.randf_range(zr.x, zr.y))
-		var reach := Vector2(p.x - CRANE_POS.x, p.z - CRANE_POS.z).length()
-		if reach > 11.5 or reach < 5.5:
+	for attempt in 60:
+		var a := _rng.randf_range(-PI, PI)
+		var reach := _rng.randf_range(5.5, far)
+		var p := Vector3(CRANE_POS.x + sin(a) * reach, 0, CRANE_POS.z + cos(a) * reach)
+		if not _burial_ground(p, 2.5):
 			continue
 		var gap := _gap_to(p, used)
 		if gap >= 5.5:
@@ -2147,6 +2313,7 @@ func _server_check_delivery() -> void:
 			var done_before := town_done_ids()
 			landmarks_landed.append(s.kind)
 			_town_state.rpc(town_funds, landmarks_landed, saltmere_rung, storm_season)
+			_key_marks.rpc(_key_mark_list())
 			get_tree().create_timer(6.0).timeout.connect(_check_projects.bind(done_before))
 			var what := s.item_name
 			get_tree().create_timer(1.4).timeout.connect(func() -> void:
@@ -2239,6 +2406,7 @@ func _on_salvage_broke_free(i: int) -> void:
 
 
 func _apply_upgrades() -> void:
+	_marks_site = -2  # the marker poles say what the crane still needs
 	crane.capacity_kg = Upgrades.value("crane", int(upgrades.get("crane", 0))) * 1000.0
 	crane.set_counterweight(int(upgrades.get("counterweight", 0)))
 	crane.winch_speed = Upgrades.value("winch", int(upgrades.get("winch", 0)))
@@ -2413,7 +2581,14 @@ func request_interact() -> void:
 		if not Net.crew_ready:
 			_private_toast.rpc_id(id, "Not yet! The crew's still picking sailors. Press [C] for the crew lobby.")
 		elif sailing():
-			_private_toast.rpc_id(id, "We're under way! Ring it when we've dropped anchor.")
+			var why := _settle_block_reason()
+			if not why.is_empty():
+				_private_toast.rpc_id(id, why)
+			else:
+				_settle_here()
+				start_draining()
+				_toast.rpc("%s rang the tide bell! The sea's going out and she'll settle right here." % who)
+				_fx.rpc("bell", BELL_POS + Vector3(0.22, 0.1, 0))
 		elif docked():
 			_private_toast.rpc_id(id, "We're tied up at the dock. Nothing to dig here, sail out to a salvage spot first.")
 		elif tide_state == "high":
@@ -2616,6 +2791,11 @@ func _measure_salvage_near(at: Vector3, who: String, machine := false) -> void:
 		var now_exposed := s.exposed_count()
 		if now_exposed <= was:
 			continue
+		if was == 0 and key_spots.has(s.kind) and not bool(key_spots[s.kind].get("found", false)):
+			key_spots[s.kind]["found"] = true
+			_key_marks.rpc(_key_mark_list())
+			_banner.rpc("A PIECE OF OLD SALTMERE!", "The %s. It isn't going anywhere: there's a marker on it now." % s.item_name)
+			_toast.rpc("%s: %s" % [s.item_name.capitalize(), _key_reach_note(s.global_position, float(SalvageScript.KINDS[s.kind]["mass"]))])
 		if machine:
 			_toast.rpc("The excavator's uncovered a hook point on the %s (%d of %d)!" % [s.item_name, now_exposed, s.points.size()])
 		elif was == 0:
@@ -3437,6 +3617,7 @@ func _spawn_finds(seed_value: int, count: int) -> void:
 	_finds_seed = seed_value
 	_finds_count = count
 	_finds_extra.clear()
+	finds.field = dig_field()
 	finds.spawn(seed_value, count)
 	finds.settle(dig_field())
 
@@ -3445,6 +3626,7 @@ func _spawn_finds(seed_value: int, count: int) -> void:
 func _finds_state(seed_value: int, count: int, extra: Array, taken: PackedInt32Array) -> void:
 	if count <= 0:
 		return
+	finds.field = dig_field()
 	finds.spawn(seed_value, count)
 	for e in extra:
 		finds.add_dug_up(int(e[0]), e[1])
@@ -3885,7 +4067,7 @@ func _cast_off(who: String) -> void:
 		var s := salvage[i]
 		if not s.active or _delivering.has(i) or on_deck(s.global_position):
 			continue
-		left.append(_salvage_to_dict(s))
+		left.append(_dict_to_site(_salvage_to_dict(s)))
 		s.freeze = true
 		s.set_active(false)
 		s.global_position = Vector3(0, -30, 0)
@@ -3959,7 +4141,16 @@ func _try_anchor(id: int) -> void:
 	if absf(boat_speed) > ANCHOR_MAX_SPEED:
 		_private_toast.rpc_id(id, "Too fast to drop the hook! Slow her down first [S].")
 		return
-	if d > Sites.ANCHOR_RADIUS:
+	if d > Sites.ANCHOR_RADIUS or not Sites.is_dock(near):
+		# she just stops and rides to her chain; over a spot's flats the
+		# tide bell leaves her on the mud wherever she is
+		if d <= Sites.ANCHOR_RADIUS or _settle_block_reason().is_empty():
+			sea_anchored = true
+			throttle = 0
+			_autopilot = -1
+			_fx.rpc("anchor", WHEEL_POS)
+			_toast.rpc("Hook's down over the flats at %s. Ring the tide bell and she'll settle right here." % Sites.site_name(near))
+			return
 		# open water: she just stops and rides to her chain
 		sea_anchored = true
 		throttle = 0
@@ -4198,7 +4389,44 @@ func request_tow() -> void:
 	_arrive_at(Sites.DOCK)
 
 
-func _arrive_at(id: int) -> void:
+## Host only. Can she be left on the mud right where she's floating?
+## "" if so, otherwise what's stopping her.
+func _settle_block_reason() -> String:
+	if moor_t >= 0.0:
+		return "Hold on, she's still coming round."
+	var near := Sites.nearest(boat_pos)
+	var local := boat_pos - Sites.sea_pos(near)
+	if Sites.is_dock(near):
+		return "Not in the harbour! Sail out to a salvage spot, or [X] at the quay to tie up."
+	if absf(local.x) > SETTLE_AREA.x or local.y < -SETTLE_AREA.y or local.y > SETTLE_AREA.y:
+		return "Too deep here: the tide won't leave her on the mud. Bring her in over the flats at %s (%d m off)." % [Sites.site_name(near), int(local.length())]
+	if not Sites.unlocked(near, hauls):
+		return "We can't work %s yet: %s." % [Sites.site_name(near), Sites.gate_reason(near, hauls)]
+	if absf(boat_speed) > ANCHOR_MAX_SPEED:
+		return "She's still making way! Slow her right down [S] and then ring it."
+	if crane.attached != null:
+		return "Unhook the crane first."
+	return ""
+
+
+## Host only. The sea's going out from under her: she stops where she is and
+## the spot's flats are laid out round her.
+func _settle_here() -> void:
+	throttle = 0
+	_autopilot = -1
+	rudder = 0.0
+	_arrive_at(Sites.nearest(boat_pos), true)
+
+
+## Site space (the spot's own layout, its anchorage at the origin) to the
+## scene, with the barge sat where she is. Leaves out the swell.
+func _site_to_world() -> Transform3D:
+	var here := Sites.sea_pos(site)
+	var boat := Transform3D(Basis(Vector3.UP, boat_yaw), Vector3(boat_pos.x, 0.0, boat_pos.y))
+	return boat.affine_inverse() * Transform3D(Basis(), Vector3(here.x, 0.0, here.y))
+
+
+func _arrive_at(id: int, keep_pose := false) -> void:
 	sea_anchored = false
 	if Sites.is_dock(id):
 		_sell_cargo.call_deferred()
@@ -4211,8 +4439,9 @@ func _arrive_at(id: int) -> void:
 	site = id
 	sail_to = -1
 	moor_t = -1.0
-	boat_pos = Sites.sea_pos(id)
-	boat_yaw = 0.0
+	if not keep_pose:
+		boat_pos = Sites.sea_pos(id)
+		boat_yaw = 0.0
 	boat_speed = 0.0
 	throttle = 0
 	_autopilot = -1
@@ -4228,19 +4457,19 @@ func _arrive_at(id: int) -> void:
 			slot += 1
 		if slot >= salvage.size():
 			break
-		_salvage_from_dict(salvage[slot], d)
+		_salvage_from_dict(salvage[slot], _dict_from_site(d))
 	_refresh_salvage()
 	_fx.rpc("horn", Vector3.ZERO)
 	var info := Sites.get_site(site)
 	var sub := str(info["blurb"])
 	if not waiting.is_empty():
 		sub = "Your half-dug salvage is right where you left it."
-	_banner.rpc("DROPPED ANCHOR", "%s. %s" % [info["name"], sub])
+	_banner.rpc("SETTLING ON THE MUD" if keep_pose else "DROPPED ANCHOR", "%s. %s" % [info["name"], sub])
 	if Sites.is_dock(site):
 		_refuel("The dockhand")
 		_toast.rpc("Tied up at the dock. Lower the ramp with the lever by the gangway and go shopping!")
-	else:
-		_toast.rpc("Anchor's down at %s. Lower the ramp and ring the bell when you're ready." % info["name"])
+	elif not keep_pose:
+		_toast.rpc("Stopped at %s. Lower the ramp and ring the bell when you're ready." % info["name"])
 	save_now(false)
 
 
@@ -4409,11 +4638,37 @@ func helm_state() -> Dictionary:
 	var steer := "dead ahead" if absi(rel) < 8 else ("%d° stbd" % rel if rel > 0 else "%d° port" % -rel)
 	var mark := "To" if course_to >= 0 else "Nearest:"
 	state["course"] = "%s %s  ·  %d m  ·  %s" % [mark, Sites.site_name(target), dist, steer]
-	if dist <= Sites.ANCHOR_RADIUS:
-		state["alert"] = "Over the anchorage! " + ("[X] drop anchor" if absf(boat_speed) <= ANCHOR_MAX_SPEED else "Slow down [S] to anchor")
+	var near := Sites.nearest(_vis_pos)
+	var near_local := _vis_pos - Sites.sea_pos(near)
+	if Sites.is_dock(near) and near_local.length() <= Sites.ANCHOR_RADIUS:
+		state["alert"] = "At the quay! " + ("[X] tie up" if absf(boat_speed) <= ANCHOR_MAX_SPEED else "Slow down [S] to tie up")
+	elif not Sites.is_dock(near) and absf(near_local.x) <= SETTLE_AREA.x and absf(near_local.y) <= SETTLE_AREA.y:
+		state["alert"] = "Over the flats! " + ("Ring the tide bell to settle here" if absf(boat_speed) <= ANCHOR_MAX_SPEED else "Slow down [S], then ring the tide bell")
 	elif _autopilot >= 0:
 		state["alert"] = "Autopilot engaged"
 	return state
+
+
+## Salvage left out at a spot is kept in the spot's own space, so it's still
+## in the same place in the mud wherever she settles next time.
+func _dict_to_site(d: Dictionary) -> Dictionary:
+	return _move_dict(d, _site_to_world().affine_inverse())
+
+
+func _dict_from_site(d: Dictionary) -> Dictionary:
+	return _move_dict(d, _site_to_world())
+
+
+static func _move_dict(d: Dictionary, by: Transform3D) -> Dictionary:
+	var out := d.duplicate()
+	var p: Array = d.get("pos", [0, 0, -13])
+	var r: Array = d.get("rot", [0, 0, 0, 1])
+	var xf := by * Transform3D(Basis(Quaternion(float(r[0]), float(r[1]), float(r[2]), float(r[3])).normalized()),
+		Vector3(float(p[0]), float(p[1]), float(p[2])))
+	var q := xf.basis.get_rotation_quaternion()
+	out["pos"] = [xf.origin.x, xf.origin.y, xf.origin.z]
+	out["rot"] = [q.x, q.y, q.z, q.w]
+	return out
 
 
 func _salvage_to_dict(s: SalvageScript) -> Dictionary:
@@ -4452,6 +4707,7 @@ func _salvage_from_dict(s: SalvageScript, d: Dictionary) -> void:
 		s.global_transform = seabed_frame() * s.global_transform
 	s.linear_velocity = Vector3.ZERO
 	s.angular_velocity = Vector3.ZERO
+	s.pin_here()
 	s.refresh_visuals()
 
 
@@ -4480,6 +4736,7 @@ func get_save_data() -> Dictionary:
 		"curios": curios,
 		"ledger": ledger,
 		"landmarks": landmarks_landed,
+		"key_spots": key_spots,
 		"town": town_funds,
 		"rung": saltmere_rung,
 		"storm_season": storm_season,
@@ -4495,6 +4752,7 @@ func get_save_data() -> Dictionary:
 		"crane": {"yaw": crane.yaw, "boom": crane.boom_length, "rope": crane.rope_length},
 		"salvage": items,
 		"site": sail_to if sailing() else site,
+		"rest": [] if sailing() else [boat_pos.x - Sites.sea_pos(site).x, boat_pos.y - Sites.sea_pos(site).y, boat_yaw],
 		"site_salvage": _site_salvage,
 	}
 
@@ -4542,6 +4800,14 @@ func _load_from_save() -> bool:
 		if page > 0:
 			ledger.append(page)
 	ledger.sort()
+	key_spots = {}
+	var saved_spots: Dictionary = w.get("key_spots", {})
+	for k in saved_spots:
+		var d: Dictionary = saved_spots[k]
+		key_spots[str(k)] = {"site": int(d.get("site", 0)), "x": float(d.get("x", 0.0)), "z": float(d.get("z", -15.0)),
+			"yaw": float(d.get("yaw", 0.0)), "found": bool(d.get("found", false))}
+	_key_marks_list = _key_mark_list()
+	_marks_site = -2
 	saltmere_rung = bool(w.get("rung", false))
 	storm_season = bool(w.get("storm_season", false))
 	best_whale_streak = int(w.get("best_whale_streak", 0))
@@ -4578,6 +4844,12 @@ func _load_from_save() -> bool:
 	scenery.build_site(site)
 	boat_pos = Sites.sea_pos(site)
 	boat_yaw = 0.0
+	var rest: Array = w.get("rest", [])
+	if rest.size() == 3 and not Sites.is_dock(site) and int(w.get("site", 0)) == site:
+		var off := Vector2(float(rest[0]), float(rest[1]))
+		if absf(off.x) <= SETTLE_AREA.x + 1.0 and absf(off.y) <= SETTLE_AREA.y + 1.0:
+			boat_pos += off
+			boat_yaw = float(rest[2])
 	_vis_pos = boat_pos
 	_boat_ready = true
 	var saved_fuel := float(w.get("fuel", fuel_max()))
@@ -4722,6 +4994,9 @@ func _snapshot(s: Array) -> void:
 
 func _process(delta: float) -> void:
 	_sync_site_progress()
+	if scenery != null and (scenery.site != _marks_site or _vis_pos.distance_to(_marks_pos) > 0.5):
+		_marks_pos = _vis_pos
+		_show_key_marks()
 	if _curios_shown != curios.size():
 		_refresh_curios()
 	if not multiplayer.is_server() and _has_snapshot:
@@ -5064,6 +5339,8 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 			return "[E] Turn the radio off   (playing: %s)" % Sfx.radio_song_name(radio_track)
 		return "[E] Turn the radio on"
 	if near_bell(hand):
+		if tide_state == "high" and sailing():
+			return "[E] Ring the tide bell (she settles on the mud right here)"
 		if tide_state == "high":
 			return "[E] Ring the tide bell (start low tide)"
 		if tide_state == "low":

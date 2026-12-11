@@ -41,6 +41,7 @@ varying vec2 local_xz;
 varying float dug;
 varying vec3 base_n;
 varying vec2 field_uv;
+varying vec2 field_xz;
 
 // Whole-number hash. The usual fract(sin()) one rounds differently on either
 // side of a grid line on some cards, which drew hard straight edges on the mud.
@@ -74,6 +75,7 @@ float fbm(vec2 p) {
 void vertex() {
 	dug = 0.0;
 	field_uv = vec2(0.0);
+	field_xz = vec2(0.0);
 	vec3 n = vec3(0.0, 1.0, 0.0);
 	if (field_mesh) {
 		vec2 ts = vec2(textureSize(field_height, 0));
@@ -91,6 +93,7 @@ void vertex() {
 		NORMAL = n;
 		dug = h;
 		field_uv = tuv;
+		field_xz = VERTEX.xz;
 	}
 	local_xz = VERTEX.xz + cut_offset;
 	base_n = normalize((MODEL_MATRIX * vec4(n, 0.0)).xyz);
@@ -199,9 +202,30 @@ void fragment() {
 	col *= 1.0 - lip * 0.3;
 	col = mix(col, col * vec3(1.15, 0.72, 0.45), stain * 0.55);
 	col *= 1.0 - steep * 0.22;
+	// the soft mud the crew can dig is wetter and darker than the packed flats,
+	// with a cut line round its edge
+	float soft_edge = 0.0;
+	if (field_mesh) {
+		vec2 to_edge = field_size * 0.5 - abs(field_xz);
+		float edge_m = min(to_edge.x, to_edge.y);
+		soft_edge = smoothstep(0.0, 1.5, edge_m);
+		float groove = (1.0 - smoothstep(0.15, 0.45, abs(edge_m - 0.6))) * (1.0 - below);
+		col = mix(col, col * vec3(0.78, 0.74, 0.72), soft_edge);
+		col = mix(col, col * vec3(0.45, 0.4, 0.38), groove * 0.9);
+		wet = max(wet, groove * 0.7);
+	} else if (field_cut.z > field_cut.x) {
+		// a strip of dry, trampled sand just outside the soft mud's edge
+		vec2 lo = field_cut.xy - local_xz;
+		vec2 hi = local_xz - field_cut.zw;
+		float out_m = length(max(max(lo, hi), vec2(0.0)));
+		float berm = 1.0 - smoothstep(0.2, 1.6, out_m);
+		col = mix(col, col * vec3(1.22, 1.18, 1.1), berm * 0.8);
+		wet *= 1.0 - berm;
+	}
 	col = mix(col, col * vec3(1.08, 1.04, 1.0), heaped * 0.5);
 	wet = max(wet, max(below * 0.95, rim * 0.5));
 	wet = max(wet, steep * 0.6);
+	wet = max(wet, soft_edge * 0.45);
 	wet = max(wet, max(stain * 0.7, lip * 0.5));
 
 	ALBEDO = col;

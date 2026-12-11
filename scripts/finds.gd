@@ -110,6 +110,10 @@ func clear() -> void:
 	_buried.clear()
 
 
+## the soft mud, wherever the barge has settled: finds on it can be under the mud
+var field: DigField
+
+
 func spawn(seed_value: int, count: int) -> void:
 	clear()
 	var rng := RandomNumberGenerator.new()
@@ -150,7 +154,7 @@ func spawn(seed_value: int, count: int) -> void:
 		var kind_index := pick_kind(rng)
 		# on the dig patch plenty are under the mud, and turn up as it's dug
 		var depth := 0.0
-		if DigField.rect().has_point(Vector2(pos.x, pos.z)) and rng.randf() < BURIED_CHANCE:
+		if field != null and field.contains(pos) and rng.randf() < BURIED_CHANCE:
 			depth = rng.randf_range(0.15, 0.55)
 		_place(kind_index, pos, depth, rng)
 		placed += 1
