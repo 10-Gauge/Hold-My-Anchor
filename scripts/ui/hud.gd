@@ -5,6 +5,8 @@ extends CanvasLayer
 const FindsScript := preload("res://scripts/finds.gd")
 const CraneGaugeScript := preload("res://scripts/ui/crane_gauge.gd")
 const SalvageMeterScript := preload("res://scripts/ui/salvage_meter.gd")
+const KeycapScript := preload("res://scripts/ui/keycap.gd")
+const ControlsCardScript := preload("res://scripts/ui/controls_card.gd")
 
 var _money: Label
 var _hauls: Label
@@ -19,6 +21,7 @@ var _hint_rows: VBoxContainer
 var _last_hint := ""
 var _key_re := RegEx.create_from_string("\\[([A-Za-z0-9 ]{1,12})\\]")
 var _salvage: SalvageMeterScript
+var _controls: ControlsCardScript
 var _tip: PanelContainer
 var _tip_title: Label
 var _tip_body: Label
@@ -90,10 +93,12 @@ void fragment() {
 	_danger.visible = false
 	add_child(_danger)
 
-	# money and crew, top left
-	var tl := UIKit.vbox(0)
-	tl.position = Vector2(20, 14)
-	add_child(tl)
+	# money and crew, top left, on a pane of glass
+	var tl_panel := _pill()
+	tl_panel.position = Vector2(16, 12)
+	add_child(tl_panel)
+	var tl := UIKit.vbox(1)
+	tl_panel.add_child(tl)
 	_money = _label(34, UIKit.ACCENT, true)
 	tl.add_child(_money)
 	_hauls = _label(16, UIKit.TEXT)
@@ -106,21 +111,19 @@ void fragment() {
 	var hrow := HBoxContainer.new()
 	hrow.add_theme_constant_override("separation", 8)
 	tl.add_child(hrow)
-	var hl := _label(15, Color(1.0, 0.55, 0.5), true)
-	hl.text = "HEALTH"
+	var hl := _label(13, Color(1.0, 0.55, 0.5), true)
+	hl.text = "HP"
 	hrow.add_child(hl)
 	_health_bar = ProgressBar.new()
 	_health_bar.show_percentage = false
-	_health_bar.custom_minimum_size = Vector2(170, 14)
+	_health_bar.custom_minimum_size = Vector2(150, 8)
 	_health_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var hbg := StyleBoxFlat.new()
-	hbg.bg_color = Color(0.1, 0.05, 0.04, 0.65)
-	hbg.set_corner_radius_all(6)
-	hbg.set_border_width_all(2)
-	hbg.border_color = Color(0.2, 0.12, 0.08)
+	hbg.bg_color = Color(1, 1, 1, 0.12)
+	hbg.set_corner_radius_all(4)
 	_health_fill = StyleBoxFlat.new()
 	_health_fill.bg_color = Color(0.85, 0.22, 0.18)
-	_health_fill.set_corner_radius_all(6)
+	_health_fill.set_corner_radius_all(4)
 	_health_bar.add_theme_stylebox_override("background", hbg)
 	_health_bar.add_theme_stylebox_override("fill", _health_fill)
 	_health_bar.max_value = 100
@@ -164,11 +167,11 @@ void fragment() {
 	_tide_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_tide_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_tide_panel.position.y = 12
-	_tide_panel.custom_minimum_size = Vector2(340, 0)
+	_tide_panel.custom_minimum_size = Vector2(240, 0)
 	add_child(_tide_panel)
 	var tbox := UIKit.vbox(2)
 	_tide_panel.add_child(tbox)
-	_tide_title = _label(15, UIKit.TEXT)
+	_tide_title = _label(13, UIKit.MUTED, true)
 	_tide_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tbox.add_child(_tide_title)
 	_tide_time = _label(30, UIKit.ACCENT, true)
@@ -176,13 +179,13 @@ void fragment() {
 	tbox.add_child(_tide_time)
 	_tide_bar = ProgressBar.new()
 	_tide_bar.show_percentage = false
-	_tide_bar.custom_minimum_size = Vector2(0, 8)
+	_tide_bar.custom_minimum_size = Vector2(0, 5)
 	var bar_bg := StyleBoxFlat.new()
-	bar_bg.bg_color = Color(0, 0, 0, 0.4)
-	bar_bg.set_corner_radius_all(4)
+	bar_bg.bg_color = Color(1, 1, 1, 0.12)
+	bar_bg.set_corner_radius_all(3)
 	var bar_fg := StyleBoxFlat.new()
 	bar_fg.bg_color = Color(0.35, 0.7, 0.8)
-	bar_fg.set_corner_radius_all(4)
+	bar_fg.set_corner_radius_all(3)
 	_tide_bar.add_theme_stylebox_override("background", bar_bg)
 	_tide_bar.add_theme_stylebox_override("fill", bar_fg)
 	tbox.add_child(_tide_bar)
@@ -222,7 +225,7 @@ void fragment() {
 	_toasts.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_toasts.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_toasts.position += Vector2(-20, 14)
-	_toasts.custom_minimum_size = Vector2(420, 0)
+	_toasts.custom_minimum_size = Vector2(368, 0)
 	_toasts.add_theme_constant_override("separation", 6)
 	add_child(_toasts)
 
@@ -248,7 +251,7 @@ void fragment() {
 	# what you can do with what you're looking at: a row per action, key
 	# first, just below and right of the crosshair
 	_hint_panel = PanelContainer.new()
-	_hint_panel.add_theme_stylebox_override("panel", glass_style(12.0, 8.0))
+	_hint_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	_hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_hint_panel.offset_left = 30.0
@@ -260,6 +263,13 @@ void fragment() {
 	_hint_rows.add_theme_constant_override("separation", 6)
 	_hint_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint_panel.add_child(_hint_rows)
+	# the controls of whatever you're driving, laid out like the keyboard
+	_controls = ControlsCardScript.new()
+	_controls.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_controls.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_controls.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_controls.visible = false
+	add_child(_controls)
 	# the buried piece you're looking at, just above and right of the crosshair
 	_salvage = SalvageMeterScript.new()
 	_salvage.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -355,16 +365,16 @@ void fragment() {
 	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner.add_child(_banner_sub)
 
-	# the report is a sheet of paper
-	_report.add_theme_stylebox_override("panel", UIKit.paper_style())
-	_report_label.add_theme_color_override("font_color", UIKit.INK)
+	# the report: a pane of glass mid-screen
+	_report.add_theme_stylebox_override("panel", glass_style(30.0, 22.0))
+	_report_label.add_theme_color_override("font_color", UIKit.TEXT)
 	_report_label.add_theme_constant_override("outline_size", 0)
 	_report_label.add_theme_font_override("font", UIKit.heading_font())
 	_report_label.add_theme_font_size_override("font_size", 22)
 
 	# shop item card, right of centre, on a sheet of paper
 	_tip = PanelContainer.new()
-	_tip.add_theme_stylebox_override("panel", UIKit.paper_style())
+	_tip.add_theme_stylebox_override("panel", glass_style(22.0, 16.0))
 	_tip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
 	_tip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_tip.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -375,15 +385,15 @@ void fragment() {
 	add_child(_tip)
 	var tip_box := UIKit.vbox(6)
 	_tip.add_child(tip_box)
-	_tip_title = _label(28, UIKit.INK, true)
+	_tip_title = _label(26, UIKit.TEXT, true)
 	_tip_title.add_theme_constant_override("outline_size", 0)
 	tip_box.add_child(_tip_title)
-	_tip_body = _label(17, UIKit.INK)
+	_tip_body = _label(17, Color(0.95, 0.93, 0.88, 0.8))
 	_tip_body.add_theme_constant_override("outline_size", 0)
 	_tip_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tip_body.custom_minimum_size = Vector2(340, 0)
 	tip_box.add_child(_tip_body)
-	_tip_price = _label(24, Color(0.45, 0.1, 0.05), true)
+	_tip_price = _label(24, UIKit.ACCENT, true)
 	_tip_price.add_theme_constant_override("outline_size", 0)
 	tip_box.add_child(_tip_price)
 
@@ -519,7 +529,7 @@ func set_info(money: int, hauls: int, tide_number: int, crew: PackedStringArray)
 	if money < _shown_money:
 		_shown_money = money  # spending is instant
 		_money.text = UIKit.cash(money)
-	_hauls.text = "Hauls: %d   ·   Tide %d" % [hauls, tide_number]
+	_hauls.text = "Hauls %d   ·   Tide %d" % [hauls, tide_number]
 	_crew.text = "Crew: " + ", ".join(crew)
 
 
@@ -540,19 +550,19 @@ func set_left(finds_left: int, big_left: int, low_tide: bool) -> void:
 func set_tide(state: String, time_left: float, total: float) -> void:
 	match state:
 		"high":
-			_tide_title.text = "HIGH TIDE  ·  plan your haul"
-			_tide_time.text = "Ring the tide bell to go"
+			_tide_title.text = "HIGH TIDE"
+			_tide_time.text = "Ring the bell"
 			_tide_time.add_theme_font_size_override("font_size", 20)
 			_tide_bar.value = 100
 			_tide_time.modulate = Color.WHITE
 		"draining":
-			_tide_title.text = "The sea's going out..."
-			_tide_time.text = "Low tide incoming"
+			_tide_title.text = "EBBING"
+			_tide_time.text = "Sea's going out"
 			_tide_time.add_theme_font_size_override("font_size", 20)
 			_tide_bar.value = 100.0 * clampf(time_left / maxf(total, 0.01), 0.0, 1.0)
 			_tide_time.modulate = Color.WHITE
 		"low":
-			_tide_title.text = "LOW TIDE  ·  haul everything!"
+			_tide_title.text = "LOW TIDE"
 			var secs := int(ceilf(time_left))
 			_tide_time.text = "%d:%02d" % [secs / 60, secs % 60]
 			_tide_time.add_theme_font_size_override("font_size", 30)
@@ -563,7 +573,7 @@ func set_tide(state: String, time_left: float, total: float) -> void:
 			else:
 				_tide_time.modulate = Color.WHITE
 		"flooding":
-			_tide_title.text = "Here comes the sea!"
+			_tide_title.text = "FLOODING"
 			_tide_time.text = "Get aboard!"
 			_tide_time.add_theme_font_size_override("font_size", 22)
 			_tide_bar.value = 0
@@ -822,9 +832,9 @@ func set_hint(text: String) -> void:
 				tail = tail.substr(0, dot).strip_edges()
 			if tail.is_empty() or tail in ["or", "/", ",", "+", "&"]:
 				continue  # more keys for the same action
+			_hint_rows.add_child(_action_row(keys, tail, first_key.is_empty()))
 			if first_key.is_empty():
 				first_key = keys[0]
-			_hint_rows.add_child(_action_row(keys, tail))
 			keys = []
 		if not keys.is_empty():
 			_hint_rows.add_child(_action_row(keys, ""))
@@ -845,29 +855,38 @@ func set_hint(text: String) -> void:
 
 
 func _note(text: String) -> Label:
-	var l := _label(17, Color(0.95, 0.93, 0.88, 0.7))
+	var l := _label(17, Color(0.95, 0.93, 0.88, 0.85))
 	l.text = text
-	l.add_theme_constant_override("outline_size", 4)
+	l.add_theme_constant_override("outline_size", 0)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	l.add_theme_constant_override("shadow_offset_y", 2)
+	l.add_theme_constant_override("shadow_outline_size", 5)
 	if l.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x > 380.0:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.custom_minimum_size.x = 380.0
 	return l
 
 
-func _action_row(keys: PackedStringArray, verb: String) -> HBoxContainer:
+## One action: its key (the main one's golden and bigger), then the verb in
+## shadowed type.
+func _action_row(keys: PackedStringArray, verb: String, primary := false) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for k in keys:
-		row.add_child(_make_keycap(19, k))
+		row.add_child(KeycapScript.new(k, primary, 56.0 if primary else 44.0))
 	if not verb.is_empty():
-		var l := _label(22, Color(0.97, 0.95, 0.9))
+		var l := _label(28 if primary else 23, Color(0.97, 0.95, 0.9), true)
 		l.text = "  " + verb[0].to_upper() + verb.substr(1)
-		l.add_theme_constant_override("outline_size", 4)
+		l.add_theme_constant_override("outline_size", 0)
+		l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+		l.add_theme_constant_override("shadow_offset_x", 1)
+		l.add_theme_constant_override("shadow_offset_y", 2)
+		l.add_theme_constant_override("shadow_outline_size", 5)
 		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		if l.get_theme_font("font").get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x > 360.0:
+		if l.get_theme_font("font").get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x > 420.0:
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			l.custom_minimum_size.x = 360.0
+			l.custom_minimum_size.x = 420.0
 		row.add_child(l)
 	return row
 
@@ -897,6 +916,11 @@ func _make_keycap(font_size: int, key := "") -> PanelContainer:
 	l.text = key.to_upper()
 	cap.add_child(l)
 	return cap
+
+
+## The keys of whatever you're driving (see ControlsCard.set_layout).
+func set_controls(layout: Dictionary) -> void:
+	_controls.set_layout(layout)
 
 
 ## The buried piece by the crosshair (see SalvageMeter.set_state); {} hides it.
@@ -975,6 +999,7 @@ func set_helm(state: Dictionary) -> void:
 	_helm_body.text = "\n".join(lines)
 	_helm_body.visible = not lines.is_empty()
 	_helm_keys.text = _keycaps(str(state.get("keys", "")))
+	_helm_keys.visible = not state.has("layout")  # drawn as real keys instead
 
 
 ## [KEY] marks as small inline keycaps.
@@ -1009,12 +1034,18 @@ func show_report(text: String) -> void:
 func toast(text: String) -> void:
 	var p := PanelContainer.new()
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p.add_theme_stylebox_override("panel", UIArt.box_from(UIArt.parchment(256, 96, 5), 18, Vector4(20, 12, 20, 12)))
-	var label := _label(17, UIKit.INK)
+	var sb := glass_style(14.0, 8.0)
+	sb.border_width_left = 3
+	sb.border_color = Color(UIKit.ACCENT, 0.85)
+	sb.border_width_top = 0
+	sb.border_width_right = 0
+	sb.border_width_bottom = 0
+	p.add_theme_stylebox_override("panel", sb)
+	var label := _label(16, UIKit.TEXT)
 	label.add_theme_constant_override("outline_size", 0)
 	label.text = Settings.filter_salty(text)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size = Vector2(380, 0)
+	label.custom_minimum_size = Vector2(340, 0)
 	p.add_child(label)
 	_toasts.add_child(p)
 	p.modulate.a = 0.0
@@ -1023,7 +1054,7 @@ func toast(text: String) -> void:
 	tween.tween_interval(4.0)
 	tween.tween_property(p, "modulate:a", 0.0, 0.8)
 	tween.tween_callback(p.queue_free)
-	while _toasts.get_child_count() > 6:
+	while _toasts.get_child_count() > 4:
 		_toasts.get_child(0).free()
 
 

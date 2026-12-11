@@ -4861,6 +4861,12 @@ func helm_state() -> Dictionary:
 		"speed": "%.0f kn   %03d°" % [knots, heading],
 		"info": info,
 		"keys": "[A][D] steer [W][S] speed [X] anchor [M] chart [F] view [E] leave",
+		"layout": {
+			"cluster": {"W": "Ahead", "S": "Astern", "A": "Port", "D": "Stbd"},
+			"extra": [["X", "Anchor"]] if fuel > 0.0 or not sailing() else [["X", "Anchor"], ["R", "Call the tug"]],
+			"secondary": [["M", "Chart"], ["F", "Outside view"], ["E", "Leave"]],
+			"shift": 90.0,
+		},
 	}
 	if fuel <= 0.0 and sailing():
 		state["alert"] = "Out of fuel: [W] sail slowly or [R] call the tug (%s)" % UIKit.cash(tow_fee())
@@ -5417,24 +5423,34 @@ func _update_hud() -> void:
 	if me == null:
 		hud.set_hint("")
 		hud.set_salvage({})
+		hud.set_controls({})
 		hud.set_crane("", false)
 		hud.set_helm({})
 		hud.set_crane_gauge({})
 		hud.set_danger(0.0)
 		return
 	var my_id := me.peer_id
-	hud.set_helm(helm_state() if helm_id == my_id else {})
+	var helm := helm_state() if helm_id == my_id else {}
+	hud.set_helm(helm)
+	hud.set_crane("", false)
 	if helm_id == my_id:
-		hud.set_crane("", false)
+		hud.set_controls(helm.get("layout", {}))
 	elif crane.operator_id == my_id:
 		# just the sticks down here: everything about the lift is on the gauges
-		hud.set_crane("\n".join(PackedStringArray([
-			"[A] [D] swing     [W] [S] boom",
-			"[R] raise hook     [F] lower hook",
-			"[X] let go     [E] climb out",
-		])), false, true)
+		hud.set_controls({
+			"cluster": {"W": "Boom out", "S": "Boom in", "A": "Swing left", "D": "Swing right"},
+			"extra": [["R", "Raise hook"], ["F", "Lower hook"]],
+			"secondary": [["X", "Let go"], ["E", "Climb out"]],
+			"shift": -250.0,
+		})
+	elif excavator.operator_id == my_id:
+		hud.set_controls({
+			"cluster": {"W": "Forward", "S": "Reverse", "A": "Turn left", "D": "Turn right"},
+			"extra": [["LMB", "Scoop"]],
+			"secondary": [["F", "View"], ["E", "Get out"]],
+		})
 	else:
-		hud.set_crane("", false)
+		hud.set_controls({})
 	_update_crane_gauge(me, my_id)
 	hud.set_hint(_context_hint(me, my_id) if Settings.show_hints() else "")
 	hud.set_salvage(_hint_salvage)
@@ -5490,7 +5506,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	var pos := me.global_position
 	if excavator.operator_id == my_id:
 		var where := "On deck: drive off the bow ramp at low tide." if excavator.on_deck(excavator.position) else "Get the bucket over the salvage and scoop."
-		return "EXCAVATOR   [W] [S] drive   [A] [D] turn   [LMB] scoop   [F] view   [E] get out\n" + where
+		return where
 	if excavator.near(pos) and helm_id != my_id and crane.operator_id != my_id:
 		if excavator.operator_id != 0:
 			return "%s's driving the excavator." % Net.player_name(excavator.operator_id)
