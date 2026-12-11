@@ -69,6 +69,10 @@ const AREA_MAX_R := 85.0
 
 var _items: Array[Node3D] = []
 var _info: Array = []  # [kind index] per item
+## how far under the mud each find starts (0 = lying on top); cleared once dug up
+var _buried: Array[float] = []
+## a find this far down shows once the mud over it is gone
+const BURIED_CHANCE := 0.4
 var _t := 0.0
 
 
@@ -103,6 +107,7 @@ func clear() -> void:
 			n.queue_free()
 	_items.clear()
 	_info.clear()
+	_buried.clear()
 
 
 func spawn(seed_value: int, count: int) -> void:
@@ -137,9 +142,14 @@ func spawn(seed_value: int, count: int) -> void:
 			if pick < 0:
 				kind_index = ki
 				break
+		# on the dig patch plenty are under the mud, and turn up as it's dug
+		var depth := 0.0
+		if DigField.rect().has_point(Vector2(pos.x, pos.z)) and rng.randf() < BURIED_CHANCE:
+			depth = rng.randf_range(0.15, 0.55)
 		var node := Node3D.new()
 		node.name = "Find%d" % placed
 		node.position = pos
+		node.visible = depth <= 0.0
 		node.rotation.y = rng.randf() * TAU
 		var holder := Node3D.new()
 		# lying in the mud at an angle, a little sunk in, big enough to spot
@@ -155,6 +165,7 @@ func spawn(seed_value: int, count: int) -> void:
 		add_child(node)
 		_items.append(node)
 		_info.append(kind_index)
+		_buried.append(depth)
 		placed += 1
 
 
@@ -163,9 +174,22 @@ func spawn(seed_value: int, count: int) -> void:
 func settle(field: DigField) -> void:
 	if field == null:
 		return
-	for item in _items:
-		if item != null and field.contains(item.global_position):
-			item.global_position.y = field.height_at(item.global_position)
+	for i in _items.size():
+		var item := _items[i]
+		if item == null or not field.contains(item.global_position):
+			continue
+		var h := field.height_at(item.global_position)
+		var depth: float = _buried[i] if i < _buried.size() else 0.0
+		if depth > 0.0:
+			if h > -depth + 0.04:
+				continue  # still under the mud
+			# the mud's come off it: there it is, in the bottom of the hole
+			_buried[i] = 0.0
+			item.visible = true
+			if is_inside_tree():
+				Fx.sparkle(get_parent(), item.global_position + Vector3(0, 0.25, 0))
+				Sfx.play("pop", item.global_position, -4.0, 0.15, "SFX", 1.25)
+		item.global_position.y = h
 
 
 func count() -> int:

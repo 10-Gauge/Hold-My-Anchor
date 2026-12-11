@@ -459,12 +459,14 @@ func refresh_visuals() -> void:
 
 
 ## For the mud shader: the item's top, so dug-clear mud isn't drawn over it.
-## Centre xz and half size, then yaw and top height. Zero if nothing to hide.
+## Centre xz and half size, then yaw, top height and whether it's open.
+## The last value says whether the top's been reached yet; until it has, the
+## shader just stains the mud over it (rust, wet) as a hint.
 func lid() -> Array:
-	if not active or not buried or kind == "whale" or dig <= 0.0:
-		return [Vector4.ZERO, Vector2.ZERO]
+	if not active or not buried or kind == "whale":
+		return [Vector4.ZERO, Vector4.ZERO]
 	var yaw := global_transform.basis.get_euler().y
-	return [Vector4(global_position.x, global_position.z, size.x * 0.5, size.z * 0.5), Vector2(yaw, top_y())]
+	return [Vector4(global_position.x, global_position.z, size.x * 0.5, size.z * 0.5), Vector4(yaw, top_y(), 1.0 if dig > 0.0 else 0.0, 0.0)]
 
 
 # --- Models -------------------------------------------------------------------------

@@ -101,6 +101,17 @@ static func confetti(parent: Node, pos: Vector3) -> void:
 		Vector2(5.0, 10.0), 40.0, Vector3(0, -5, 0), Vector2(0.7, 1.4))
 
 
+## A soft burst of mud the colour of the flats, right over a bite, full on
+## the first frame and gone in a third of a second.
+static func mud_puff(parent: Node, pos: Vector3, radius: float = 0.6) -> void:
+	var p := _burst(parent, pos + Vector3(0, 0.05, 0), 22, 0.35, _blob_mesh(0.16 * radius / 0.6, true),
+		_grad([Color(0.5, 0.4, 0.29, 0.9), Color(0.62, 0.52, 0.4, 0.8)]),
+		Vector2(0.4, 1.4), 85.0, Vector3(0, -2.0, 0), Vector2(1.2, 2.4))
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = radius * 0.7
+	p.explosiveness = 1.0
+
+
 ## Chunky clods that bounce off the mud, on top of the spray.
 static func mud_chunks(parent: Node, pos: Vector3) -> void:
 	var p := _burst(parent, pos, 6, 1.1, _flake_mesh(0.16),

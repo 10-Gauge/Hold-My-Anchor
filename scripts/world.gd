@@ -1547,9 +1547,9 @@ func request_dig(at: Vector3) -> void:
 	var res := f.dig(at, bite.x, bite.y)
 	var taken: float = res[0]
 	if taken < 0.003:
-		# the blade's hit something solid under the mud
-		if nearest_buried(at, 0.6) >= 0:
-			_fx.rpc("clunk", at)
+		# the blade's hit something solid under the mud (or bedrock)
+		_fx.rpc("clank", at)
+		p.spade_bounced.rpc_id(id)
 		return
 	_send_field_patch(res[1])
 	_send_field_patch(f.dump(_spoil_spot(p, at), taken * 0.85))
@@ -1557,7 +1557,7 @@ func request_dig(at: Vector3) -> void:
 	_measure_salvage_near(at, who)
 	# loose mud: once in a while there's something buried in it
 	var roll := _rng.randf()
-	if roll < 0.06 + Upgrades.value("luck", int(upgrades.get("luck", 0))) / 200.0:
+	if roll < 0.02 + Upgrades.value("luck", int(upgrades.get("luck", 0))) / 600.0:
 		var find: Array = DIG_FINDS[_rng.randi() % DIG_FINDS.size()]
 		money += int(find[1])
 		_dig_reward.rpc(spot, int(find[1]), 0, 0, str(find[0]), who)
@@ -2138,6 +2138,10 @@ func _fx(kind: String, pos: Vector3) -> void:
 			Sfx.play("bell", pos, 2.0, 0.0)
 		"clunk":
 			Sfx.play("clunk", pos, -2.0)
+		"clank":
+			# a spade on rusty metal
+			Sfx.play("clunk", pos, -4.0, 0.1, "SFX", 1.7)
+			Fx.sparkle(self, pos + Vector3(0, 0.1, 0))
 		"horn":
 			Sfx.play("horn", null, -2.0, 0.0)
 		"whistle":
@@ -3350,7 +3354,7 @@ func _process(delta: float) -> void:
 	_animate_ramp(delta)
 	_update_store()
 	var rects := PackedVector4Array()
-	var lid_info := PackedVector2Array()
+	var lid_info := PackedVector4Array()
 	for sv in salvage:
 		var l := sv.lid()
 		rects.append(l[0])

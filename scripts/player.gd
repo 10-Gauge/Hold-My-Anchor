@@ -722,6 +722,7 @@ func play_dig(at: Vector3) -> void:
 		return  # the spade's own timing drives the rest (_on_blade_bit, _on_clod_tossed)
 	get_tree().create_timer(DIG_ANIM_TIME * ShovelView.BITE_AT).timeout.connect(func() -> void:
 		if is_inside_tree():
+			Fx.mud_puff(get_parent(), at, world.shovel_bite().x)
 			Fx.mud_chunks(get_parent(), at + Vector3(0, 0.1, 0))
 			Sfx.play("dig", at, 0.0, 0.12))
 	get_tree().create_timer(DIG_ANIM_TIME * ShovelView.TOSS_AT).timeout.connect(func() -> void:
@@ -735,9 +736,21 @@ func _on_blade_bit() -> void:
 	if not is_inside_tree():
 		return
 	world.rpc_id(1, "request_dig", _dig_aim)
+	# a puff of mud right where the blade went in hides the ground changing
+	Fx.mud_puff(get_parent(), _dig_aim, world.shovel_bite().x)
 	Fx.mud_chunks(get_parent(), _dig_aim + Vector3(0, 0.1, 0))
 	Sfx.play("dig", _dig_aim, 0.0, 0.12)
 	add_shake(0.12)
+
+
+## The host says the blade hit something it can't go through.
+@rpc("any_peer", "call_local", "reliable")
+func spade_bounced() -> void:
+	if multiplayer.get_remote_sender_id() > 1:
+		return
+	add_shake(0.3)
+	if _view != null:
+		_view.bounce()
 
 
 func _on_clod_tossed() -> void:

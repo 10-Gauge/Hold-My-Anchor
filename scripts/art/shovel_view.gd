@@ -53,6 +53,7 @@ var _phase := 0.0
 var _sprint := 0.0
 var _lag := Vector2.ZERO
 var _last_basis := Basis.IDENTITY
+var _kick := 0.0
 
 
 func build(skin: Color, sleeve: Color) -> void:
@@ -164,6 +165,14 @@ func swing(aim_global: Vector3) -> void:
 	_k = 0.0
 
 
+## The blade rang off something solid: it kicks back up and the swing's over.
+func bounce() -> void:
+	if _k >= 0.0 and _k < 0.5:
+		_kick = 1.0
+		_k = 0.86
+		_clod.visible = false
+
+
 ## Where the clod is right now, for the mud it throws.
 func clod_global() -> Vector3:
 	return _clod.global_position
@@ -183,14 +192,15 @@ func animate(delta: float, walk: float, phase: float, sprint: float) -> void:
 		_lag = _lag.lerp(Vector2(clampf(-e.y * 2.0, -0.12, 0.12), clampf(e.x * 2.0, -0.08, 0.08)), 1.0 - exp(-10.0 * delta))
 		_last_basis = cb
 	_lag = _lag.lerp(Vector2.ZERO, 1.0 - exp(-6.0 * delta))
+	_kick = move_toward(_kick, 0.0, delta * 4.0)
 	if _k >= 0.0:
 		var was := _k
 		_k += delta / SWING_TIME
 		if was < BITE_AT and _k >= BITE_AT:
 			bit.emit()
-		if was < TOSS_AT and _k >= TOSS_AT:
+		if was < TOSS_AT and _k >= TOSS_AT and _kick <= 0.0:
 			tossed.emit()
-		_clod.visible = _k > 0.42 and _k < TOSS_AT
+		_clod.visible = _k > 0.42 and _k < TOSS_AT and _kick <= 0.0
 		if _k >= 1.0:
 			_k = -1.0
 	if _k < 0.0:
@@ -245,7 +255,7 @@ func _swing_pose(k: float) -> Array:
 
 
 func _pose(p: Array) -> void:
-	var tip: Vector3 = p[0]
+	var tip: Vector3 = p[0] + Vector3(0.03, 0.22, 0.12) * _kick * _kick
 	var up: Vector3 = (p[1] as Vector3).normalized()
 	var back := Vector3(0, 0, 1) - up * up.z
 	back = back.normalized() if back.length() > 0.01 else Vector3(0, -1, 0)
