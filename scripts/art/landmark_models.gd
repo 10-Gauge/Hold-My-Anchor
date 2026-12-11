@@ -99,8 +99,8 @@ static func _statue(size: Vector3) -> Node3D:
 	m.add_child(plaque)
 	# lying along +z, face up (+y)
 	for sx in [-0.2, 0.2]:
-		add.call(Build.capsule_mesh(0.16, 1.1), Vector3(sx, low + 0.3, -1.05), Vector3(PI / 2, 0, 0))
-	add.call(Build.capsule_mesh(0.42, 1.3), Vector3(0, low + 0.48, 0.05), Vector3(PI / 2, 0, 0))
+		add.call(Build.capsule_mesh(0.16, 1.1, VERDIGRIS), Vector3(sx, low + 0.3, -1.05), Vector3(PI / 2, 0, 0))
+	add.call(Build.capsule_mesh(0.42, 1.3, VERDIGRIS), Vector3(0, low + 0.48, 0.05), Vector3(PI / 2, 0, 0))
 	var belly := Build.sphere_mesh(0.42, VERDIGRIS, 16)
 	add.call(belly, Vector3(0, low + 0.68, -0.05), Vector3.ZERO)
 	belly.scale = Vector3(1.0, 0.85, 1.15)
@@ -116,9 +116,9 @@ static func _statue(size: Vector3) -> Node3D:
 	add.call(Build.cylinder_mesh(0.22, 0.42, VERDIGRIS, 14), Vector3(0, low + 0.5, 1.45), Vector3(PI / 2, 0, 0))
 	add.call(Build.cylinder_mesh(0.32, 0.04, VERDIGRIS, 14), Vector3(0, low + 0.5, 1.25), Vector3(PI / 2, 0, 0))
 	# the pointing arm, straight up out of the mud now, and the hand on the hip
-	add.call(Build.capsule_mesh(0.11, 0.95), Vector3(0.46, low + 0.95, 0.55), Vector3(0.0, 0.0, -0.25))
-	add.call(Build.capsule_mesh(0.04, 0.2), Vector3(0.58, low + 1.45, 0.55), Vector3(0, 0, -0.25))
-	add.call(Build.capsule_mesh(0.1, 0.6), Vector3(-0.5, low + 0.45, 0.35), Vector3(PI / 2, 0, 0.6))
+	add.call(Build.capsule_mesh(0.11, 0.95, VERDIGRIS), Vector3(0.46, low + 0.95, 0.55), Vector3(0.0, 0.0, -0.25))
+	add.call(Build.capsule_mesh(0.04, 0.2, VERDIGRIS), Vector3(0.58, low + 1.45, 0.55), Vector3(0, 0, -0.25))
+	add.call(Build.capsule_mesh(0.1, 0.6, VERDIGRIS), Vector3(-0.5, low + 0.45, 0.35), Vector3(PI / 2, 0, 0.6))
 	# a gull's opinion, still on the hat
 	var splat := Build.sphere_mesh(0.09, Color(0.95, 0.95, 0.92), 8)
 	splat.scale = Vector3(1.4, 0.4, 1.0)

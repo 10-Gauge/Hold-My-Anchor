@@ -2286,17 +2286,17 @@ func _build_store(root: Node3D) -> void:
 	var board := Build.box_mesh(Vector3(0.15, 1.1, 9.0), Color(0.12, 0.2, 0.25))
 	board.position = Vector3(-0.15, h + 0.3, 0)
 	store.add_child(board)
-	var hall_sign := Label3D.new()
-	hall_sign.text = "HARBOUR SUPPLY CO."
-	hall_sign.font = UIKit.heading_font()
-	hall_sign.font_size = 120
-	hall_sign.outline_size = 16
-	hall_sign.outline_modulate = Color(0.1, 0.05, 0.02)
-	hall_sign.modulate = Color(1.0, 0.84, 0.35)
-	hall_sign.pixel_size = 0.006
-	hall_sign.position = Vector3(-0.25, h + 0.3, 0)
-	hall_sign.rotation.y = -PI / 2
-	store.add_child(sign)
+	var store_sign := Label3D.new()
+	store_sign.text = "HARBOUR SUPPLY CO."
+	store_sign.font = UIKit.heading_font()
+	store_sign.font_size = 120
+	store_sign.outline_size = 16
+	store_sign.outline_modulate = Color(0.1, 0.05, 0.02)
+	store_sign.modulate = Color(1.0, 0.84, 0.35)
+	store_sign.pixel_size = 0.006
+	store_sign.position = Vector3(-0.25, h + 0.3, 0)
+	store_sign.rotation.y = -PI / 2
+	store.add_child(store_sign)
 	var sub := Label3D.new()
 	sub.text = "if it floats, sinks or rusts, we've got a bit for it"
 	sub.font_size = 40
