@@ -51,6 +51,12 @@ const BOAT_ACCEL := 1.2  # m/s per second
 const TURN_RATE := 0.24  # rad/s at full rudder with way on
 const ANCHOR_MAX_SPEED := 3.6
 const MOOR_SECONDS := 5.0
+const YAW_LAG := 0.9         # seconds for the turn to build or die away
+const SLIDE_SECONDS := 0.6   # how long she keeps skidding the old way in a turn
+const EXCAVATOR_KG := 2600.0
+## the tide has to be this far in (water level, m) before she lifts off the mud
+const FLOAT_FROM := 0.95
+const FLOAT_FULL := 1.3
 ## diesel burnt per second at each telegraph setting (astern, stop, slow, half, full)
 const FUEL_BURN := [0.9, 0.15, 0.6, 1.4, 3.8]
 const FUEL_PRICE := 1.6  # $ per litre of marine diesel at the dock
@@ -78,6 +84,7 @@ const STAND_SPOTS := [
 	Vector3(23.5, DECK_Y, 3.7), Vector3(23.5, DECK_Y, 6.2), Vector3(27.0, DECK_Y, -6.2), Vector3(27.0, DECK_Y, 6.2),
 	Vector3(27.0, DECK_Y, -4.1), Vector3(27.0, DECK_Y, 4.1),
 	Vector3(20.0, DECK_Y, -1.6), Vector3(20.0, DECK_Y, 1.6), Vector3(25.25, DECK_Y, 0.0),
+	Vector3(25.25, DECK_Y, -2.45),
 ]
 ## sold off stands like the upgrades, but you can keep buying them
 const STAND_EXTRAS := ["spare_sling", "spare_cable", "shells"]
@@ -251,6 +258,27 @@ var helm_id := 0  # who's at the wheel
 var course_to := -1  # spot marked on the chart
 var moor_t := -1.0  # 0..1 while letting go the anchor
 var sail_speed_mult := 1.0  # for tests
+## The sea's clock (seconds) and how big a sea is running out in open water
+## (metres of amplitude, see Waves). Host-authoritative, sent in the snapshot,
+## so every machine draws and floats on the same swell.
+var sea_time := 0.0
+var sea_state: float = Waves.AMP_BY_WEATHER[0]
+## How the barge sits in the water (host), and how much of that she shows:
+## 0 sat on the mud or tied up hard at the dock, 1 floating free.
+var motion := BargeMotion.new()
+var afloat := 0.0
+## heave (m), pitch and roll (rad) as drawn on this machine, see BargeMotion
+var attitude := Vector3.ZERO
+var _net_attitude := Vector3.ZERO
+var _gravity_dir := Vector3.DOWN
+var _sea_frame_was := Transform3D()
+var _sea_frame_ok := false
+## degrees of steady list the loads are putting on her (not the waves' roll)
+var load_list := 0.0
+## turning and sliding carry on a moment after the helm's put over (host)
+var _yaw_rate := 0.0
+var _slide := 0.0
+var _boat_accel := 0.0
 var fuel := 600.0  # litres in the tank
 var _fuel_warned := 0  # 1 = told them it's a quarter full, 2 = nearly empty, 3 = dry
 var _fuel_gauges: Array[Node3D] = []
@@ -473,8 +501,10 @@ func _build_tide_water() -> void:
 	mat.set_shader_parameter("depth_fade", 1.6)
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(700, 420)
-	plane.subdivide_width = 140
-	plane.subdivide_depth = 84
+	# fine enough that the shortest swell (see Waves) keeps its shape, so the
+	# water drawn against the hull is the water she's floating on
+	plane.subdivide_width = 280
+	plane.subdivide_depth = 168
 	_tide_water = MeshInstance3D.new()
 	_tide_water.name = "TideWater"
 	_tide_water.mesh = plane
@@ -580,6 +610,13 @@ func spawn_point(peer_id: int) -> Vector3:
 	ids.sort()
 	var index := maxi(ids.find(peer_id), 0)
 	return Vector3(-1.5 + index * 1.2, DECK_Y + 0.1, 1.0)
+
+
+## How a level head is turned relative to the deck: the scene keeps the barge
+## upright and leans the world, so an eye that stays level with the horizon
+## leans by the same amount (see Player).
+func horizon_basis() -> Basis:
+	return scenery.rock.basis
 
 
 func water_level() -> float:
@@ -1302,6 +1339,8 @@ func local_player() -> PlayerScript:
 func _physics_process(delta: float) -> void:
 	_update_water()
 	if not multiplayer.is_server():
+		sea_time += delta
+		_apply_gravity()
 		return
 	playtime += delta
 	_autosave_accum += delta
@@ -1317,6 +1356,7 @@ func _physics_process(delta: float) -> void:
 	crane.sling_limit_kg = _sling_limit()
 	crane.snap_enabled = break_cost != "off"
 	crane.server_step(delta)
+	_server_sea(delta)
 	_server_check_snap()
 	if _spare_reel_due and crane.cable_out <= 0.0:
 		_fit_spare_cable("")
@@ -1341,6 +1381,102 @@ func _physics_process(delta: float) -> void:
 	if _snap_accum >= 1.0 / SNAPSHOT_RATE:
 		_snap_accum = 0.0
 		_send_snapshot()
+
+
+## Amplitude of the swell where the barge is right now: the open sea's, less
+## whatever the shallows over the flats take out of it.
+func sea_amp() -> float:
+	return sea_state * (1.0 if sailing() else Waves.shoaling(_water_level))
+
+
+## Height of the sea's surface at a spot in the scene (x, z near the barge),
+## as it is drawn on this machine.
+func sea_surface_y(at: Vector3) -> float:
+	var sea := Waves.to_sea(Vector2(at.x, at.z), _vis_pos, _vis_yaw)
+	var up := _water_level + Waves.height(sea, sea_time, sea_amp())
+	return (scenery.rock * Vector3(at.x, up, at.z)).y
+
+
+## What a sailor would call the sea that's running.
+func sea_name() -> String:
+	var amp := sea_amp()
+	if amp < 0.12:
+		return "flat calm"
+	if amp < 0.27:
+		return "slight"
+	if amp < 0.42:
+		return "choppy"
+	return "rough"
+
+
+func deck_length() -> float:
+	return BARGE_SIZE.z + _deck_extra
+
+
+## Everything heavy enough to lean her: the crane's pull, boom and
+## counterweight, salvage landed on deck, the excavator. [kg, x, z] each.
+func _heel_loads() -> Array:
+	var loads: Array = crane.heel_loads()
+	for sv in salvage:
+		if sv.active and sv != crane.attached and not sv.freeze and on_deck(sv.global_position):
+			loads.append([sv.mass, sv.global_position.x, sv.global_position.z])
+	if excavator.owned and excavator.on_deck(excavator.position):
+		loads.append([EXCAVATOR_KG, excavator.position.x, excavator.position.z])
+	return loads
+
+
+## Host, every physics tick: the sea's clock and state, and the barge on it.
+func _server_sea(delta: float) -> void:
+	sea_time += delta
+	sea_state = Waves.step_state(sea_state, Waves.wanted_amplitude(weather.kind, weather.k, sea_time), delta)
+	var want := 1.0
+	if not sailing():
+		# tied up hard alongside at the dock; elsewhere she floats once the
+		# tide's far enough in to lift her off the mud
+		want = 0.0 if docked() else smoothstep(FLOAT_FROM, FLOAT_FULL, _water_level)
+	afloat = maxf(want, afloat - delta) if want < afloat else minf(want, afloat + delta * 0.4)
+	if afloat <= 0.0:
+		motion.reset()
+		attitude = Vector3.ZERO
+		load_list = 0.0
+	else:
+		motion.step(delta, deck_length(), boat_pos, boat_yaw, sea_time, sea_amp(), _heel_loads(),
+			boat_speed, _boat_accel, _yaw_rate)
+		attitude = motion.shown(deck_length()) * afloat
+		# what the loads alone would lean her to, steadied so a snatch on the
+		# rope doesn't make the dash flicker
+		var lean := rad_to_deg(BargeMotion.ROLL_LIMIT * tanh(motion.static_list / BargeMotion.ROLL_LIMIT)) * afloat
+		load_list = lerpf(load_list, lean, 1.0 - exp(-delta / 0.8))
+	_apply_gravity()
+	_carry_seabed_salvage()
+
+
+## The barge stays level in the scene and the world leans instead, so "down"
+## has to lean with it: a load on the hook hangs toward the low side, and
+## loose gear on a listing deck feels the slope.
+func _apply_gravity() -> void:
+	var dir := (BargeMotion.attitude(attitude).basis.inverse() * Vector3.DOWN).normalized()
+	if dir.distance_squared_to(_gravity_dir) < 1e-10:
+		return
+	_gravity_dir = dir
+	PhysicsServer3D.area_set_param(get_world_3d().space, PhysicsServer3D.AREA_PARAM_GRAVITY_VECTOR, dir)
+
+
+## Host: salvage lying out on the seabed belongs to the seabed, so when the
+## sea and the spot move about the floating barge it goes with them.
+func _carry_seabed_salvage() -> void:
+	var frame: Transform3D = scenery.world_root.global_transform
+	var steady: bool = not sailing() and scenery.site == site
+	if steady and _sea_frame_ok and not frame.is_equal_approx(_sea_frame_was):
+		var shift := frame * _sea_frame_was.affine_inverse()
+		# only the gentle rocking at anchor: never the jump when a spot is rebuilt
+		if shift.origin.length() < 0.5 and shift.basis.get_rotation_quaternion().get_angle() < 0.05:
+			for i in salvage.size():
+				var sv := salvage[i]
+				if sv.active and sv != crane.attached and not _delivering.has(i) and not on_deck(sv.global_position):
+					sv.global_transform = shift * sv.global_transform
+	_sea_frame_was = frame
+	_sea_frame_ok = steady
 
 
 func _update_water() -> void:
@@ -1988,12 +2124,13 @@ func _on_salvage_broke_free(i: int) -> void:
 
 func _apply_upgrades() -> void:
 	crane.capacity_kg = Upgrades.value("crane", int(upgrades.get("crane", 0))) * 1000.0
+	crane.set_counterweight(int(upgrades.get("counterweight", 0)))
 	crane.winch_speed = Upgrades.value("winch", int(upgrades.get("winch", 0)))
 	crane.max_slings = maxi(int(Upgrades.value("rig", int(upgrades.get("rig", 0)))) - broken_slings, 1)
 	crane.level_assist = int(upgrades.get("rig", 0)) >= 3
 	drones.set_level(int(upgrades.get("drone", 0)))
 	if rig_bin != null:
-		rig_bin.set_contents(spare_slings, spare_cables, bin_capacity())
+		rig_bin.set_contents(spare_slings, spare_cables, bin_load(), bin_capacity())
 	var barge_lvl := clampi(int(upgrades.get("barge", 0)), 0, BOOM_BY_BARGE.size() - 1)
 	crane.boom_max = BOOM_BY_BARGE[barge_lvl]
 	var extra := float(Upgrades.value("barge", barge_lvl)) - BARGE_SIZE.z
@@ -3214,7 +3351,8 @@ func _cable_back() -> void:
 @rpc("authority", "call_local", "reliable")
 func _crane_snap(what: String, at: Vector3, whip: bool) -> void:
 	var cable := what == "cable"
-	Sfx.play("bang", at, -3.0, 0.05, "SFX", 0.7 if cable else 1.25)
+	# a sharp metal crack, then the weight of it going slack
+	Sfx.play("clunk", at, 5.0, 0.05, "SFX", 1.7 if cable else 2.2)
 	Sfx.play("clunk", at, 4.0, 0.05, "SFX", 0.6 if cable else 0.85)
 	Sfx.play("chain", at, 0.0)
 	Fx.sparkle(self, at)
@@ -3676,6 +3814,9 @@ func _server_boat(delta: float) -> void:
 		helm_id = 0
 	if not sailing():
 		boat_speed = 0.0
+		_yaw_rate = 0.0
+		_slide = 0.0
+		_boat_accel = 0.0
 		return
 	var steps := maxi(1, int(round(sail_speed_mult)))
 	for k in steps:
@@ -3695,6 +3836,9 @@ func _boat_step(delta: float) -> void:
 		boat_pos = _moor_from_pos.lerp(Sites.sea_pos(_moor_site), s)
 		boat_yaw = lerp_angle(_moor_from_yaw, 0.0, s)
 		boat_speed = lerpf(boat_speed, 0.0, s)
+		_yaw_rate = 0.0
+		_slide = 0.0
+		_boat_accel = 0.0
 		if moor_t >= 1.0:
 			_arrive_at(_moor_site)
 		return
@@ -3706,15 +3850,28 @@ func _boat_step(delta: float) -> void:
 		_check_fuel_warnings()
 	else:
 		target = SAIL_SPEED if throttle > 0 else 0.0  # the tarp sail only goes forwards
+	var speed_was := boat_speed
 	boat_speed = move_toward(boat_speed, target, BOAT_ACCEL * delta)
+	_boat_accel = lerpf(_boat_accel, (boat_speed - speed_was) / maxf(delta, 0.0001), 1.0 - exp(-delta * 3.0))
 	# she answers the helm better with way on, but can still pivot slowly
 	var bite := clampf(absf(boat_speed) / 4.0, 0.35, 1.0) * (-1.0 if boat_speed < -0.2 else 1.0)
-	boat_yaw = wrapf(boat_yaw - rudder * TURN_RATE * bite * delta, -PI, PI)
-	var next := boat_pos + Vector2(sin(boat_yaw), cos(boat_yaw)) * boat_speed * delta
+	# a barge has a lot of weight to swing: the turn builds and dies away
+	# rather than starting and stopping with the wheel
+	_yaw_rate = lerpf(_yaw_rate, -rudder * TURN_RATE * bite, 1.0 - exp(-delta / YAW_LAG))
+	var heading_was := Vector2(sin(boat_yaw), cos(boat_yaw))
+	boat_yaw = wrapf(boat_yaw + _yaw_rate * delta, -PI, PI)
+	var ahead := Vector2(sin(boat_yaw), cos(boat_yaw))
+	var abeam := Vector2(ahead.y, -ahead.x)
+	# and she keeps sliding the way she was going for a moment, bows swung
+	# into the turn before the hull follows
+	_slide = (_slide + heading_was.dot(abeam) * boat_speed) * exp(-delta / SLIDE_SECONDS)
+	var next := boat_pos + (ahead * boat_speed + abeam * _slide) * delta
 	var near := Sites.nearest(next)
 	if Sites.on_land(near, next) or next.length() > Sites.SEA_RADIUS:
 		var hard := absf(boat_speed) > 2.0
 		boat_speed = 0.0
+		_yaw_rate = 0.0
+		_slide = 0.0
 		throttle = 0
 		if Time.get_ticks_msec() - _last_aground_ms > 3000:
 			_last_aground_ms = Time.get_ticks_msec()
@@ -3916,7 +4073,13 @@ func _update_boat_visual(delta: float) -> void:
 			scenery.build_site(near)
 	elif built != site:
 		scenery.build_site(site)
-	scenery.set_boat(_vis_pos, _vis_yaw, absf(boat_speed), sailing() and moor_t < 0.0, _water_level, delta)
+	if not multiplayer.is_server():
+		attitude = attitude.lerp(_net_attitude, 1.0 - exp(-10.0 * delta))
+	var amp := sea_amp()
+	scenery.set_sea(sea_time, amp, attitude,
+		float(throttle) / float(THROTTLE_SPEEDS.size() - 2) if sailing() and fuel > 0.0 else 0.0)
+	scenery.set_boat(_vis_pos, _vis_yaw, boat_speed, sailing() and moor_t < 0.0, _water_level, delta)
+	crane.list_deg = load_list
 	_tide_water.transform = scenery.rock * Transform3D(Basis(), Vector3(0.0, _water_level, -20.0))
 	_wheel.get_node("Wheel").rotation.z = lerpf(_wheel.get_node("Wheel").rotation.z, rudder * 2.6, 1.0 - exp(-4.0 * delta))
 
@@ -4027,6 +4190,8 @@ func helm_readout() -> String:
 	if fuel <= 0.0 and sailing():
 		telegraph = "TARP SAIL" if throttle > 0 else "BECALMED"
 	lines.append("%s    %.0f knots    heading %03d°    fuel %d / %d L" % [telegraph, knots, heading, int(fuel), int(fuel_max())])
+	if sea_amp() > 0.02:
+		lines.append("Sea: %s, %.1f m swell" % [sea_name(), sea_amp() * 2.0])
 	if fuel <= 0.0 and sailing():
 		lines.append("OUT OF FUEL: [W] to keep sailing slowly, or [R] radio the tug (%s)" % UIKit.cash(tow_fee()))
 	if not sailing():
@@ -4052,6 +4217,10 @@ func helm_readout() -> String:
 
 func _salvage_to_dict(s: SalvageScript) -> Dictionary:
 	var xf := s.global_transform
+	if not on_deck(xf.origin):
+		# out on the seabed: kept as it lies there, not as it looks from a
+		# barge that's riding the swell
+		xf = scenery.rock.affine_inverse() * xf
 	var q := xf.basis.get_rotation_quaternion()
 	return {
 		"kind": s.kind,
@@ -4077,6 +4246,8 @@ func _salvage_from_dict(s: SalvageScript, d: Dictionary) -> void:
 	s.slop_kg = 0.0 if s.buried else float(d.get("slop", 0.0))
 	s.mass = s.dry_mass + s.slop_kg
 	s.freeze = s.buried
+	if not on_deck(s.global_position):
+		s.global_transform = scenery.rock * s.global_transform
 	s.linear_velocity = Vector3.ZERO
 	s.angular_velocity = Vector3.ZERO
 	s.refresh_visuals()
@@ -4234,6 +4405,7 @@ func _send_snapshot() -> void:
 		site, sail_to, snappedf(crane.strain, 0.01), ramp_down, shells, curios,
 		boat_pos, boat_yaw, boat_speed, throttle, helm_id, rudder, course_to, moor_t,
 		fuel, excavator.state(), weather.state(),
+		sea_time, sea_state, attitude, snappedf(load_list, 0.01),
 	]
 	for id in Net.roster.keys():
 		if id == 1:
@@ -4312,6 +4484,13 @@ func _snapshot(s: Array) -> void:
 	fuel = s[38]
 	excavator.apply_state(s[39])
 	weather.apply_state(s[40])
+	if s.size() > 44:
+		var sea_now: float = s[41]
+		# our own clock runs between snapshots; only step it if it's strayed
+		sea_time = sea_now if absf(sea_now - sea_time) > 0.25 else lerpf(sea_time, sea_now, 0.1)
+		sea_state = s[42]
+		_net_attitude = s[43]
+		load_list = s[44]
 	if not _boat_ready:
 		_boat_ready = true
 		_vis_pos = boat_pos
@@ -4503,7 +4682,7 @@ func _update_hud() -> void:
 			"[A] [D] swing     [W] [S] boom",
 			"[R] raise hook     [F] lower hook",
 			"[X] let go     [E] climb out",
-			"Load %.1f t / %.1f t\nBoom %.1f m    Rope %.1f m" % [crane.tension_kg / 1000.0, (crane.capacity_kg if crane.attached == null else minf(crane.capacity_kg, crane.attached.sling_limit_kg(crane.attached.rigged.size()))) / 1000.0, crane.boom_length, crane.rope_length],
+			"Load %.1f t / %.1f t\nBoom %.1f m    Rope %.1f m" % [crane.tension_kg / 1000.0, (crane.rated_kg() if crane.attached == null else minf(crane.rated_kg(), crane.attached.sling_limit_kg(crane.attached.rigged.size()))) / 1000.0, crane.boom_length, crane.rope_length],
 		])
 		var hauling := crane.attached as SalvageScript
 		if hauling != null:
@@ -4682,4 +4861,6 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 
 
 func _exit_tree() -> void:
+	# the lean we put on gravity belongs to this voyage, not the next scene
+	PhysicsServer3D.area_set_param(get_world_3d().space, PhysicsServer3D.AREA_PARAM_GRAVITY_VECTOR, Vector3.DOWN)
 	Sfx.radio_play(-1, null)

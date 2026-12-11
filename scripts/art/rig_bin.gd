@@ -15,6 +15,7 @@ const WALL := 0.035
 const LID_OPEN := 1.78  # just past upright, leaning on the rail behind
 const MAX_SLINGS := 12
 const MAX_REELS := 6
+const SLING_SHELF := 0.2  # the slings sit on a false floor, or the front wall hides them
 const PAINT := Color(0.2, 0.31, 0.3)
 const STEEL := Color(0.3, 0.3, 0.32)
 const CHAIN := Color(0.45, 0.45, 0.47)
@@ -22,6 +23,7 @@ const HOOK_YELLOW := Color(1.0, 0.76, 0.08)
 
 var _slings := 0
 var _cables := 0
+var _used := 0
 var _capacity := 0
 var _coils: Array[Node3D] = []
 var _reels: Array[Node3D] = []
@@ -124,7 +126,7 @@ func _build_box() -> void:
 	add_child(label)
 	for sx in [-1, 1]:
 		var end_label := label.duplicate() as Label3D
-		end_label.font_size = 40
+		end_label.font_size = 30
 		end_label.position = Vector3(sx * (w * 0.5 + 0.004), SKID + h * 0.3, 0)
 		end_label.rotation.y = sx * PI / 2
 		add_child(end_label)
@@ -161,11 +163,14 @@ func _build_contents(floor_y: float) -> void:
 	var stock := Node3D.new()
 	stock.name = "Stock"
 	add_child(stock)
+	var shelf := Build.box_mesh(Vector3(SIZE.x * 0.5 - WALL - 0.01, SLING_SHELF, SIZE.z - WALL * 2.0), Props.WOOD_DARK)
+	shelf.position = Vector3(-(SIZE.x * 0.5 - WALL + 0.01) * 0.5, floor_y + SLING_SHELF * 0.5, 0)
+	stock.add_child(shelf)
 	var piles := [Vector2(-0.5, -0.13), Vector2(-0.21, 0.13), Vector2(-0.5, 0.13), Vector2(-0.21, -0.13)]
 	for i in MAX_SLINGS:
 		var at: Vector2 = piles[i % piles.size()]
 		var coil := _sling_coil()
-		coil.position = Vector3(at.x, floor_y + 0.03 + (i / piles.size()) * 0.075, at.y)
+		coil.position = Vector3(at.x, floor_y + SLING_SHELF + 0.03 + (i / piles.size()) * 0.075, at.y)
 		coil.rotation.y = i * 1.3
 		coil.visible = false
 		stock.add_child(coil)
@@ -216,10 +221,11 @@ func _cable_reel() -> Node3D:
 	return n
 
 
-## What's aboard, and how many spaces the bin has (a cable reel takes two).
-func set_contents(slings: int, cables: int, capacity: int) -> void:
+## What's aboard, how many spaces that takes up and how many the bin has.
+func set_contents(slings: int, cables: int, used: int, capacity: int) -> void:
 	_slings = maxi(slings, 0)
 	_cables = maxi(cables, 0)
+	_used = maxi(used, 0)
 	_capacity = maxi(capacity, 0)
 	if is_inside_tree():
 		_show()
@@ -235,7 +241,7 @@ func _show() -> void:
 	if _capacity <= 0:
 		_tally.text = ""
 		return
-	_tally.text = "SLINGS  %d\nCABLE  %d\n%d of %d full" % [_slings, _cables, _slings + _cables * 2, _capacity]
+	_tally.text = "SLINGS  %d\nCABLE  %d\n%d of %d full" % [_slings, _cables, _used, _capacity]
 
 
 ## Somebody's been in it: the lid jumps.

@@ -16,6 +16,7 @@ static func model(id: String, tier: int = 1) -> Node3D:
 		"shovel": return _shovel()
 		"winch": return _winch()
 		"crane": return _cable_spool()
+		"counterweight": return _counterweight(tier)
 		"tide": return _book("TIDE TABLES", Color(0.2, 0.35, 0.55))
 		"magnet": return _magnet()
 		"luck": return _horseshoe()
@@ -36,7 +37,7 @@ static func model(id: String, tier: int = 1) -> Node3D:
 static func _bin(tier: int) -> Node3D:
 	var m := Node3D.new()
 	var bin := RigBin.new()
-	bin.set_contents(mini(tier * 2, RigBin.MAX_SLINGS), mini(tier, RigBin.MAX_REELS), 0)
+	bin.set_contents(mini(tier * 2, RigBin.MAX_SLINGS), mini(tier, RigBin.MAX_REELS), 0, 0)
 	bin.scale = Vector3.ONE * 0.58
 	bin.rotation.y = PI  # its front is -z, the stand's is +z
 	m.add_child(bin)
@@ -146,6 +147,35 @@ static func _winch() -> Node3D:
 	var crank := Build.box_mesh(Vector3(0.03, 0.22, 0.03), Color(0.8, 0.1, 0.08))
 	crank.position = Vector3(0.34, 0.36, 0)
 	m.add_child(crank)
+	return m
+
+
+## Cast-iron slabs on a pallet, one more for each tier on offer.
+static func _counterweight(tier: int) -> Node3D:
+	var m := Node3D.new()
+	var pallet := Build.box_mesh(Vector3(0.62, 0.05, 0.5), Props.WOOD)
+	pallet.position.y = 0.025
+	m.add_child(pallet)
+	var iron := Color(0.2, 0.2, 0.22)
+	var n := clampi(tier, 1, 3)
+	for i in n:
+		var slab := Build.box_mesh(Vector3(0.52, 0.13, 0.4), iron, 0.6)
+		slab.position = Vector3(0, 0.12 + i * 0.15, 0)
+		slab.rotation.y = 0.06 * (i % 2)
+		m.add_child(slab)
+		var rim := Build.box_mesh(Vector3(0.44, 0.02, 0.32), iron.lightened(0.07), 0.7)
+		rim.position = slab.position + Vector3(0, 0.07, 0)
+		m.add_child(rim)
+	var top := 0.12 + (n - 1) * 0.15 + 0.08
+	for sx: float in [-0.16, 0.16]:
+		var lug := Build.torus_mesh(0.018, 0.04, Color(0.12, 0.12, 0.13), 10)
+		lug.rotation.x = PI / 2
+		lug.position = Vector3(sx, top + 0.03, 0)
+		m.add_child(lug)
+	for i in 5:
+		var chev := Build.box_mesh(Vector3(0.09, 0.05, 0.01), Color(0.98, 0.78, 0.15) if i % 2 == 0 else Color(0.08, 0.08, 0.08))
+		chev.position = Vector3(-0.18 + i * 0.09, 0.12, 0.203)
+		m.add_child(chev)
 	return m
 
 

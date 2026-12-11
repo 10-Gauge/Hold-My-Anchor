@@ -44,12 +44,22 @@ var world_root: Node3D
 ## water materials whose waves should drift past as the barge moves
 var water_mats: Array[ShaderMaterial] = []
 var _sun_basis := Basis()
-## how the sea is tilted and lifted this frame, so the barge seems to roll and
-## pitch on the swell while she's under way (the barge itself never moves)
 ## the wheelhouse radio, where the barge's music plays from
 var radio_spot: Node3D
+## How the sea, the spot and the sky are leaned and lifted this frame: the
+## opposite of how the barge is riding (see BargeMotion), so from the deck
+## she rolls, pitches and lists while the barge itself never moves and
+## everything aboard stays put on its colliders.
 var rock := Transform3D()
-var _rock_amp := 0.0
+var _sea_t := 0.0
+var _sea_amp := 0.0
+var _hpr := Vector3.ZERO
+var _throttle_k := 0.0
+var _bow_water_was := 0.0
+var _spray: Array[CPUParticles3D] = []
+var _spray_wait := 0.0
+var _wake_spots: Array[Vector3] = []
+var _flotsam: Array = []  # [Node3D, offset from the anchorage, draught, spin]
 var _trail: Array = []  # [MeshInstance3D, sea position, age, drift] foam left astern
 var _trail_t := 0.0
 var _foam_mesh: PlaneMesh
@@ -429,6 +439,27 @@ func _use_custom_barge(barge: Node3D, planks: Node3D) -> bool:
 	return true
 
 
+## The hull's collider: the same side profile as the plating (raked bow,
+## stern leaning out to the deck edge, flat bottom) carried straight across,
+## so a load swung in over the bow or a sailor under the rake meets steel
+## where the steel is drawn. The top is the deck, dead flat at DECK_Y.
+func _hull_collider() -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = "Hull"
+	var hx := BARGE_SIZE.x * 0.5
+	var pts := PackedVector3Array()
+	# z, y round the profile: stern foot, bow foot, stem head, stern rail
+	for zy: Vector2 in [Vector2(-7.85, -0.35), Vector2(6.63, -0.35), Vector2(8.35, DECK_Y), Vector2(-8.25, DECK_Y)]:
+		pts.append(Vector3(-hx, zy.y, zy.x))
+		pts.append(Vector3(hx, zy.y, zy.x))
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = pts
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	body.add_child(cs)
+	return body
+
+
 func _build_barge() -> void:
 	var barge := Node3D.new()
 	barge.name = "Barge"
@@ -467,7 +498,7 @@ func _build_barge() -> void:
 			t.rotation.z = PI / 2
 			t.position = Vector3(sx * (hx + 0.2), DECK_Y - 0.8, z)
 			barge.add_child(t)
-	barge.add_child(Build.static_collider(BARGE_SIZE, Vector3(0, 1.0, 0), "Hull"))
+	barge.add_child(_hull_collider())
 
 	# deck planks
 	var planks := Node3D.new()
@@ -1732,29 +1763,46 @@ func build_site(id: int) -> void:
 	_apply_detail()
 
 
+## The sea this frame: its clock and amplitude (see Waves), how the barge is
+## riding it as [heave, pitch, roll] (see BargeMotion), and how hard the
+## engine's working (-1 astern .. 1 full ahead) for the prop wash. Call it
+## before set_boat.
+func set_sea(t: float, amp: float, hpr: Vector3, throttle_k: float) -> void:
+	_sea_t = t
+	_sea_amp = amp
+	_hpr = hpr
+	_throttle_k = throttle_k
+	for m in water_mats:
+		Waves.apply(m, t, amp)
+
+
+## Height of the water (in the scene, where the barge sits still) at a spot
+## beside the hull.
+func water_at(x: float, z: float, pos: Vector2, yaw: float, water_y: float) -> float:
+	var sea := Waves.to_sea(Vector2(x, z), pos, yaw)
+	return (rock * Vector3(x, water_y + Waves.height(sea, _sea_t, _sea_amp), z)).y
+
+
 ## Where the barge is on the open sea (see Sites.sea_pos) and which way she
 ## points. The spot's scenery, the seabed, the sun and the waves are all placed
 ## relative to her; at anchor everything sits exactly where it was built.
-func set_boat(pos: Vector2, yaw: float, speed: float, sailing: bool = false, water_y: float = 1.35, delta: float = 0.016) -> void:
+func set_boat(pos: Vector2, yaw: float, speed: float, _sailing: bool = false, water_y: float = 1.35, delta: float = 0.016) -> void:
 	var boat := Transform3D(Basis(Vector3.UP, yaw), Vector3(pos.x, 0.0, pos.y))
-	_rock_amp = move_toward(_rock_amp, 1.0 if sailing else 0.0, delta * 0.5)
-	var a := _rock_amp
-	var roll := (sin(_t * 0.63) * 0.016 + sin(_t * 1.37 + 1.0) * 0.006) * a
-	var pitch := (sin(_t * 0.81 + 2.0) * 0.009 + sin(_t * 1.9) * 0.004) * a * (1.0 + speed * 0.07)
-	var heave := (sin(_t * 0.9) * 0.09 + sin(_t * 1.7 + 0.5) * 0.04) * a
-	rock = Transform3D(Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch), Vector3(0.0, heave, 0.0))
+	rock = BargeMotion.attitude(_hpr).affine_inverse()
 	var inv := rock * boat.affine_inverse()
 	if site >= 0:
 		var here := Sites.sea_pos(site)
 		world_root.transform = inv * Transform3D(Basis(), Vector3(here.x, 0.0, here.y))
 	if sun != null:
-		sun.basis = Basis(Vector3.UP, -yaw) * _sun_basis
+		sun.basis = rock.basis * Basis(Vector3.UP, -yaw) * _sun_basis
+	if environment != null:
+		environment.sky_rotation = rock.basis.get_euler()
 	for m in water_mats:
 		m.set_shader_parameter("sea_offset", pos)
 		m.set_shader_parameter("sea_yaw", yaw)
-	for w in _wake:
-		w.emitting = speed > 0.6
-	_update_trail(delta, pos, yaw, speed, inv, water_y)
+	_update_wake(delta, pos, yaw, speed, water_y)
+	_update_trail(delta, pos, yaw, absf(speed), inv, water_y)
+	_update_flotsam(delta, pos, inv, water_y)
 	# a sea mist rolls in between spots, which hides the scenery being swapped
 	if environment != null and site >= 0:
 		var away := pos.distance_to(Sites.sea_pos(site))
@@ -1763,7 +1811,10 @@ func set_boat(pos: Vector2, yaw: float, speed: float, sailing: bool = false, wat
 	var taken: Array[Vector2] = []  # bearing, row
 	for i in _marks.size():
 		var at: Vector2 = Sites.sea_pos(i) + MARK_OFFSET
-		_marks[i].transform = inv * Transform3D(Basis(), Vector3(at.x, 0.0, at.y))
+		# the buoy rides the swell and leans with the face of each wave
+		var lean := Waves.slope(at, _sea_t, _sea_amp) * 0.7
+		var bob := Basis(Vector3.BACK, lean.x) * Basis(Vector3.RIGHT, -lean.y)
+		_marks[i].transform = inv * Transform3D(bob, Vector3(at.x, Waves.height(at, _sea_t, _sea_amp), at.y))
 		var label := _marks[i].get_node("Name") as Label3D
 		label.visible = show_names and not (moored and i == site)
 		var d := pos.distance_to(at)
@@ -1824,7 +1875,11 @@ func _update_trail(delta: float, pos: Vector2, yaw: float, speed: float, inv: Tr
 		f[3] = drift * exp(-0.35 * delta)
 		var sp: Vector2 = f[1]
 		var grow: float = (1.4 + age * 0.75) * float(f[4])
-		mi.transform = inv * Transform3D(Basis().scaled(Vector3(grow, 1.0, grow * 1.6)), Vector3(sp.x, water_y + 0.05, sp.y))
+		# lying on the face of whatever wave is under it
+		var lean := Waves.slope(sp, _sea_t, _sea_amp)
+		var lie := Basis(Vector3.BACK, lean.x) * Basis(Vector3.RIGHT, -lean.y)
+		mi.transform = inv * Transform3D(lie * Basis().scaled(Vector3(grow, 1.0, grow * 1.6)),
+			Vector3(sp.x, water_y + Waves.height(sp, _sea_t, _sea_amp) + 0.05, sp.y))
 		mi.transparency = clampf(age / TRAIL_LIFE, 0.0, 1.0) * 0.9 + 0.1
 
 
@@ -1902,9 +1957,15 @@ func _build_marks() -> void:
 		_marks.append(m)
 
 
-## Foam peeling off the bow and down both sides while under way.
+## What the hull does to the water while she's under way. Five foam streams
+## (down each side of the bow, off the stem, off each quarter), a bow wave
+## thrown out to either side of the stem, the prop wash boiling up astern,
+## and spray over the bow when she drives it into a rising sea.
 func _build_wake() -> void:
 	var foam := Fx._blob_mesh(0.18, true)
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0.85))
+	fade.set_color(1, Color(0.9, 0.95, 0.95, 0.0))
 	for i in 5:
 		var p := CPUParticles3D.new()
 		p.amount = 70
@@ -1922,20 +1983,201 @@ func _build_wake() -> void:
 		p.scale_amount_max = 1.8
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 		p.emission_box_extents = Vector3(0.2, 0.05, 2.5) if i < 2 else Vector3(1.5, 0.05, 0.2)
-		var fade := Gradient.new()
-		fade.set_color(0, Color(1, 1, 1, 0.85))
-		fade.set_color(1, Color(0.9, 0.95, 0.95, 0.0))
 		p.color_ramp = fade
 		add_child(p)
 		_wake.append(p)
+	# bow wave: a curl of white water rolled out and up from the stem
+	for sx: float in [-1.0, 1.0]:
+		var p := CPUParticles3D.new()
+		p.amount = 90
+		p.lifetime = 1.4
+		p.mesh = foam
+		p.emitting = false
+		p.direction = Vector3(sx * 1.0, 0.55, -0.35)
+		p.spread = 14.0
+		p.gravity = Vector3(0, -5.5, 0)
+		p.damping_min = 0.6
+		p.damping_max = 1.2
+		p.scale_amount_min = 0.8
+		p.scale_amount_max = 2.2
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		p.emission_box_extents = Vector3(1.6, 0.05, 0.25)
+		p.color_ramp = fade
+		add_child(p)
+		_wake.append(p)
+	# prop wash: churned water boiling up under the stern
+	var wash := CPUParticles3D.new()
+	wash.amount = 110
+	wash.lifetime = 1.6
+	wash.mesh = foam
+	wash.emitting = false
+	wash.direction = Vector3(0, 0.1, -1.0)
+	wash.spread = 24.0
+	wash.gravity = Vector3(0, -1.0, 0)
+	wash.damping_min = 0.8
+	wash.damping_max = 1.6
+	wash.scale_amount_min = 1.0
+	wash.scale_amount_max = 2.6
+	wash.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	wash.emission_box_extents = Vector3(1.1, 0.08, 0.3)
+	wash.color_ramp = fade
+	add_child(wash)
+	_wake.append(wash)
+	# spray: thrown up and back over the bow rail in one burst
+	var drops := Gradient.new()
+	drops.set_color(0, Color(1, 1, 1, 0.9))
+	drops.set_color(1, Color(0.92, 0.97, 1.0, 0.0))
+	for sx: float in [-1.0, 0.0, 1.0]:
+		var p := CPUParticles3D.new()
+		p.amount = 60
+		p.lifetime = 1.3
+		p.one_shot = true
+		p.explosiveness = 0.85
+		p.mesh = Fx._blob_mesh(0.09, true)
+		p.emitting = false
+		p.direction = Vector3(sx * 0.5, 1.0, -0.25)
+		p.spread = 26.0
+		p.gravity = Vector3(0, -9.0, 0)
+		p.initial_velocity_min = 3.5
+		p.initial_velocity_max = 7.5
+		p.scale_amount_min = 0.5
+		p.scale_amount_max = 1.6
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		p.emission_box_extents = Vector3(1.5, 0.1, 0.2)
+		p.color_ramp = drops
+		add_child(p)
+		_spray.append(p)
 	_place_wake(0.0)
+	_build_flotsam()
 
 
 ## Bow spray sits at the bow, wherever a deck extension has moved it to.
+## x and z of each stream; the height follows the water (see _update_wake).
 func _place_wake(extra: float) -> void:
-	var spots := [Vector3(-4.9, 1.45, 7.6 + extra), Vector3(4.9, 1.45, 7.6 + extra), Vector3(0, 1.45, 8.1 + extra), Vector3(-3.0, 1.45, -8.1), Vector3(3.0, 1.45, -8.1)]
-	for i in mini(_wake.size(), spots.size()):
-		_wake[i].position = spots[i]
+	_wake_spots = [
+		Vector3(-4.9, 0, 7.6 + extra), Vector3(4.9, 0, 7.6 + extra), Vector3(0, 0, 8.1 + extra),
+		Vector3(-3.0, 0, -8.1), Vector3(3.0, 0, -8.1),
+		Vector3(-2.6, 0, 8.2 + extra), Vector3(2.6, 0, 8.2 + extra),
+		Vector3(0, 0, -8.5),
+	]
+	for i in _spray.size():
+		_spray[i].position = Vector3((i - 1) * 3.2, 1.6, 8.3 + extra)
+
+
+## Sets every stream by how fast she's going: more foam, thrown further, the
+## faster she goes; the wash by how hard the engine's turning.
+func _update_wake(delta: float, pos: Vector2, yaw: float, speed: float, water_y: float) -> void:
+	var v := absf(speed)
+	var k := clampf(v / 11.0, 0.0, 1.0)
+	var way := -1.0 if speed >= 0.0 else 1.0  # foam streams aft when she's going ahead
+	for i in mini(_wake.size(), _wake_spots.size()):
+		var w := _wake[i]
+		var spot := _wake_spots[i]
+		w.position = Vector3(spot.x, water_at(spot.x, spot.z, pos, yaw, water_y) + 0.08, spot.z)
+		if i < 5:
+			w.emitting = v > 0.6
+			w.color = Color(1, 1, 1, clampf(0.3 + k * 0.7, 0.0, 1.0))
+			w.scale_amount_max = 1.1 + k * 0.9
+			# slipping aft about as fast as she's going ahead, so it lies on
+			# the water she's leaving and doesn't fly off it
+			w.initial_velocity_min = 1.5 + v * 0.32
+			w.initial_velocity_max = 2.5 + v * 0.5
+			w.direction.z = way
+		elif i < 7:
+			# the bow wave only stands up once she's really pushing water
+			w.emitting = speed > 2.2
+			w.color = Color(1, 1, 1, clampf(0.15 + k * 1.1, 0.0, 1.0))
+			w.initial_velocity_min = 1.0 + v * 0.3
+			w.initial_velocity_max = 1.6 + v * 0.5
+			w.scale_amount_max = 1.4 + k * 1.4
+		else:
+			var push := absf(_throttle_k)
+			w.emitting = push > 0.05
+			w.color = Color(1, 1, 1, clampf(0.35 + push * 0.65, 0.0, 1.0))
+			w.initial_velocity_min = 1.5 + push * 2.5
+			w.initial_velocity_max = 2.5 + push * 4.5
+			w.direction.z = -1.0 if _throttle_k >= 0.0 else 1.0
+	# spray when the bow drives down into a rising sea
+	if _spray.is_empty():
+		return
+	var bow_z := _spray[1].position.z
+	var bow_water := water_at(0.0, bow_z, pos, yaw, water_y)
+	var rising := (bow_water - _bow_water_was) / maxf(delta, 0.001)
+	_bow_water_was = bow_water
+	_spray_wait -= delta
+	if _spray_wait <= 0.0 and speed > 2.5 and bow_water > water_y + 0.12 and rising > 0.45 + 0.9 / (1.0 + v):
+		_spray_wait = 1.8
+		# enough to come over the bow rail in a real head sea, no higher
+		var hard := clampf(rising * 0.5 + k * 0.5, 0.5, 1.2)
+		for p in _spray:
+			p.position.y = bow_water + 0.1
+			p.initial_velocity_min = 2.5 * hard
+			p.initial_velocity_max = 5.5 * hard
+			p.color = Color(1, 1, 1, clampf(hard * 0.8, 0.4, 1.0))
+			p.restart()
+			p.emitting = true
+
+
+## A few bits of flotsam off each anchorage (barrels, a crate, a pot buoy, a
+## plank) that ride the same swell as the barge. Only there while the tide's
+## in; no collision, just something to watch going up and down.
+func _build_flotsam() -> void:
+	var spots := [Vector2(-16.0, -19.0), Vector2(9.0, -24.0), Vector2(-22.0, -9.0), Vector2(-9.0, -31.0), Vector2(15.0, -17.0)]
+	for i in spots.size():
+		var n := Node3D.new()
+		n.name = "Flotsam%d" % i
+		var draught := 0.2
+		match i % 4:
+			0:
+				var barrel := Build.cylinder_mesh(0.3, 0.9, Color(0.2, 0.35, 0.6) if i == 0 else Props.RUST_DARK, 12)
+				barrel.rotation.z = PI / 2
+				n.add_child(barrel)
+				for sx: float in [-0.25, 0.25]:
+					var hoop := Build.cylinder_mesh(0.315, 0.05, Color(0.15, 0.15, 0.16), 12)
+					hoop.rotation.z = PI / 2
+					hoop.position.x = sx
+					n.add_child(hoop)
+				draught = 0.08
+			1:
+				var crate := Build.box_mesh(Vector3(0.7, 0.55, 0.7), Props.WOOD)
+				crate.rotation = Vector3(0.12, 0.4, 0.08)
+				n.add_child(crate)
+				draught = 0.14
+			2:
+				var ball := Build.sphere_mesh(0.28, Color(0.95, 0.45, 0.1), 12)
+				n.add_child(ball)
+				var stick := Build.cylinder_mesh(0.02, 0.9, Color(0.2, 0.2, 0.2), 6)
+				stick.position.y = 0.55
+				n.add_child(stick)
+				var flag := Build.box_mesh(Vector3(0.02, 0.2, 0.3), Color(0.9, 0.15, 0.1))
+				flag.position = Vector3(0, 0.9, 0.15)
+				n.add_child(flag)
+				draught = 0.05
+			_:
+				var plank := Build.box_mesh(Vector3(0.28, 0.07, 2.2), Props.WOOD_DARK)
+				n.add_child(plank)
+				draught = 0.02
+		n.visible = false
+		add_child(n)
+		_flotsam.append([n, spots[i], draught, 0.6 + i * 1.3])
+
+
+func _update_flotsam(_delta: float, pos: Vector2, inv: Transform3D, water_y: float) -> void:
+	if site < 0:
+		return
+	var here := Sites.sea_pos(site)
+	var deep := water_y > 0.6
+	for f in _flotsam:
+		var n := f[0] as Node3D
+		var at: Vector2 = here + (f[1] as Vector2)
+		n.visible = deep and pos.distance_to(at) < 220.0 and not Sites.on_land(site, at)
+		if not n.visible:
+			continue
+		# a slow wander so it isn't nailed to the spot
+		at += Vector2(sin(_sea_t * 0.05 + float(f[3])), cos(_sea_t * 0.043 + float(f[3]))) * 1.5
+		var lean := Waves.slope(at, _sea_t, _sea_amp)
+		var lie := Basis(Vector3.BACK, lean.x) * Basis(Vector3.RIGHT, -lean.y) * Basis(Vector3.UP, float(f[3]) + _sea_t * 0.03)
+		n.transform = inv * Transform3D(lie, Vector3(at.x, water_y + Waves.height(at, _sea_t, _sea_amp) - float(f[2]), at.y))
 
 
 func _backdrop_hills(parent: Node3D, z: float, color: Color, height: Vector2) -> void:

@@ -19,6 +19,7 @@ var character := -1  # index into Crew.CHARACTERS, -1 until they've picked
 var look: Dictionary = {}  # what they're wearing from the sea chest
 
 var camera: Camera3D
+var _head: Node3D
 var _pitch := 0.0
 var _send_accum := 0.0
 var _was_seated := false
@@ -140,7 +141,12 @@ func _ready() -> void:
 		camera = Camera3D.new()
 		camera.position = Vector3(0, EYE_HEIGHT, 0)
 		camera.fov = Settings.fov()
-		add_child(camera)
+		# the camera hangs off a pivot at the feet that keeps the view level
+		# with the horizon when the barge isn't (see _process)
+		_head = Node3D.new()
+		_head.name = "Head"
+		add_child(_head)
+		_head.add_child(camera)
 		camera.make_current()
 		Settings.changed.connect(func() -> void: camera.fov = Settings.fov())
 		_name_label.visible = false
@@ -180,6 +186,12 @@ func _process(delta: float) -> void:
 	if camera != null:
 		camera.position.y = lerpf(EYE_HEIGHT, 0.45, _knock_k)
 		camera.rotation.z = _knock_k * 0.5
+		# The eye stays level with the horizon while the barge rolls under it:
+		# the scene keeps the deck upright and leans the sea, so the head leans
+		# back by the same amount and it's the deck that's seen to tilt.
+		if _head != null and world != null and world.has_method("horizon_basis"):
+			var lean: Basis = world.horizon_basis()
+			_head.basis = (global_basis.inverse() * lean * global_basis).orthonormalized()
 	if _gun != null:
 		_gun_kick = move_toward(_gun_kick, 0.0, delta * 5.0)
 		_gun.position = _gun.get_meta("rest") + Vector3(0, _gun_kick * 0.05, _gun_kick * 0.14)

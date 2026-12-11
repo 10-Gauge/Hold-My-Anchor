@@ -22,6 +22,16 @@ uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform vec2 sea_offset = vec2(0.0);
 uniform float sea_yaw = 0.0;
 
+// The swell: four long waves, set from Waves.apply so the surface drawn here
+// is the one the hull floats on. One component per swell.
+uniform vec4 swell_kx = vec4(0.0);
+uniform vec4 swell_kz = vec4(0.0);
+uniform vec4 swell_omega = vec4(0.0);
+uniform vec4 swell_phase = vec4(0.0);
+uniform vec4 swell_share = vec4(0.0);
+uniform float swell_amp = 0.0;
+uniform float sea_time = 0.0;
+
 varying vec3 world_pos;
 varying vec2 sea_xz;
 
@@ -64,12 +74,24 @@ float waves(vec2 p, float t) {
 	return h;
 }
 
+float swell(vec2 sea) {
+	vec4 ph = swell_kx * sea.x + swell_kz * sea.y - swell_omega * sea_time + swell_phase;
+	return dot(swell_share, sin(ph)) * swell_amp;
+}
+
+// rise per metre along sea x and sea z
+vec2 swell_slope(vec2 sea) {
+	vec4 ph = swell_kx * sea.x + swell_kz * sea.y - swell_omega * sea_time + swell_phase;
+	vec4 c = swell_share * cos(ph);
+	return vec2(dot(c, swell_kx), dot(c, swell_kz)) * swell_amp;
+}
+
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	sea_xz = to_sea(world_pos.xz);
 	float t = TIME * wave_speed;
 	vec2 p = sea_xz * wave_scale * 10.0;
-	VERTEX.y += waves(p, t) * wave_height;
+	VERTEX.y += waves(p, t) * wave_height + swell(sea_xz);
 }
 
 void fragment() {
@@ -80,7 +102,8 @@ void fragment() {
 	float e = 0.15;
 	float hx = waves(p + vec2(e, 0.0), t) - waves(p - vec2(e, 0.0), t);
 	float hz = waves(p + vec2(0.0, e), t) - waves(p - vec2(0.0, e), t);
-	vec3 n_world = normalize(vec3(-hx * wave_height * 4.0, 1.0, -hz * wave_height * 4.0));
+	vec2 lean = swell_slope(sea_xz);
+	vec3 n_world = normalize(vec3(-hx * wave_height * 4.0 - lean.x, 1.0, -hz * wave_height * 4.0 - lean.y));
 	// small ripples on top
 	float r1 = noise(sea_xz * 3.0 + vec2(t * 0.7, t * 0.4));
 	float r2 = noise(sea_xz * 5.0 - vec2(t * 0.5, t * 0.9));
@@ -111,6 +134,11 @@ void fragment() {
 	float foam_noise = noise(sea_xz * 2.5 + vec2(t * 0.6, -t * 0.4));
 	float foam = 1.0 - smoothstep(0.0, foam_width * (0.6 + foam_noise * 0.8), water_depth);
 	foam *= step(0.35, foam_noise + foam * 0.6);
+	// white horses on the crests once the sea gets up
+	float crest = swell(sea_xz) / max(swell_amp, 0.001);
+	float caps = smoothstep(0.42, 0.85, crest + (foam_noise - 0.5) * 0.5) * smoothstep(0.3, 0.6, swell_amp);
+	caps *= step(0.45, noise(sea_xz * 1.3 + vec2(-t * 0.5, t * 0.3)));
+	foam = max(foam, caps * 0.8);
 	water = mix(water, foam_color.rgb, clamp(foam, 0.0, 1.0) * 0.85);
 
 	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);

@@ -53,6 +53,7 @@ const STRAIN_SNAP_SECONDS := 0.35  # past the breaking load it goes almost at on
 const STRAIN_DRAIN := 0.25         # per second, once it's eased off
 const STRAIN_WARN := 0.6           # the dash starts shouting from here
 const STRAIN_FEEL := 0.15          # seconds the pull is averaged over, so a jolt isn't an overload
+const SWING_SPEED_FREE := 0.5   # m/s: a hanging load moving faster than this is swinging, not snagged
 const STRAIN_KEPT := 0.3           # what's left on the meter after a sling goes
 const SNAP_TRIP_SECONDS := 1.5     # winch cuts out after a sling goes
 const BREAK_FREE_GRACE := 1.5      # the lurch as a load comes out of the mud doesn't count
@@ -61,6 +62,18 @@ const RESPOOL_ROPE := 2.5          # rope out once it's back
 const CABLE_STUB := 1.8            # what's left dangling off the boom
 const WHIP_POINTS := 8
 const WHIP_SECONDS := 2.5
+## Load chart: the crane takes its full rated load out to this radius, and
+## past it only what gives the same turning moment about the mast (so twice
+## as far out, half the load). One entry per counterweight tier.
+const CHART_FULL_RADIUS := [9.0, 11.5, 14.5, 18.0]
+## Counterweight on the tail (kg) and how far behind the mast its middle
+## sits, per tier.
+const CW_KG := [2000.0, 3500.0, 5500.0, 8000.0]
+const CW_ARM := [1.5, 1.7, 1.9, 2.1]
+## the boom's own weight per metre: about balances the standard block at mid reach
+const BOOM_KG_PER_M := 94.0
+const CW_SLAB := 0.3   # thickness of each extra cast slab bolted on behind
+const CW_IRON := Color(0.2, 0.2, 0.22)
 
 var yaw := 0.0
 var boom_length := 8.0
@@ -86,6 +99,15 @@ var sling_limit_kg := INF
 var boom_max := BOOM_MAX
 ## the spreader bar keeps a properly rigged load riding level
 var level_assist := false
+## counterweight tier fitted (0 = the block she came with), see Upgrades
+var counterweight := 0
+## how far the barge is leaning under her loads just now, in degrees (set by
+## the world on every peer), for the dash
+var list_deg := 0.0
+var _cw_root: Node3D
+var _cw_base: Node3D
+var _cw_shown := -1
+var _custom := false
 
 var turret: Node3D
 var hook: RigidBody3D
@@ -212,23 +234,19 @@ func _ready() -> void:
 	_ram = Build.cylinder_mesh(0.09, 1.0, Color(0.75, 0.75, 0.78), 8)
 	turret.add_child(_ram)
 
-	var counterweight := Build.box_mesh(Vector3(1.3, 1.0, 1.0), Color(0.5, 0.5, 0.48))
-	counterweight.position = Vector3(0, MAST_HEIGHT - 0.2, 1.5)
-	turret.add_child(counterweight)
-	var cw_label := Label3D.new()
-	cw_label.text = "2T"
-	cw_label.font_size = 64
-	cw_label.outline_size = 0
-	cw_label.pixel_size = 0.008
-	cw_label.modulate = Color(0.98, 0.78, 0.15)
-	cw_label.position = Vector3(0, MAST_HEIGHT - 0.2, 2.01)
-	turret.add_child(cw_label)
+	_cw_base = _build_counterweight_base()
+	turret.add_child(_cw_base)
+	_cw_root = Node3D.new()
+	_cw_root.name = "Counterweight"
+	turret.add_child(_cw_root)
 	var arm := Build.box_mesh(Vector3(0.35, 0.35, 1.5), steel)
 	arm.position = Vector3(0, MAST_HEIGHT, 0.75)
 	turret.add_child(arm)
 
 	_build_cab(steel, dark)
 	_use_custom_model()
+	_fit_colliders()
+	set_counterweight(counterweight)
 
 	_env.ceiling = global_position.y + 0.8
 	_rope.env = _env
@@ -283,6 +301,148 @@ func _ready() -> void:
 	hook.global_position = tip_global() - Vector3(0, rope_length, 0)
 	_hook_was = hook.global_position
 	_swivel = turret.global_transform.basis.z
+
+
+## The block she comes with: three cast slabs in a cradle on the tail.
+func _build_counterweight_base() -> Node3D:
+	var root := Node3D.new()
+	root.name = "CounterweightBase"
+	var mid := Vector3(0, MAST_HEIGHT - 0.2, 1.5)
+	# cradle: a tray under the slabs and a strap over the top
+	var tray := Build.box_mesh(Vector3(1.42, 0.08, 1.04), Color(0.95, 0.7, 0.12).darkened(0.25))
+	tray.position = mid + Vector3(0, -0.52, 0)
+	root.add_child(tray)
+	for sx: float in [-0.5, 0.5]:
+		var strap := Build.box_mesh(Vector3(0.07, 0.03, 1.04), Color(0.14, 0.14, 0.15))
+		strap.position = mid + Vector3(sx, 0.5, 0)
+		root.add_child(strap)
+	for i in 3:
+		var slab := _cast_slab(0.3)
+		slab.position = mid + Vector3(0, 0, -0.34 + i * 0.34)
+		root.add_child(slab)
+	return root
+
+
+## One cast-iron counterweight slab, 1.3 wide and a metre high, `thick`
+## through (along z), middle at the origin: chamfered corners, a foundry
+## panel on the back, lifting lugs on top.
+func _cast_slab(thick: float) -> Node3D:
+	var slab := Node3D.new()
+	var core := Build.box_mesh(Vector3(1.3, 0.84, thick), CW_IRON, 0.6)
+	slab.add_child(core)
+	# stepped top and bottom, so the stack reads as castings and not one box
+	for sy: float in [-1.0, 1.0]:
+		var cap := Build.box_mesh(Vector3(1.14, 0.08, thick), CW_IRON, 0.6)
+		cap.position.y = sy * 0.46
+		slab.add_child(cap)
+	var panel := Build.box_mesh(Vector3(0.9, 0.5, 0.02), CW_IRON.lightened(0.06), 0.7)
+	panel.position.z = thick * 0.5 + 0.005
+	slab.add_child(panel)
+	for sx: float in [-0.4, 0.4]:
+		var lug := Build.torus_mesh(0.035, 0.07, Color(0.12, 0.12, 0.13), 10)
+		lug.rotation.z = PI / 2
+		lug.position = Vector3(sx, 0.55, 0)
+		slab.add_child(lug)
+	return slab
+
+
+## Fits the counterweight for a tier: the extra slabs go on behind the block
+## she came with, held by two long bolts, with the weight stencilled on the
+## last one. A finished model named crane_counterweight_<tier> replaces the
+## built slabs if there is one.
+func set_counterweight(tier: int) -> void:
+	counterweight = clampi(tier, 0, CW_KG.size() - 1)
+	if _cw_root == null:
+		return
+	var tonnes := int(roundf(counterweight_kg() / 100.0))
+	var key := counterweight * 100000 + tonnes
+	if key == _cw_shown:
+		return
+	_cw_shown = key
+	for c in _cw_root.get_children():
+		_cw_root.remove_child(c)
+		c.queue_free()
+	var model := Props.custom_model("crane_counterweight_%d" % counterweight)
+	if model != null:
+		_cw_root.add_child(model)
+		_cw_base.visible = false
+		return
+	_cw_base.visible = not _custom
+	var back := 2.07 if _custom else 2.03  # behind the block she came with (modelled or built)
+	var mid_y := MAST_HEIGHT - 0.2
+	for i in counterweight:
+		var slab := _cast_slab(CW_SLAB - 0.04)
+		slab.position = Vector3(0, mid_y, back + CW_SLAB * (i + 0.5))
+		_cw_root.add_child(slab)
+	if counterweight > 0:
+		var run := CW_SLAB * counterweight
+		for sx: float in [-0.52, 0.52]:
+			for sy: float in [-0.28, 0.28]:
+				var bolt := Build.cylinder_mesh(0.03, run + 0.16, Color(0.55, 0.55, 0.57), 8)
+				bolt.rotation.x = PI / 2
+				bolt.position = Vector3(sx, mid_y + sy, back + run * 0.5 + 0.02)
+				_cw_root.add_child(bolt)
+				var nut := Build.cylinder_mesh(0.06, 0.05, Color(0.3, 0.3, 0.32), 6)
+				nut.rotation.x = PI / 2
+				nut.position = Vector3(sx, mid_y + sy, back + run + 0.03)
+				_cw_root.add_child(nut)
+		# hazard chevrons along the foot of the last slab
+		for i in 6:
+			var chev := Build.box_mesh(Vector3(0.16, 0.12, 0.015), Color(0.98, 0.78, 0.15) if i % 2 == 0 else Color(0.08, 0.08, 0.08))
+			chev.position = Vector3(-0.45 + i * 0.18, mid_y - 0.34, back + run + 0.005)
+			_cw_root.add_child(chev)
+	if counterweight > 0 or not _custom:
+		var cw_label := Label3D.new()
+		cw_label.text = ("%dT" % int(roundf(tonnes / 10.0))) if tonnes % 10 == 0 else ("%.1fT" % (tonnes / 10.0))
+		cw_label.font_size = 64
+		cw_label.outline_size = 0
+		cw_label.pixel_size = 0.006
+		cw_label.modulate = Color(0.98, 0.78, 0.15)
+		cw_label.position = Vector3(0, mid_y + 0.05, back + CW_SLAB * counterweight + (0.012 if counterweight > 0 else -0.005))
+		_cw_root.add_child(cw_label)
+
+
+func counterweight_kg() -> float:
+	return float(CW_KG[counterweight])
+
+
+## Safe working load at a boom radius (see CHART_FULL_RADIUS).
+func rated_at(radius: float) -> float:
+	var full: float = CHART_FULL_RADIUS[counterweight]
+	return capacity_kg * minf(1.0, full / maxf(radius, 0.1))
+
+
+## Safe working load where the boom is now.
+func rated_kg() -> float:
+	return rated_at(boom_length)
+
+
+## The furthest out the boom can carry `kg`.
+func radius_for(kg: float) -> float:
+	var full: float = CHART_FULL_RADIUS[counterweight]
+	return full * capacity_kg / maxf(kg, 1.0)
+
+
+## What the crane puts on the barge to lean her, as [kg, x, z] weights in
+## the scene's axes: the pull on the hoist rope at the boom tip, the boom's
+## own weight half way along it, and the counterweight out behind. The barge
+## is ballasted for the crane's weight standing at the mast, so the boom and
+## counterweight only count for how far off the mast they are (each is paired
+## with the same weight taken off at the mast).
+func heel_loads() -> Array:
+	var out: Array = []
+	var here := global_position
+	var aft := turret.global_transform.basis.z  # the tail's side of the mast
+	var boom_kg := BOOM_KG_PER_M * boom_length
+	var boom_at := here - aft * (boom_length * 0.5)
+	out.append([boom_kg, boom_at.x, boom_at.z])
+	var cw_at := here + aft * float(CW_ARM[counterweight])
+	out.append([counterweight_kg(), cw_at.x, cw_at.z])
+	out.append([-boom_kg - counterweight_kg(), here.x, here.z])
+	if cable_out <= 0.0:
+		var tip := tip_global()
+		out.append([maxf(tension_kg, 0.0), tip.x, tip.z])
+	return out
 
 
 ## Where the rope meets the hook block (it hangs in line with the rope).
@@ -531,7 +691,34 @@ func _use_custom_model() -> void:
 	turret.add_child(c_turret)
 	model.name = "CraneModel"
 	add_child(model)
+	_custom = true
+	_cw_base.visible = false
 	_apply_turret()
+
+
+## Colliders to match what's drawn: the round plinth and the mast, which the
+## crew and a swinging load both ought to bump into.
+func _fit_colliders() -> void:
+	var base := get_node_or_null("Base") as StaticBody3D
+	if base != null and _custom:
+		# the modelled plinth is a drum a touch over a metre in radius
+		for c in base.get_children():
+			if c is CollisionShape3D:
+				var drum := CylinderShape3D.new()
+				drum.radius = 1.0
+				drum.height = 0.56
+				(c as CollisionShape3D).shape = drum
+		base.position = Vector3(0, 0.28, 0)
+	var mast := StaticBody3D.new()
+	mast.name = "Mast"
+	var shape := CollisionShape3D.new()
+	var column := CylinderShape3D.new()
+	column.radius = 0.42
+	column.height = MAST_HEIGHT - 0.6
+	shape.shape = column
+	mast.add_child(shape)
+	mast.position = Vector3(0, 0.6 + column.height * 0.5, 0)
+	add_child(mast)
 
 
 func _build_cab(steel: Color, dark: Color) -> void:
@@ -848,7 +1035,8 @@ func lift_status() -> Dictionary:
 	var free_at: float = consts.get("FREE_AT", 0.35)
 	var slings: int = maxi(s.get("rigged").size(), 1)
 	var sling_cap: float = s.call("sling_limit_kg", slings)
-	var limit := minf(capacity_kg, sling_cap)
+	var rated := rated_kg()
+	var limit := minf(rated, sling_cap)
 	var need: float = s.call("required_pull_kg")
 	var dry: float = s.get("dry_mass")
 	var buried: bool = s.get("buried")
@@ -881,6 +1069,12 @@ func lift_status() -> Dictionary:
 	elif buried and need > capacity_kg:
 		_say(out, 2, "TOO STUCK\nneeds %.1f t: dig more" % (need / 1000.0),
 			"Takes %.1f t to pull free, crane\nmanages %.1f t. Dig more mud away." % [need / 1000.0, capacity_kg / 1000.0])
+	elif dry > rated:
+		_say(out, 2, "TOO FAR OUT\n%.1f t at %.0f m, takes %.1f t" % [dry / 1000.0, boom_length, rated / 1000.0],
+			"Off the load chart: at %.0f m she lifts %.1f t.\nBoom in to %.0f m, or fit a heavier counterweight." % [boom_length, rated / 1000.0, floorf(radius_for(dry))])
+	elif buried and need > rated:
+		_say(out, 2, "TOO FAR OUT\nneeds %.1f t, %.1f t at %.0f m" % [need / 1000.0, rated / 1000.0, boom_length],
+			"Takes %.1f t to pull free, and at %.0f m she\nmanages %.1f t. Dig more, boom in, or fit a heavier counterweight." % [need / 1000.0, boom_length, rated / 1000.0])
 	elif not buried and need > limit and dry <= limit:
 		_say(out, 1, "FULL OF MUD\nhold still, let it drain", "Too heavy with the mud inside.\nHold still and let it drain.")
 	elif need > sling_cap and needed > max_slings:
@@ -899,6 +1093,17 @@ func lift_status() -> Dictionary:
 		out["text"] = "READY\nhold R to pull free"
 	else:
 		out["text"] = "LIFTING %.1f t\n%s" % [tension_kg / 1000.0, "mud draining" if float(s.get("slop_kg")) > 1.0 else "steady"]
+	if absf(list_deg) >= BargeMotion.LIST_CAUTION:
+		var bad := absf(list_deg) >= BargeMotion.LIST_WARN
+		var lvl := 2 if bad else 1
+		var said: String = out["fix"]
+		var note := "Barge listing %.0f°: swing it inboard or fit a heavier counterweight." % absf(list_deg)
+		if int(out["level"]) < lvl:
+			_say(out, lvl, "BARGE LISTING %.0f°\nswing it inboard" % absf(list_deg), note)
+			if not said.is_empty():
+				out["fix"] = "%s\n%s" % [note, said]
+		elif said.is_empty():
+			out["fix"] = note
 	out["strain"] = strain
 	if strain > 0.03:
 		var sling := weak_link() == "sling"
@@ -1000,17 +1205,27 @@ func server_step(delta: float) -> void:
 		return
 
 	yaw = wrapf(yaw + inp.x * SWING_SPEED * delta, -PI, PI)
-	boom_length = clampf(boom_length + inp.y * BOOM_SPEED * delta, BOOM_MIN, boom_max)
+	var boom_in := inp.y
+	if boom_in > 0.0 and attached != null and _felt_kg > rated_at(boom_length + 0.25):
+		# the load moment limiter: she won't boom out past the chart with this on
+		boom_in = 0.0
+	boom_length = clampf(boom_length + boom_in * BOOM_SPEED * delta, BOOM_MIN, boom_max)
 
 	var reel := inp.z  # +1 raises the hook, -1 lowers it
 	if _trip_t > 0.0:
 		_trip_t -= delta
 		reel = minf(reel, 0.0)
-	var pulling := reel > 0.0
-	stalled = pulling and tension_kg > minf(capacity_kg, sling_limit_kg)
+	# wound right up, there's nothing left for the winch to pull
+	var pulling := reel > 0.0 and rope_length > ROPE_MIN + 0.01
+	stalled = pulling and tension_kg > minf(rated_kg(), sling_limit_kg)
 	if stalled:
-		# past the working load it only creeps, and the gear starts to suffer
-		reel = _strain_creep() if snap_enabled else 0.0
+		if tension_kg > minf(capacity_kg, sling_limit_kg):
+			# past the working load it only creeps, and the gear starts to suffer
+			reel = _strain_creep() if snap_enabled else 0.0
+		else:
+			# inside what the gear takes but off the load chart this far out:
+			# the limiter just holds the winch
+			reel = 0.0
 	rope_length = clampf(rope_length - reel * winch_speed * delta, ROPE_MIN, ROPE_MAX)
 
 	_apply_turret()
@@ -1065,9 +1280,13 @@ func _step_strain(delta: float, pulling: bool) -> void:
 	# a load still pouring mud is over the odds through no fault of the
 	# operator's: the stall's enough, it doesn't wear the gear
 	var draining := attached != null and "slop_kg" in attached and float(attached.get("slop_kg")) > 1.0
+	# nor does a load the gear's good for, swinging about: only its weight, or a
+	# snag, counts against it
+	var swinging := attached != null and not attached.freeze and attached.linear_velocity.length() > SWING_SPEED_FREE \
+		and attached.mass <= minf(capacity_kg, sling_limit_kg)
 	var over := _overload(_felt_kg)
 	var worst := maxf(over.x, over.y)
-	if not snap_enabled or attached == null or _grace_t > 0.0 or draining or not pulling or worst <= 0.0:
+	if not snap_enabled or attached == null or _grace_t > 0.0 or draining or swinging or not pulling or worst <= 0.0:
 		strain = move_toward(strain, 0.0, STRAIN_DRAIN * delta)
 		return
 	if worst >= 1.0:

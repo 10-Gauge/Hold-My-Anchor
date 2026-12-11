@@ -17,6 +17,9 @@ var _money_before := 0
 var _find_index := -1
 var _step := 0
 var _digs := 0
+var _sea_roll := 0.0
+var _sea_pitch := 0.0
+var _sea_heave := 0.0
 
 
 func _log(msg: String) -> void:
@@ -420,6 +423,11 @@ func _physics_process(delta: float) -> void:
 ## Sail to another spot and back. Half-dug salvage left behind should be
 ## waiting when the barge comes home.
 func _sail_phase() -> void:
+	if world.sailing():
+		# she should be riding the swell the whole way
+		_sea_heave = maxf(_sea_heave, absf(world.attitude.x))
+		_sea_pitch = maxf(_sea_pitch, absf(world.attitude.y))
+		_sea_roll = maxf(_sea_roll, absf(world.attitude.z))
 	match _step:
 		0:
 			var s0 = world.salvage[0]
@@ -492,6 +500,10 @@ func _sail_phase() -> void:
 				var bin_err := _check_rig_bin()
 				if not bin_err.is_empty():
 					_finish(false, bin_err)
+					return
+				var sea_err := _check_sea()
+				if not sea_err.is_empty():
+					_finish(false, sea_err)
 					return
 				if world.ramp_down:
 					_finish(false, "ramp should be up after sailing")
@@ -663,6 +675,61 @@ func _check_town() -> String:
 	world._apply_town()
 	world.money = cash
 	_log("town projects funded, chandlery discount on, bell tower waits for the bell, rope plays the ending")
+	return ""
+
+
+## The swell, the floating barge and the crane's load chart: she moved on the
+## sea on the way here without being thrown about, a load over the side lists
+## her, and more counterweight both takes the list off and carries the full
+## load further out.
+func _check_sea() -> String:
+	if _sea_heave < 0.01 or _sea_roll < 0.001 or _sea_pitch < 0.001:
+		return "barge never moved on the swell under way (heave %.3f m, pitch %.4f, roll %.4f rad)" % [_sea_heave, _sea_pitch, _sea_roll]
+	if _sea_roll > BargeMotion.ROLL_LIMIT or _sea_pitch > BargeMotion.PITCH_LIMIT or _sea_heave > BargeMotion.HEAVE_LIMIT:
+		return "barge thrown about under way (heave %.2f m, pitch %.1f°, roll %.1f°)" % [_sea_heave, rad_to_deg(_sea_pitch), rad_to_deg(_sea_roll)]
+	var here := Vector2(12.0, -30.0)
+	if Waves.height(here, 100.0, 0.0) != 0.0 or absf(Waves.height(here, 100.0, 0.3)) > 0.3 \
+			or is_equal_approx(Waves.height(here, 100.0, 0.3), Waves.height(here, 101.5, 0.3)):
+		return "swell isn't a moving sea of the amplitude asked for"
+	if Waves.shoaling(world.LOW_WATER) != 0.0 or Waves.shoaling(world.HIGH_WATER) < 0.999:
+		return "swell should die on the mud and run full at high water"
+	if Upgrades.max_level("counterweight") != 3:
+		return "counterweight should come in three tiers"
+	var crane = world.crane
+	var was := [crane.counterweight, crane.yaw, crane.boom_length, crane.tension_kg]
+	var cap: float = crane.capacity_kg
+	var err := ""
+	crane.set_counterweight(0)
+	if not is_equal_approx(crane.rated_at(8.0), cap) or crane.rated_at(12.0) > cap * 0.8:
+		err = "load chart: full load at 8 m and well under it at 12 m, got %.0f and %.0f of %.0f kg" % [crane.rated_at(8.0), crane.rated_at(12.0), cap]
+	crane.set_counterweight(3)
+	if err.is_empty() and not is_equal_approx(crane.rated_at(12.0), cap):
+		err = "heaviest counterweight should carry the full load at 12 m (%.0f of %.0f kg)" % [crane.rated_at(12.0), cap]
+	# two tonnes hung nine metres out over the side, on a flat sea
+	crane.yaw = PI / 2
+	crane.boom_length = 9.0
+	crane._apply_turret()
+	crane.tension_kg = 2000.0
+	var lists: Array[float] = []
+	for tier in [0, 3]:
+		crane.set_counterweight(tier)
+		var m := BargeMotion.new()
+		for i in 1800:
+			m.step(1.0 / 60.0, 16.0, Vector2.ZERO, 0.0, 0.0, 0.0, crane.heel_loads())
+		lists.append(absf(rad_to_deg(m.roll)))
+	crane.set_counterweight(int(was[0]))
+	crane.yaw = was[1]
+	crane.boom_length = was[2]
+	crane.tension_kg = was[3]
+	crane._apply_turret()
+	if not err.is_empty():
+		return err
+	if lists[0] < 1.0 or lists[0] > 4.0:
+		return "2 t over the side should list her a visible couple of degrees, got %.2f°" % lists[0]
+	if lists[1] > lists[0] - 0.5:
+		return "heaviest counterweight should take the list off (%.2f° against %.2f°)" % [lists[1], lists[0]]
+	_log("rode the swell under way (heave %.2f m, pitch %.1f°, roll %.1f°); 2 t over the side lists her %.1f°, %.1f° with the heaviest counterweight" % [
+		_sea_heave, rad_to_deg(_sea_pitch), rad_to_deg(_sea_roll), lists[0], lists[1]])
 	return ""
 
 
