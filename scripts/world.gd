@@ -364,6 +364,7 @@ func _ready() -> void:
 	crane.name = "Crane"
 	crane.position = CRANE_POS
 	add_child(crane)
+	crane.floor_at = rope_floor
 	weather = WeatherScript.new()
 	weather.name = "Weather"
 	weather.world = self
@@ -2045,6 +2046,16 @@ var _field_dirty := false
 
 func dig_field() -> DigField:
 	return scenery.dig_field if scenery != null else null
+
+
+## What slack crane rope and rigging come down on under a point: the deck if
+## it's over the barge and not already below it, otherwise the mud.
+func rope_floor(p: Vector3) -> float:
+	if p.y > DECK_Y - 0.6 and absf(p.x) < BARGE_SIZE.x * 0.5 and p.z > -BARGE_SIZE.z * 0.5 \
+			and p.z < BARGE_SIZE.z * 0.5 + _deck_extra:
+		return DECK_Y
+	var f := dig_field()
+	return f.height_at(p) if f != null else 0.0
 
 
 ## Host, every tick: shapes the mud round anything newly buried and keeps the

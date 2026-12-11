@@ -8,6 +8,15 @@ extends Node3D
 ## The rope is a one-sided spring that only pulls when taut. Spring and
 ## damping are scaled by the mass on the end, so an empty hook and a hanging
 ## car both behave without the solver blowing up.
+##
+## That spring is all the load ever feels. The rope you see is a RopeSim as
+## long as what's paid out: lower the hook onto something and keep going and
+## the spare piles up on the ground, the block falls over, and the hook and
+## its slings come down on the load. Every peer works that out for itself
+## from the same boom, hook and rope length, so none of it goes over the wire.
+
+const RopeSim := preload("res://scripts/rope_sim.gd")
+const RopeEnv := preload("res://scripts/rope_env.gd")
 
 const MAST_HEIGHT := 6.0
 const BOOM_MIN := 4.0
@@ -24,6 +33,13 @@ const MAX_STRETCH := 1.5
 const HOOK_MASS := 60.0
 const HOOK_TOP := 0.95  # rope end above the hook's throat
 const INPUT_TIMEOUT_MS := 300
+const ROPE_SEG := 0.3     # between points of the hoist rope
+const ROPE_POINTS := 56
+const ROPE_RADIUS := 0.035
+const HOOK_REST := 0.2    # how high the hook's throat sits when it's let down onto something
+# the hook block's own size, off crane_hook.glb, for sitting it on the ground
+const HOOK_LOW := Vector3(-0.19, -0.085, -0.215)
+const HOOK_HIGH := Vector3(0.23, 0.95, 0.215)
 
 var yaw := 0.0
 var boom_length := 8.0
@@ -46,13 +62,32 @@ var level_assist := false
 var turret: Node3D
 var hook: RigidBody3D
 
+## Vector3 -> float, set by the world: how high the ground or deck is under a
+## point, for slack rope and rigging to land on.
+var floor_at: Callable:
+	set(v):
+		floor_at = v
+		_env.floor_at = v
+
 var _boom_mesh: MeshInstance3D
 var _boom_tip: Node3D
 var _ram: MeshInstance3D
 var _c_booms: Array[Node3D] = []   # custom model: Boom2..Boom5, then Tip
 var _c_boom_z: Array[float] = []
-var _rope_mesh: MeshInstance3D
+var _env: RopeEnv = RopeEnv.new()
+var _rope: RopeSim = RopeSim.new()
+var _rope_draw: MultiMeshInstance3D
+## how much of the rope's length the block is taking up (the rope is
+## measured to the top of an empty block, but to the hook itself once rigged)
+var _block_take := 0.0
+var _block_set := false
 var _hook_visual: Node3D
+var _swivel := Vector3.BACK
+var _lie := Vector3.RIGHT
+var _tilt := 0.0
+var _hook_was := Vector3.ZERO
+var _hook_speed := 0.0
+var _hook_fall := Vector3.ZERO
 var _sticks: Array[Node3D] = []
 var _needles: Array[Node3D] = []
 var _stall_lamp_mat: StandardMaterial3D
@@ -158,10 +193,33 @@ func _ready() -> void:
 	_build_cab(steel, dark)
 	_use_custom_model()
 
-	_rope_mesh = Build.cylinder_mesh(0.035, 1.0, Color(0.15, 0.13, 0.1))
-	_rope_mesh.top_level = true
-	add_child(_rope_mesh)
+	_env.ceiling = global_position.y + 0.8
+	_rope.env = _env
+	_rope.setup(ROPE_POINTS)
+	_rope.seg = ROPE_SEG
+	_rope.radius = ROPE_RADIUS
+	_rope.coil = 6.0
+	_rope.stack = 1.5
+	var strand := CylinderMesh.new()
+	strand.top_radius = ROPE_RADIUS
+	strand.bottom_radius = ROPE_RADIUS
+	strand.height = 1.0
+	strand.radial_segments = 6
+	strand.rings = 1
+	var spans := MultiMesh.new()
+	spans.transform_format = MultiMesh.TRANSFORM_3D
+	spans.mesh = strand
+	spans.instance_count = ROPE_POINTS
+	spans.visible_instance_count = 0
+	_rope_draw = MultiMeshInstance3D.new()
+	_rope_draw.multimesh = spans
+	_rope_draw.material_override = Build.mat(Color(0.15, 0.13, 0.1))
+	_rope_draw.custom_aabb = AABB(Vector3.ONE * -200.0, Vector3.ONE * 400.0)
+	_rope_draw.top_level = true
+	add_child(_rope_draw)
+	_rope_draw.global_transform = Transform3D.IDENTITY
 	_rigging = Rigging.new()
+	_rigging.use_env(_env)
 	add_child(_rigging)
 
 	hook = RigidBody3D.new()
@@ -185,6 +243,8 @@ func _ready() -> void:
 
 	_apply_turret()
 	hook.global_position = tip_global() - Vector3(0, rope_length, 0)
+	_hook_was = hook.global_position
+	_swivel = turret.global_transform.basis.z
 
 
 ## Where the rope meets the hook block (it hangs in line with the rope).
@@ -197,16 +257,67 @@ func _rope_dir() -> Vector3:
 	return d.normalized() if d.length() > 0.01 else Vector3.UP
 
 
-## Lines the hook block up with the rope so it leans as it swings.
-func _orient_hook() -> void:
+## Lines the hook block up with the rope so it leans as it swings, turns it
+## on its swivel so the slings fan out square to it, and with the rope slack
+## lets it fall over and lie on whatever it's been set down on.
+func _orient_hook(delta: float, pts: Array, slack: float) -> void:
+	var facing := turret.global_transform.basis.z
+	var slung := attached != null and pts.size() >= 2
+	if slung:
+		facing = Rigging.long_way(pts)
+		if facing.dot(_swivel) < 0.0:
+			facing = -facing
+	_swivel = _swivel.lerp(facing, 1.0 - exp(-8.0 * delta))
+	_swivel = _swivel.normalized() if _swivel.length_squared() > 0.01 else facing
+
+	var at := hook.global_position
+	if _tilt < 0.05:
+		# which way it'll topple: side on to the swivel, and away from the load
+		var over := _swivel.cross(Vector3.UP)
+		over.y = 0.0
+		_lie = over.normalized() if over.length_squared() > 0.01 else turret.global_transform.basis.x
+		if attached != null and _lie.dot(at - attached.global_position) < 0.0:
+			_lie = -_lie
+	# on a single eye the hook's held through it, and stays up
+	var loose := attached == null or slung
+	_tilt = lerpf(_tilt, _tilt_wanted(slack) if loose else 0.0, 1.0 - exp(-5.0 * delta))
+
 	var y := _rope_dir()
-	var fwd := turret.global_transform.basis.z
-	var x := y.cross(fwd)
-	if x.length() < 0.01:
-		x = Vector3.RIGHT
+	if _tilt > 0.001:
+		y = (y * cos(_tilt) + _lie * sin(_tilt)).normalized()
+	var x := y.cross(_swivel)
+	if x.length_squared() < 0.0001:
+		x = y.cross(Vector3.UP)
 	x = x.normalized()
-	var z := x.cross(y).normalized()
-	_hook_visual.global_transform = Transform3D(Basis(x, y, z), hook.global_position)
+	var b := Basis(x, y, x.cross(y).normalized())
+	# the body's collision ball is up in the block, not round the hook, so
+	# set down it has to be sat on its own steel: lifted out of whatever a
+	# corner's gone into, and let down as it rolls over
+	var sat := clampf(slack / 0.15, 0.0, 1.0)
+	if loose and sat > 0.0 and at.y + HOOK_LOW.y < _env.ceiling:
+		var room := INF
+		for i in 8:
+			var corner := at + b * Vector3(
+				HOOK_LOW.x if (i & 1) == 0 else HOOK_HIGH.x,
+				HOOK_LOW.y if (i & 2) == 0 else HOOK_HIGH.y,
+				HOOK_LOW.z if (i & 4) == 0 else HOOK_HIGH.z)
+			room = minf(room, corner.y - _env.support_y(corner))
+		if room < 0.0:
+			at.y -= room * sat
+		else:
+			at.y -= minf(room, 0.3) * sat * clampf(_tilt / 0.5, 0.0, 1.0)
+	_hook_visual.global_transform = Transform3D(b, at)
+
+
+## How far over the block wants to be lying, in radians from upright.
+func _tilt_wanted(slack: float) -> float:
+	if slack < 0.05 or _hook_speed > 0.6:
+		return 0.0
+	# only once it's down on something
+	var at := hook.global_position
+	if at.y - _env.support_y(at) > 0.45:
+		return 0.0
+	return clampf(slack / 0.5, 0.0, 1.0) * 1.45
 
 
 ## A proper crane hook: a yellow sheave block with the rope going over its
@@ -716,6 +827,7 @@ func reset_hook() -> void:
 	_apply_turret()
 	hook.global_position = tip_global() - Vector3(0, rope_length + HOOK_TOP - 0.1, 0)
 	hook.linear_velocity = Vector3.ZERO
+	_hook_fall = Vector3.ZERO
 
 
 func tip_global() -> Vector3:
@@ -779,10 +891,11 @@ func server_step(delta: float) -> void:
 	rope_length = clampf(rope_length - reel * winch_speed * delta, ROPE_MIN, ROPE_MAX)
 
 	_apply_turret()
-	_apply_rope()
+	_update_env()
+	_apply_rope(delta)
 
 
-func _apply_rope() -> void:
+func _apply_rope(delta: float) -> void:
 	var tip := tip_global()
 	var body: RigidBody3D
 	var point: Vector3
@@ -793,7 +906,7 @@ func _apply_rope() -> void:
 		pulls = attached.call("rig_points_global")
 		if pulls.is_empty():
 			pulls = [point]
-		hook.global_position = point
+		hook.global_position = _settle_hook(point, pulls, tip, delta)
 	else:
 		body = hook
 		point = hook_top()
@@ -840,11 +953,83 @@ func _hold_level(body: RigidBody3D) -> void:
 	body.apply_torque(axis * m * 18.0 - body.angular_velocity * m * 5.0)
 
 
-func _update_slings() -> void:
-	var eyes: Array = []
-	if attached != null and attached.has_method("rig_eyes_global"):
-		eyes = attached.call("rig_eyes_global")
-	_rigging.string_up(_hook_visual.global_transform, eyes, max_slings > 2, level_assist)
+## Where the hook is while it's rigged to a load. `apex` is where the slings
+## hold it when the rope is tight, and where the rope pulls from whatever the
+## hook does. Give it slack and the hook comes down as far as the rope lets
+## it, onto the load or the ground, with the slings going loose; reel in and
+## the rope picks it back up to the apex before any weight comes on.
+func _settle_hook(apex: Vector3, pulls: Array, tip: Vector3, delta: float) -> Vector3:
+	var h := hook.global_position
+	if pulls.size() < 2 or h.distance_squared_to(apex) > 36.0:
+		# a bare hook is through the eye itself
+		_hook_fall = Vector3.ZERO
+		return apex
+	if tip.distance_to(apex) >= rope_length:
+		_hook_fall = Vector3.ZERO
+		return h.move_toward(apex, 8.0 * delta)
+	var was := h
+	_hook_fall.y -= 9.8 * delta
+	h += _hook_fall * delta
+	for it in 3:
+		for p: Vector3 in pulls:
+			var reach := apex.distance_to(p)
+			var d := h - p
+			if d.length_squared() > reach * reach:
+				h = p + d.normalized() * reach
+		var from_tip := h - tip
+		if from_tip.length_squared() > rope_length * rope_length:
+			h = tip + from_tip.normalized() * rope_length
+		var fy := _env.support_y(h) + HOOK_REST
+		if h.y < fy:
+			h.y = fy
+		if _env.box_on:
+			# beside the load, not in its flank: the block's ball needs the
+			# room when it's let go
+			var out := _env.push_out(h, 0.35)
+			if _env.hit and out.y <= h.y + 0.001:
+				h = out
+	_hook_fall = (h - was) / maxf(delta, 0.0001) * 0.9
+	return h
+
+
+## What slack rope and rigging can land on besides the ground: the load.
+func _update_env() -> void:
+	_env.ceiling = global_position.y + 0.8
+	_env.box_on = false
+	if attached == null or not ("size" in attached and "center_y" in attached):
+		return
+	var size: Vector3 = attached.get("size")
+	var centre_y: float = attached.get("center_y")
+	_env.set_box(attached.global_transform, Vector3(0, centre_y, 0), size * 0.5)
+	_env.ceiling = maxf(_env.ceiling, attached.global_position.y + size.length() + 1.0)
+
+
+## One span of the hoist rope, as a transform for a metre of cylinder.
+func _span_xf(a: Vector3, b: Vector3) -> Transform3D:
+	var d := b - a
+	var dist := d.length()
+	if dist < 0.0005:
+		return Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), a)
+	var y := d / dist
+	var x := y.cross(Vector3.RIGHT)
+	if x.length_squared() < 0.01:
+		x = y.cross(Vector3.FORWARD)
+	x = x.normalized()
+	# a touch over length, so there's no daylight at the bends
+	return Transform3D(Basis(x, y * (dist + ROPE_RADIUS), x.cross(y)), (a + b) * 0.5)
+
+
+func _draw_rope(a: Vector3, b: Vector3) -> void:
+	var mm := _rope_draw.multimesh
+	if _rope.taut or _rope.count < 3:
+		mm.set_instance_transform(0, _span_xf(a, b))
+		mm.visible_instance_count = 1
+		return
+	var at := _rope.pos
+	var spans := _rope.count - 1
+	for i in spans:
+		mm.set_instance_transform(i, _span_xf(at[i], at[i + 1]))
+	mm.visible_instance_count = spans
 
 
 func _apply_turret() -> void:
@@ -883,8 +1068,37 @@ func _process(delta: float) -> void:
 		yaw = lerp_angle(yaw, _net_yaw, t)
 		boom_length = lerpf(boom_length, _net_boom, t)
 		_apply_turret()
-	var top := hook_top()
-	Build.stretch_between(_rope_mesh, tip_global(), top)
-	_orient_hook()
+	var tip := tip_global()
+	_update_env()
+	var pts: Array = []
+	var eyes: Array = []
+	var apex := Vector3.INF
+	# rope left over once it's reached the hook
+	var slack := rope_length - tip.distance_to(hook_top())
+	if attached != null and attached.has_method("rig_eyes_global"):
+		pts = attached.call("rig_points_global")
+		eyes = attached.call("rig_eyes_global")
+		var held: Vector3 = attached.call("hook_position_global")
+		if not multiplayer.is_server() and tip.distance_to(held) >= rope_length - 0.1 \
+				and hook.global_position.distance_squared_to(held) < 0.0625:
+			# hook and load arrive separately; with the rope tight they're one thing
+			hook.global_position = held
+		slack = rope_length - tip.distance_to(hook.global_position)
+		if slack > 0.02:
+			apex = held
+	var moved := hook.global_position.distance_to(_hook_was) / maxf(delta, 0.0001)
+	_hook_was = hook.global_position
+	_hook_speed = lerpf(_hook_speed, moved, 0.3)
+	_orient_hook(delta, pts, slack)
+
+	# easing the block's share of the length in and out keeps the rope from
+	# jumping the moment a load goes on or comes off
+	var take := HOOK_TOP if attached != null else 0.0
+	_block_take = move_toward(_block_take, take, 2.5 * delta) if _block_set else take
+	_block_set = true
+	var top := _hook_visual.global_transform * Vector3(0, HOOK_TOP, 0)
+	_rope.pay_out(maxf(rope_length - _block_take, 0.1))
+	_rope.step(top, tip, clampf(delta, 1.0 / 240.0, 1.0 / 30.0))
+	_draw_rope(top, tip)
 	_animate_cab(delta)
-	_update_slings()
+	_rigging.string_up(_hook_visual.global_transform, eyes, max_slings > 2, level_assist, apex, delta)
