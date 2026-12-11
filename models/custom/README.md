@@ -142,3 +142,13 @@ Buildings for `town_scene.gd`. Every one faces -x with its origin at the middle 
 | `town_office_closed.glb`, `town_office_open.glb` | Harbour master's office and clock tower | 7 x 6, vane 15.2 | Clock hole: middle 8.8 up, radius 1.33, 0.36 deep, outer edge at x -1.7. Stopped gears show until the clock covers them |
 | `town_belltower_closed.glb`, `town_belltower_open.glb` | Bell tower: a stump in scaffolding, then the finished tower | 4.4 x 4.4 (scaffolding 5.7, ladder to x -3.4), vane 20.2 | Belfry floor 10.1, beam middle 13.7, hang the bell from 13.5 |
 | `town_projects_board.glb` | Town Projects noticeboard, lettering included | 5.2 wide between posts, 4.2 | Eight bays for 1.1 x 0.85 plaques at x -0.12, y 2.05 and 1.05, z -1.8, -0.6, 0.6, 1.8 |
+
+### Tools on the sailors
+
+The bought tools as the crew carry them, picked by tier in `props.gd`.
+
+| file | what | origin |
+|---|---|---|
+| held_shovel_1 to 3 | Sharpened spade, steel spade, water jet lance | tip of the blade or nozzle, handle going up +y, 1.33 to 1.39 m long |
+| worn_bag_1 to 3 | Duffel, fish crate, barrow, for the sailor's back | middle of the back panel |
+| worn_rake_1, worn_rake_2 | Magnet rakes, slung across the back | middle of the handle |
