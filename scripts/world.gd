@@ -72,7 +72,8 @@ const VAULT_WAGES := 50000
 ## Bumped whenever all the prices are rescaled, so older saves can catch up.
 const PRICE_ERA := 2
 const FREE_FUEL := 250.0  # the dock never leaves a broke crew stranded
-const HELM_STAND := Vector3(-2.9, DECK_Y + 0.1, -1.62)  # where the helmsman stands, behind the wheel
+const HELM_STOOL := 0.42  # height of the step stool behind the wheel: the crew are too short to see over it
+const HELM_STAND := Vector3(-2.9, DECK_Y + HELM_STOOL + 0.02, -1.62)  # where the helmsman stands, on the stool behind the wheel
 const LEVER_POS := Vector3(4.35, DECK_Y, 2.25)  # ramp lever, by the starboard gangway
 const LEVER_REACH := 1.6
 const RAMP_SPEED := 0.9  # rad/s
@@ -392,6 +393,11 @@ func _ready() -> void:
 	_fuel_gauges.append(_build_fuel_gauge(Vector3(-2.25, DECK_Y + 1.17, -0.62), PI, 0.15))
 	add_child(_wheel)
 	add_child(Build.static_collider(Vector3(0.34, 1.0, 0.34), WHEEL_POS + Vector3(0, 0.5, 0), "WheelCollider"))
+	var stool := Props.step_stool(HELM_STOOL)
+	stool.name = "HelmStool"
+	stool.position = Vector3(HELM_STAND.x, DECK_Y, HELM_STAND.z)
+	add_child(stool)
+	add_child(Build.static_collider(Vector3(0.6, HELM_STOOL, 0.46), Vector3(HELM_STAND.x, DECK_Y + HELM_STOOL * 0.5, HELM_STAND.z), "HelmStoolCollider"))
 	_build_ramp_lever()
 	stash_crate = StashCrate.new()
 	stash_crate.name = "StashCrate"

@@ -46,6 +46,34 @@ static func crate(size: float = 0.8, color: Color = WOOD) -> Node3D:
 	return n
 
 
+## A battered wooden step stool, top at the given height, for the helmsman.
+static func step_stool(height: float = 0.42) -> Node3D:
+	var n := Node3D.new()
+	var top_t := 0.06
+	var top := Build.box_mesh(Vector3(0.62, top_t, 0.48), WOOD)
+	top.position.y = height - top_t * 0.5
+	n.add_child(top)
+	# grip slot worn dark in the middle of the top
+	var slot := Build.box_mesh(Vector3(0.2, 0.012, 0.06), WOOD_DARK.darkened(0.4))
+	slot.position.y = height + 0.002
+	n.add_child(slot)
+	var leg_h := height - top_t
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			var leg := Build.box_mesh(Vector3(0.06, leg_h, 0.06), WOOD_DARK)
+			# splayed out a touch at the feet
+			leg.position = Vector3(sx * 0.25, leg_h * 0.5, sz * 0.18)
+			leg.rotation = Vector3(sz * 0.08, 0.0, -sx * 0.08)
+			n.add_child(leg)
+		var rail := Build.box_mesh(Vector3(0.05, 0.05, 0.38), WOOD_DARK)
+		rail.position = Vector3(sx * 0.25, leg_h * 0.35, 0.0)
+		n.add_child(rail)
+	var front := Build.box_mesh(Vector3(0.5, 0.05, 0.05), WOOD_DARK)
+	front.position = Vector3(0.0, leg_h * 0.35, 0.2)
+	n.add_child(front)
+	return n
+
+
 static func tire(radius: float = 0.45) -> Node3D:
 	# a real scanned tyre, laid flat (the model stands on its tread)
 	var n := Node3D.new()
