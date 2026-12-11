@@ -528,14 +528,14 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 	go_lamp.position = Vector3(-0.56, 1.04, -0.52)
 	cab.add_child(go_lamp)
 	# little green screen above the dials saying what's going on with the lift
-	var bezel_box := Build.box_mesh(Vector3(0.38, 0.1, 0.03), Color(0.08, 0.08, 0.08))
-	bezel_box.position = Vector3(0, 1.13, -0.64)
+	var bezel_box := Build.box_mesh(Vector3(0.56, 0.16, 0.03), Color(0.08, 0.08, 0.08))
+	bezel_box.position = Vector3(0, 1.22, -0.66)
 	bezel_box.rotation.x = -0.25
 	cab.add_child(bezel_box)
 	_screen = Label3D.new()
 	_screen.font_size = 30
 	_screen.outline_size = 0
-	_screen.pixel_size = 0.00105
+	_screen.pixel_size = 0.0012
 	_screen.modulate = Color(0.45, 1.0, 0.5)
 	_screen.shaded = false
 	_screen.position = bezel_box.position + Vector3(0, 0, 0.018)
@@ -582,7 +582,8 @@ func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
 	cab_light.omni_range = 2.2
 	cab_light.position = Vector3(0, 1.85, 0)
 	cab.add_child(cab_light)
-	var keep: Array = [lamp, go_lamp, bezel_box, _screen]
+	# the modelled cab has its own screen surround
+	var keep: Array = [lamp, go_lamp, _screen]
 	keep.append_array(_dial_tags)
 	_use_custom_cab(cab, first, keep)
 
