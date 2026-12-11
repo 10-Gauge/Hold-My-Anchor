@@ -590,7 +590,7 @@ func refresh_visuals() -> void:
 	# starts digging there
 	var want_tell := active and buried and kind != "whale" and dig < 0.05
 	if want_tell and _tell == null:
-		_tell = _make_tell()
+		_tell = make_tell()
 		add_child(_tell)
 	if _tell != null:
 		_tell.visible = want_tell
@@ -611,7 +611,8 @@ func lid() -> Array:
 
 
 ## A bent rusty bar, a bit of the wreck poking up through the mud.
-func _make_tell() -> Node3D:
+## The rusty bar sticking up out of the mud over something buried.
+static func make_tell() -> Node3D:
 	var n := Node3D.new()
 	n.name = "Tell"
 	var rust := Color(0.66, 0.3, 0.12)
