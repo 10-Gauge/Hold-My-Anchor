@@ -7,6 +7,8 @@ extends Node3D
 
 const DECK_Y := 2.0
 const BARGE_SIZE := Vector3(10.0, 2.0, 16.0)
+const RAMP_GAP_X := 3.0       # matches the excavator's bow ramp
+const RAMP_GAP_HALF := 1.5
 const HULL_RED := Color(0.62, 0.2, 0.14)
 const HULL_DARK := Color(0.2, 0.17, 0.16)
 const DECK_WOOD := Color(0.5, 0.4, 0.3)
@@ -502,9 +504,17 @@ func set_extension(extra: float) -> void:
 	var rail_col := Color(0.85, 0.8, 0.68)
 	_rail_run(ext, Vector3(-hx + 0.1, 0, z0 - 0.1), Vector3(-hx + 0.1, 0, z1 - 0.1), rail_col)
 	_rail_run(ext, Vector3(hx - 0.1, 0, z0 - 0.1), Vector3(hx - 0.1, 0, z1 - 0.1), rail_col)
-	_rail_run(ext, Vector3(-hx + 0.1, 0, z1 - 0.1), Vector3(hx - 0.1, 0, z1 - 0.1), rail_col)
+	# the bow rail leaves a gap for the excavator ramp; the ramp (or a chain,
+	# before there's a digger aboard) closes it
+	var gap_a := RAMP_GAP_X - RAMP_GAP_HALF
+	var gap_b := RAMP_GAP_X + RAMP_GAP_HALF
+	_rail_run(ext, Vector3(-hx + 0.1, 0, z1 - 0.1), Vector3(gap_a, 0, z1 - 0.1), rail_col)
+	_rail_run(ext, Vector3(gap_b, 0, z1 - 0.1), Vector3(hx - 0.1, 0, z1 - 0.1), rail_col)
 	ext.add_child(Build.static_collider(Vector3(BARGE_SIZE.x, 2.0, extra), Vector3(0, 1.0, (z0 + z1) * 0.5), "ExtensionHull"))
-	ext.add_child(Build.static_collider(Vector3(BARGE_SIZE.x, 0.9, 0.2), Vector3(0, DECK_Y + 0.45, z1 - 0.1)))
+	var left_w := gap_a + hx
+	ext.add_child(Build.static_collider(Vector3(left_w, 0.9, 0.2), Vector3(-hx + left_w * 0.5, DECK_Y + 0.45, z1 - 0.1)))
+	var right_w := hx - gap_b
+	ext.add_child(Build.static_collider(Vector3(right_w, 0.9, 0.2), Vector3(hx - right_w * 0.5, DECK_Y + 0.45, z1 - 0.1)))
 	ext.add_child(Build.static_collider(Vector3(0.2, 0.9, extra), Vector3(-hx + 0.1, DECK_Y + 0.45, (z0 + z1) * 0.5)))
 	ext.add_child(Build.static_collider(Vector3(0.2, 0.9, extra), Vector3(hx - 0.1, DECK_Y + 0.45, (z0 + z1) * 0.5)))
 	# sternlight on a short pole

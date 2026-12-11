@@ -36,6 +36,10 @@ var _boom: Node3D
 var _stick: Node3D
 var _bucket: Node3D
 var _ramp: Node3D
+var _ramp_body: StaticBody3D
+var _gate: Node3D
+var _gate_body: StaticBody3D
+var _gate_state := -1
 var _tracks_mat: StandardMaterial3D
 var _track_scroll := 0.0
 var _dug_this_scoop := false
@@ -293,6 +297,31 @@ func _build_ramp() -> void:
 		rail.position = Vector3(sx * (RAMP_HALF_W - 0.05), 0.15, 0)
 		body.add_child(rail)
 	_ramp.visible = false
+	# solid for people on foot too (the digger itself follows ground_at)
+	_ramp_body = Build.static_collider(Vector3(RAMP_HALF_W * 2.0, 0.14, RAMP_LEN), Vector3.ZERO, "RampFloor")
+	body.add_child(_ramp_body)
+	# before there's a digger aboard, a chain and a collider close the gap in the bow rail
+	_gate = Node3D.new()
+	_gate.name = "RampGate"
+	# hangs off our parent: we're hidden until bought, the chain isn't
+	get_parent().add_child.call_deferred(_gate)
+	_gate_body = Build.static_collider(Vector3(RAMP_HALF_W * 2.0 + 0.1, 0.9, 0.2), Vector3(0, 0.45, 0), "RampGateWall")
+	_gate.add_child(_gate_body)
+	for k in 9:
+		var t := (float(k) + 0.5) / 9.0
+		var link := Build.torus_mesh(0.03, 0.06, Color(0.3, 0.3, 0.3), 8)
+		var x := lerpf(-RAMP_HALF_W, RAMP_HALF_W, t)
+		link.position = Vector3(x, 0.78 - sin(t * PI) * 0.18, 0)
+		link.rotation = Vector3(PI / 2, 0, 0) if k % 2 == 0 else Vector3(0, 0, PI / 2)
+		_gate.add_child(link)
+
+
+func _set_body_enabled(b: StaticBody3D, on: bool) -> void:
+	if b == null:
+		return
+	for c in b.get_children():
+		if c is CollisionShape3D:
+			(c as CollisionShape3D).set_deferred("disabled", not on)
 
 
 # --- Placement --------------------------------------------------------------------------
@@ -457,6 +486,7 @@ func apply_state(s: Array) -> void:
 # --- Presentation (all peers) -----------------------------------------------------------
 
 func _process(delta: float) -> void:
+	_place_gate()
 	if not owned:
 		_ramp.visible = false
 		return
@@ -479,6 +509,26 @@ func _process(delta: float) -> void:
 	var angle := lerpf(-1.45, asin(RAMP_DROP / RAMP_LEN), ramp_k)
 	_ramp.global_transform = base * Transform3D(Basis(Vector3.RIGHT, angle), Vector3.ZERO)
 	_update_engine(delta)
+
+
+## The gap in the bow rail: chained shut until the digger's aboard, then the
+## ramp itself is the gate (folded up it's a wall, down it's the way off).
+func _place_gate() -> void:
+	if not _gate.is_inside_tree():
+		return
+	var has_gap := deck_max_z > 9.0
+	var want := has_gap and not owned
+	_gate.visible = want
+	var state := int(want) + 2 * int(has_gap and owned)
+	if state != _gate_state:
+		_gate_state = state
+		_set_body_enabled(_gate_body, want)
+		_set_body_enabled(_ramp_body, has_gap and owned)
+	var parent3d := get_parent() as Node3D
+	var t := Transform3D(Basis.IDENTITY, Vector3(RAMP_X, DECK_Y, deck_max_z - 0.1))
+	if parent3d != null:
+		t = parent3d.global_transform * t
+	_gate.global_transform = t
 
 
 ## Arm pose through a scoop: 0 = tucked travel pose.
