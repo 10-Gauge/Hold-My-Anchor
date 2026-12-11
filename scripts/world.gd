@@ -1843,26 +1843,82 @@ func _site_tells(list: Dictionary) -> void:
 	_tells_key = ""
 
 
-## Draws the rusty bars for the spot she's near, while she's afloat.
+## At high tide the mud's under a few metres of sea: a rusty slick and a few
+## bubbles on the surface over each buried piece, and floats round the edge of
+## the soft mud, so the crew can see where to settle her.
 func _show_site_tells() -> void:
-	var want := "%d|%s|%d" % [scenery.site, str(sailing()), _site_tells_list.hash()]
-	if want == _tells_key:
-		return
-	_tells_key = want
-	var old: Node = scenery.world_root.get_node_or_null("SiteTells")
-	if old != null:
-		old.free()
-	if not sailing():
-		return
-	var root := Node3D.new()
-	root.name = "SiteTells"
-	scenery.world_root.add_child(root)
-	for e in _site_tells_list.get(str(scenery.site), []):
-		var yaw := float(e[2])
-		var off := Basis(Vector3.UP, yaw) * Vector3(float(e[3]) * 0.18, 0.0, -float(e[4]) * 0.12)
-		var tell := SalvageScript.make_tell()
-		tell.position = Vector3(float(e[0]), -0.15, float(e[1])) + off
-		root.add_child(tell)
+	var entries: Array = []
+	if sailing() or scenery.site != site:
+		entries = _site_tells_list.get(str(scenery.site), [])
+	else:
+		var inv: Transform3D = scenery.world_root.global_transform.affine_inverse()
+		for sv in salvage:
+			if sv.active and sv.buried and sv.kind != "whale" and sv.exposed_mask == 0:
+				var q: Vector3 = inv * sv.global_position
+				var yaw: float = (inv.basis * sv.global_transform.basis).get_euler().y
+				entries.append([snappedf(q.x, 0.5), snappedf(q.z, 0.5), snappedf(yaw, 0.1), sv.size.x, sv.size.z])
+	var want := "%d|%d" % [scenery.site, entries.hash()]
+	var root: Node3D = scenery.world_root.get_node_or_null("SiteTells")
+	if want != _tells_key or root == null:
+		_tells_key = want
+		if root != null:
+			root.free()
+		root = Node3D.new()
+		root.name = "SiteTells"
+		scenery.world_root.add_child(root)
+		if not Sites.is_dock(scenery.site):
+			for e in entries:
+				root.add_child(_slick(Vector3(float(e[0]), 0.0, float(e[1])), maxf(float(e[3]), float(e[4])) * 0.5 + 0.8))
+			_edge_floats(root)
+	var depth := water_depth()
+	root.visible = depth > 0.6
+	root.position.y = depth + 0.03
+
+
+func _slick(at: Vector3, radius: float) -> Node3D:
+	var n := Node3D.new()
+	n.position = at
+	var disc := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = radius
+	cyl.bottom_radius = radius
+	cyl.height = 0.01
+	cyl.radial_segments = 14
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.5, 0.28, 0.1, 0.5)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cyl.material = mat
+	disc.mesh = cyl
+	disc.scale = Vector3(1.0, 1.0, 0.7)
+	disc.rotation.y = fmod(at.x * 1.7 + at.z, TAU)
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(disc)
+	for k in 4:
+		var bub := Build.sphere_mesh(0.07 + 0.03 * (k % 2), Color(0.92, 0.95, 0.95), 6)
+		var a := k * 1.9 + at.x
+		bub.position = Vector3(cos(a) * radius * 0.35, 0.02, sin(a) * radius * 0.3)
+		bub.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(bub)
+	return n
+
+
+## Orange floats round the edge of the soft mud, every 8 m or so.
+func _edge_floats(root: Node3D) -> void:
+	var r := DigField.rect()
+	var corners := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+	for c in 4:
+		var a: Vector2 = corners[c]
+		var b: Vector2 = corners[(c + 1) % 4]
+		var n := maxi(int(round(a.distance_to(b) / 8.0)), 1)
+		for i in n:
+			var q := a.lerp(b, float(i) / n)
+			var f := Build.sphere_mesh(0.28, Color(1.0, 0.42, 0.05), 8)
+			f.position = Vector3(q.x, 0.05, q.y)
+			root.add_child(f)
+			var band := Build.cylinder_mesh(0.29, 0.08, Color(0.95, 0.95, 0.9), 8)
+			band.position = Vector3(q.x, 0.08, q.y)
+			root.add_child(band)
 
 
 static func _is_key_piece(kind: String) -> bool:
