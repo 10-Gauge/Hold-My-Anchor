@@ -120,9 +120,15 @@ static func _board(root: Node3D, done: Array, funds: Dictionary, landed: Array) 
 		var needs := str(p["needs"])
 		if not finished and not needs.is_empty() and not landed.has(needs):
 			line += "\nneeds " + Town.landmark_name(needs)
-		var cost_l := _label(line, 40 if finished else 34, Color(0.12, 0.3, 0.08) if finished else Color(0.35, 0.2, 0.1), 0.0028)
+		var waiting := line.contains("\n")
+		var cost_l := _label(line, 40 if finished else (28 if waiting else 34), Color(0.12, 0.3, 0.08) if finished else Color(0.35, 0.2, 0.1), 0.0028)
 		cost_l.width = 380
 		cost_l.position = at + Vector3(-0.025, -0.12, 0)
+		if waiting:
+			# up to three lines with the landmark it waits for: hang them from
+			# just under the name so the last one clears the progress bar
+			cost_l.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+			cost_l.position = at + Vector3(-0.025, 0.07, 0)
 		cost_l.rotation.y = -PI / 2
 		b.add_child(cost_l)
 		# progress bar along the bottom of the card

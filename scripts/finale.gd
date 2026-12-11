@@ -22,6 +22,7 @@ var _next_firework := 9.0
 var _folk: Array[Node3D] = []
 var _agnes_arm: Node3D
 var _credits: Control
+var _hidden_hud: Array = []
 var _shots: Array = []
 var _rng := RandomNumberGenerator.new()
 
@@ -48,6 +49,16 @@ func _ready() -> void:
 	_spawn_townsfolk()
 	_spawn_agnes()
 	_place_camera(0.0)
+	# clear the money, health, tide sign and bag counter off the screen while
+	# the ending plays; the credits card goes on the same layer afterwards
+	for c in world.hud.get_children():
+		if c is CanvasItem and (c as CanvasItem).visible:
+			(c as CanvasItem).visible = false
+			_hidden_hud.append(c)
+	tree_exiting.connect(func() -> void:
+		for c in _hidden_hud:
+			if is_instance_valid(c):
+				(c as CanvasItem).visible = true)
 
 
 func _process(delta: float) -> void:
