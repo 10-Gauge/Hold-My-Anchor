@@ -686,23 +686,29 @@ func _update_store() -> void:
 		elif shells >= SHELLS_MAX:
 			hud.set_tooltip("Shotgun Shells", sbody, "Can't carry any more")
 		else:
-			hud.set_tooltip("Shotgun Shells", sbody, "$%d   [E] to buy" % SHELL_COST if money >= SHELL_COST else "$%d   (you've got $%d)" % [SHELL_COST, money])
+			hud.set_tooltip("Shotgun Shells", sbody, "[E] Buy   $%d" % SHELL_COST if money >= SHELL_COST else "$%d   ·   $%d short" % [SHELL_COST, SHELL_COST - money])
 		return
 	var t := Upgrades.track(look)
 	var level := int(upgrades.get(look, 0))
 	var cost := Upgrades.next_cost(look, level)
-	var body := str(t["desc"])
-	body += "\n\nYou have: %s (%s)" % [Upgrades.tier_name(look, level), Upgrades.format_value(look, Upgrades.value(look, level))]
+	# one line on what it is, then what changes, then the price
+	var desc := str(t["desc"])
+	var stop := desc.find(". ")
+	if stop > 0:
+		desc = desc.substr(0, stop + 1)
+	var now_v := Upgrades.format_value(look, Upgrades.value(look, level))
 	var locked := Upgrades.locked_reason(look, upgrades)
-	if cost >= 0 and not locked.is_empty():
-		hud.set_tooltip(str(t["name"]), body, "$%d   (%s)" % [cost, locked])
-	elif cost >= 0:
-		body += "\nNext: %s (%s)" % [Upgrades.tier_name(look, level + 1), Upgrades.format_value(look, Upgrades.value(look, level + 1))]
-		var price := "$%d" % cost
-		price += "   [E] to buy" if money >= cost else "   (you've got $%d)" % money
-		hud.set_tooltip(str(t["name"]), body, price)
+	if cost < 0:
+		hud.set_tooltip(str(t["name"]), "%s\n\n%s  ·  %s" % [desc, Upgrades.tier_name(look, level), now_v], "Sold out")
+		return
+	var next_v := Upgrades.format_value(look, Upgrades.value(look, level + 1))
+	var body := "%s  →  %s\n%s  →  %s\n\n%s" % [Upgrades.tier_name(look, level), Upgrades.tier_name(look, level + 1), now_v, next_v, desc]
+	if not locked.is_empty():
+		hud.set_tooltip(str(t["name"]), body, "$%d   ·   %s" % [cost, locked])
+	elif money >= cost:
+		hud.set_tooltip(str(t["name"]), body, "[E] %s   $%d" % ["Upgrade" if level > 0 else "Buy", cost])
 	else:
-		hud.set_tooltip(str(t["name"]), body, "Sold out")
+		hud.set_tooltip(str(t["name"]), body, "$%d   ·   $%d short" % [cost, cost - money])
 
 
 func _build_store_stock() -> void:
