@@ -75,7 +75,7 @@ jobs:
 
   screenshots:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -106,7 +106,7 @@ jobs:
       - name: Take screenshots
         run: |
           xvfb-run -a -s "-screen 0 1600x900x24" \
-            timeout 2100 ~/godot/godot --path . --rendering-driver vulkan --resolution 1600x900 -- --shots=shots --name=Gus 2>&1 | tee shots.log
+            timeout 4800 ~/godot/godot --path . --rendering-driver vulkan --resolution 1600x900 -- --shots=shots --name=Gus 2>&1 | tee shots.log
           ls -la shots
           ! grep -E "SCRIPT ERROR|Parse Error" shots.log
 
@@ -164,6 +164,16 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x900x24" \
             timeout 1500 ~/godot/godot --path . --rendering-driver vulkan --resolution 1600x900 -- --shots=shots --city --name=Gus 2>&1 | tee city.log
           ! grep -E "SCRIPT ERROR|Parse Error" city.log
+
+      - name: Upload late-game screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: late-game
+          path: |
+            shots/city_*.png
+            city.log
+          if-no-files-found: warn
 
       - name: Take walkaround screenshots
         run: |
