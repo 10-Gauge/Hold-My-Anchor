@@ -482,11 +482,11 @@ func _build_bell_and_shop() -> void:
 	kit.rotation.y = -PI / 2
 	add_child(kit)
 	var kit_label := Label3D.new()
-	kit_label.text = "FIRST AID  $%d" % MEDKIT_COST
-	kit_label.font_size = 28
+	kit_label.text = "$%d" % MEDKIT_COST
+	kit_label.font_size = 40
 	kit_label.outline_size = 8
 	kit_label.pixel_size = 0.005
-	kit_label.position = MEDKIT_POS + Vector3(0, 0.36, 0.08)
+	kit_label.position = MEDKIT_POS + Vector3(0, 0.27, 0.08)
 	add_child(kit_label)
 
 	# gun rack: two pegs, and the shotgun on them once somebody finds it
