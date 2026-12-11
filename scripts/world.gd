@@ -1039,7 +1039,7 @@ func _build_store_stock() -> void:
 		_store.add_child(crate)
 		_store.add_child(Build.static_collider(Vector3(0.8, 0.9, 0.8), spot + Vector3(0, 0.45, 0)))
 		var box := ShopItems.model("shells")
-		box.position = spot + Vector3(0, 0.92, 0)
+		box.position = spot + Vector3(0, 0.90, 0)
 		box.rotation.y = -PI / 2 + 0.3
 		_store.add_child(box)
 		var tag := Label3D.new()
