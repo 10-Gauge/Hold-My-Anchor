@@ -58,7 +58,7 @@ func _init() -> void:
 	position = Vector3(CENTRE.x, 0.0, CENTRE.y)
 	_h.resize(NX * NZ)
 	_floor.resize(NX * NZ)
-	_floor.fill(FLOOR)
+	_fill_floor()
 	_img = Image.create_empty(NX, NZ, false, Image.FORMAT_RF)
 	_tex = ImageTexture.create_from_image(_img)
 
@@ -393,10 +393,27 @@ func silt_up(keep: Array) -> void:
 	_mark_all()
 
 
+## Bedrock under each sample: FLOOR in the middle, rising to the surface over
+## the last couple of metres to the edge so there's never a cliff at the
+## field's border with nothing behind it.
+var _base_floor := PackedFloat32Array()
+const EDGE_RAMP := 2.5
+
+
+func _fill_floor() -> void:
+	if _base_floor.size() != NX * NZ:
+		_base_floor.resize(NX * NZ)
+		for z in NZ:
+			for x in NX:
+				var edge := minf(minf(x, NX - 1 - x), minf(z, NZ - 1 - z)) * CELL
+				_base_floor[z * NX + x] = lerpf(0.0, FLOOR, clampf((edge - CELL) / EDGE_RAMP, 0.0, 1.0))
+	_floor = _base_floor.duplicate()
+
+
 ## Back to untouched flats (another spot, or a fresh game).
 func reset() -> void:
 	_h.fill(0.0)
-	_floor.fill(FLOOR)
+	_fill_floor()
 	_mark_all()
 	generation += 1
 	reset_done.emit()
@@ -454,7 +471,7 @@ func _sample_global(i: int) -> Vector3:
 ## Rebuilds which samples sit on top of something buried. Call whenever a
 ## piece is buried or comes free.
 func set_floors(items: Array) -> void:
-	_floor.fill(FLOOR)
+	_fill_floor()
 	for s in items:
 		var box := _box(s, s.size)
 		var top: float = s.top_y()
@@ -502,8 +519,8 @@ func vacate(s: Variant) -> void:
 	var box := _box(s, s.size)
 	var bottom: float = s.top_y() - (s.size.y as float)
 	for i in _samples_near(box, 0.0):
-		_floor[i] = FLOOR
-		_h[i] = maxf(bottom, FLOOR)
+		_floor[i] = _base_floor[i]
+		_h[i] = maxf(bottom, _floor[i])
 	var area := _relax(_area_round(box, 1.0))
 	_mark(area.position.x, area.position.y, area.end.x - 1, area.end.y - 1)
 

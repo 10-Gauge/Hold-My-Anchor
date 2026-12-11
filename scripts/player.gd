@@ -129,6 +129,10 @@ func _ready() -> void:
 	_name_label.font_size = 48
 	_name_label.pixel_size = 0.004
 	_name_label.outline_size = 12
+	# shown through walls and wrecks so you can always find your crew
+	_name_label.no_depth_test = true
+	_name_label.render_priority = 3
+	_name_label.outline_render_priority = 2
 	add_child(_name_label)
 
 	_signal_label = Label3D.new()
@@ -295,7 +299,7 @@ func _bar_mat(color: Color, priority: int) -> StandardMaterial3D:
 	m.albedo_color = color
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.render_priority = priority
-	m.no_depth_test = false
+	m.no_depth_test = true
 	return m
 
 
