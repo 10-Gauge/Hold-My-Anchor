@@ -5,6 +5,7 @@ extends Node3D
 
 const CraneScript := preload("res://scripts/crane.gd")
 const ExcavatorScript := preload("res://scripts/excavator.gd")
+const WeatherScript := preload("res://scripts/weather.gd")
 const SalvageScript := preload("res://scripts/salvage.gd")
 const PlayerScript := preload("res://scripts/player.gd")
 const SceneryScript := preload("res://scripts/art/scenery.gd")
@@ -133,6 +134,7 @@ const BARKS_TIDE_OUT := [
 
 var crane: CraneScript
 var excavator: ExcavatorScript
+var weather
 var salvage: Array[SalvageScript] = []
 var finds: FindsScript
 var players_root: Node3D
@@ -332,6 +334,10 @@ func _ready() -> void:
 	crane.name = "Crane"
 	crane.position = CRANE_POS
 	add_child(crane)
+	weather = WeatherScript.new()
+	weather.name = "Weather"
+	weather.world = self
+	add_child(weather)
 	excavator = ExcavatorScript.new()
 	excavator.name = "Excavator"
 	excavator.world = self
@@ -529,6 +535,11 @@ func _in_drop_zone(p: Vector3) -> bool:
 func on_deck(p: Vector3) -> bool:
 	return absf(p.x) < BARGE_SIZE.x * 0.5 and p.z > -BARGE_SIZE.z * 0.5 \
 		and p.z < BARGE_SIZE.z * 0.5 + _deck_extra and p.y > DECK_Y - 0.3
+
+
+## Host: a toast for the whole crew.
+func _toast_all(msg: String) -> void:
+	_toast.rpc(msg)
 
 
 ## How many metres the barge has been lengthened by, at the bow.
@@ -1033,6 +1044,7 @@ func _begin_low_tide() -> void:
 	_spawn_finds.rpc(_finds_seed, _finds_count)
 	_toast.rpc(BARKS_TIDE_OUT.pick_random())
 	_fx.rpc("horn", Vector3.ZERO)
+	weather.roll(tide_number, _rng)
 	gulls.spawn(mini(2 + tide_number / 2, 6))
 	# now and then something big washes up
 	if tide_number == 2 or (tide_number > 2 and _rng.randf() < 0.3):
@@ -2304,6 +2316,7 @@ func request_excavate() -> void:
 
 func _server_excavator(delta: float) -> void:
 	excavator.server_step(delta, tide_state == "low")
+	weather.server_step(delta, tide_state == "low")
 	if not excavator.scoop_bites():
 		return
 	var who := Net.player_name(excavator.operator_id)
@@ -3130,7 +3143,7 @@ func _send_snapshot() -> void:
 		health, has_shotgun, gun_holder, gulls.state(),
 		site, sail_to, -1.0, ramp_down, shells, curios,
 		boat_pos, boat_yaw, boat_speed, throttle, helm_id, rudder, course_to, moor_t,
-		fuel, excavator.state(),
+		fuel, excavator.state(), weather.state(),
 	]
 	for id in Net.roster.keys():
 		if id == 1:
@@ -3206,6 +3219,7 @@ func _snapshot(s: Array) -> void:
 	moor_t = s[37]
 	fuel = s[38]
 	excavator.apply_state(s[39])
+	weather.apply_state(s[40])
 	if not _boat_ready:
 		_boat_ready = true
 		_vis_pos = boat_pos

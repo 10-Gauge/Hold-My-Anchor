@@ -322,6 +322,15 @@ func _run() -> void:
 	await _wait(0.3)
 	await _capture("%02d_excavator_parked" % i)
 	i += 1
+	# a thunderstorm rolling over the dig site
+	world.weather.force(world.weather.STORM, 1.0)
+	cam.global_position = Vector3(6.0, 5.0, -2.0)
+	cam.look_at(Vector3(-2.0, 0.5, -18.0), Vector3.UP)
+	await _wait(1.5)
+	await _capture("%02d_thunderstorm" % i)
+	i += 1
+	world.weather.force(world.weather.CLEAR, 0.0)
+	await _wait(0.3)
 	cam.global_position = Vector3(6.0, 6.5, -4.0)
 	cam.look_at(wh.global_position, Vector3.UP)
 	await _wait(0.2)

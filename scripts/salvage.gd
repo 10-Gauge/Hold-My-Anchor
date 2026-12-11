@@ -58,6 +58,8 @@ const BIG_KINDS := ["wheelhouse", "bus"]
 ## How much of the suction each sling count has to beat. Pulling from more
 ## points breaks the mud's grip more evenly.
 const RIG_SUCTION := [1.0, 1.0, 0.8, 0.7, 0.6]
+## Rain softens the flats and everything buried sucks down harder (Weather).
+static var weather_suction := 1.0
 ## How far above the rigging points the slings meet at the hook.
 const SLING_RISE := 1.3
 ## Seconds for the mud to pour out once it's off the bottom.
@@ -231,7 +233,7 @@ func point_global(i: int) -> Vector3:
 func suction_kg() -> float:
 	if not buried:
 		return 0.0
-	return max_suction * (1.0 - dig) * RIG_SUCTION[clampi(rigged.size(), 0, RIG_SUCTION.size() - 1)]
+	return max_suction * weather_suction * (1.0 - dig) * RIG_SUCTION[clampi(rigged.size(), 0, RIG_SUCTION.size() - 1)]
 
 
 func required_pull_kg() -> float:
@@ -242,7 +244,7 @@ func required_pull_kg() -> float:
 func required_pull_with(slings: int) -> float:
 	if not buried:
 		return dry_mass + slop_kg
-	return dry_mass + max_suction * (1.0 - dig) * RIG_SUCTION[clampi(slings, 0, RIG_SUCTION.size() - 1)]
+	return dry_mass + max_suction * weather_suction * (1.0 - dig) * RIG_SUCTION[clampi(slings, 0, RIG_SUCTION.size() - 1)]
 
 
 func attach_point_global() -> Vector3:

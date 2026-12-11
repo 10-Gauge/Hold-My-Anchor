@@ -548,6 +548,33 @@ func _build_all() -> void:
 	_normalize(waves, 0.5)
 	_streams["waves"] = _to_wav(waves, true)
 
+	# rain on the flats: hiss plus a patter of drops, loops
+	var rain := _buf(3.0)
+	for i in rain.size():
+		rain[i] = _noise() * 0.35
+	_bandpass(rain, 3200.0, 0.5)
+	for d in 420:
+		var at := _rng.randi_range(0, rain.size() - 400)
+		var amp := _rng.randf_range(0.15, 0.6)
+		for j in 300:
+			rain[at + j] += _noise() * amp * exp(-float(j) / 40.0)
+	_lowpass(rain, 6000.0)
+	_normalize(rain, 0.6)
+	_streams["rain"] = _to_wav(rain, true)
+
+	# thunder: a crack, then a long rolling rumble
+	var thunder := _buf(4.5)
+	var rum := 0.0
+	for i in thunder.size():
+		var t := float(i) / RATE
+		rum = rum * 0.995 + _noise() * 0.06
+		var roll := 0.6 + 0.4 * sin(t * 2.3) * sin(t * 5.1)
+		thunder[i] = rum * minf(1.0, t / 0.08) * exp(-t * 0.9) * roll * 6.0
+	_lowpass(thunder, 260.0)
+	_mix(thunder, _noise_burst(0.35, 9.0, 2400.0), 0.5)
+	_normalize(thunder, 0.95)
+	_streams["thunder"] = _to_wav(thunder)
+
 
 # --- Music -----------------------------------------------------------------------------
 

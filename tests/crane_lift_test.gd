@@ -470,6 +470,10 @@ func _sail_phase() -> void:
 					_finish(false, "bow extension isn't walkable or isn't a drop zone")
 					return
 				_log("barge extended to %.0f m, boom reaches %.0f m" % [stern_z + world.BARGE_SIZE.z * 0.5, world.crane.boom_max])
+				var weather_err := _check_weather()
+				if not weather_err.is_empty():
+					_finish(false, weather_err)
+					return
 				var digger_err := _check_excavator()
 				if not digger_err.is_empty():
 					_finish(false, digger_err)
@@ -496,6 +500,30 @@ func _sail_phase() -> void:
 				_check_saving_and_settings()
 			elif _phase_t > 45.0:
 				_finish(false, "trip to the dock never ended")
+
+
+## A thunderstorm makes the mud slow going and buried salvage stickier, and
+## it all clears up again afterwards.
+func _check_weather() -> String:
+	var w = world.weather
+	var s = world.salvage[0]
+	var was_buried: bool = s.buried
+	s.buried = true
+	var dry: float = s.suction_kg()
+	w.force(w.STORM, 1.0)
+	var wet: float = s.suction_kg()
+	var walk: float = w.walk_mult()
+	w.force(w.CLEAR, 0.0)
+	var after: float = s.suction_kg()
+	s.buried = was_buried
+	if dry > 0.0 and wet < dry * 1.5:
+		return "storm didn't make the mud grip harder (%.0f -> %.0f kg)" % [dry, wet]
+	if walk > 0.75:
+		return "storm didn't slow anyone down on the mud (x%.2f)" % walk
+	if not is_equal_approx(after, dry):
+		return "mud stayed sticky after the storm cleared"
+	_log("thunderstorm: suction %.0f -> %.0f kg, walking x%.2f on the mud" % [dry, wet, walk])
+	return ""
 
 
 ## Buys the mini excavator on the heavy-lift deck, drives it off the bow

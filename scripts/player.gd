@@ -514,6 +514,8 @@ func _walk(delta: float, active: bool) -> void:
 		speed *= SPRINT
 	if world.water_level() > global_position.y + 0.3:
 		speed *= 0.55  # wading
+	if world.weather != null and not world.on_deck(global_position):
+		speed *= world.weather.walk_mult()  # rain-soaked mud
 	if dir != Vector3.ZERO:
 		velocity.x = dir.x * speed
 		velocity.z = dir.z * speed
