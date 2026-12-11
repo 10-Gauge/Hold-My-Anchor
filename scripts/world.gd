@@ -5573,7 +5573,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	if whale.active and not whale.leaving and whale._skin_distance(pos) < 4.0:
 		return "[E] Splash it with water {people|%d pushing} {wave|%d%% wet} · Walk into it to push it to the sea" % [whale.pushers, int(whale.wetness * 100.0)]
 	if pos.distance_to(CURIO_POS) < CURIO_REACH:
-		return "{star|%d / %d curios} · Rare finds glint up close" % [curios.size(), FindsScript.kind_count()]
+		return "{star|%d / %d curios} · Nothing marks a find: look for it" % [curios.size(), FindsScript.kind_count()]
 	if near_stash(pos) and my_bag_count == 0:
 		return "{crate|Finds crate} · Walk up with a full bag to empty it"
 	if crane.near_lift(pos):

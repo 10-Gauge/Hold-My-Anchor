@@ -86,25 +86,10 @@ var _buried: Array[float] = []
 ## a find this far down shows once the mud over it is gone
 const BURIED_CHANCE := 0.4
 var _t := 0.0
-## a find's glint shows only to someone this close (m), full by GLINT_NEAR
-const GLINT_FAR := 7.0
-const GLINT_NEAR := 3.0
 
 
 func _process(delta: float) -> void:
 	_t += delta
-	var cam := get_viewport().get_camera_3d()
-	var eye := cam.global_position if cam != null else Vector3(0, 1000, 0)
-	for i in _items.size():
-		var n := _items[i]
-		if n != null and n.visible:
-			var tier := tier_of(i)
-			# now and then the sun catches it, the good stuff a little more
-			# often; only someone close by sees it, so finds have to be
-			# searched for rather than spotted from across the flats
-			var tw := maxf(0.0, sin(_t * (1.3 + tier) + i * 1.7)) ** (12 - tier * 3)
-			var near := clampf((GLINT_FAR - n.global_position.distance_to(eye)) / (GLINT_FAR - GLINT_NEAR), 0.0, 1.0)
-			(n.get_child(1) as Node3D).scale = Vector3.ONE * (tw * (0.8 + tier * 0.25) * near + 0.001)
 
 
 func tier_of(index: int) -> int:
@@ -190,8 +175,7 @@ func _place(kind_index: int, pos: Vector3, depth: float, rng: RandomNumberGenera
 	holder.scale = Vector3.ONE * 1.5
 	holder.add_child(model(str(KINDS[kind_index][3])))
 	node.add_child(holder)
-	var tier := tier_of_value(int(KINDS[kind_index][1]))
-	node.add_child(_glint(tier))
+	# nothing marks it: rare or not, it's found by looking
 	add_child(node)
 	_items.append(node)
 	_info.append(kind_index)
@@ -316,16 +300,6 @@ func _blocked(p: Vector3) -> bool:
 	if p.x > 4.5 and p.x < 12.5 and absf(p.z) < 2.5:
 		return true
 	return false
-
-
-func _glint(tier: int = 0) -> MeshInstance3D:
-	# a little twinkle just above each find, seen only from close by
-	var col: Color = TIER_COLORS[tier]
-	var g := Build.sphere_mesh(0.035 + tier * 0.012, col, 6)
-	g.material_override = Build.emissive(col, 2.5 + tier * 0.8)
-	g.position.y = 0.12
-	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return g
 
 
 ## The little model for one kind of find. Also used for the pile in the finds
