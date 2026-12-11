@@ -249,7 +249,9 @@ func _build_bed() -> void:
 	_bed = MeshInstance3D.new()
 	_bed.name = "MudBed"
 	var box := BoxMesh.new()
-	# a shallow tray of mud a little inside the box, so it never pokes out past the trench
+	# a block of mud a little inside the box, from just under the piece down
+	# past bedrock: the mud's cut away over its footprint, so without this a
+	# deep trench beside it looks straight through under the map
 	box.size = Vector3(size.x - 0.06, 0.05, size.z - 0.06)
 	_bed.mesh = box
 	var m := StandardMaterial3D.new()
@@ -257,10 +259,10 @@ func _build_bed() -> void:
 	var tex := Build.texture("mud", "albedo")
 	if tex != null:
 		m.albedo_texture = tex
-		m.albedo_color = Color(0.45, 0.38, 0.33)
+		m.albedo_color = Color(0.72, 0.6, 0.48)
 		m.uv1_triplanar = true
 		m.uv1_scale = Vector3.ONE * 0.6
-	m.roughness = 0.25
+	m.roughness = 0.95
 	_bed.material_override = m
 	_bed.position = Vector3(0, center_y - size.y * 0.5 + 0.02, 0)
 	add_child(_bed)
@@ -568,6 +570,8 @@ func break_free() -> void:
 func refresh_visuals() -> void:
 	if _bed != null:
 		_bed.visible = buried and kind != "whale"
+		if _bed.visible:
+			_fit_bed()
 	# a rusty bar sticking up out of the mud says where it is, until someone
 	# starts digging there
 	var want_tell := active and buried and kind != "whale" and dig < 0.05
@@ -590,6 +594,18 @@ func lid() -> Array:
 		return [Vector4.ZERO, Vector4.ZERO]
 	var yaw := global_transform.basis.get_euler().y
 	return [Vector4(global_position.x, global_position.z, size.x * 0.5, size.z * 0.5), Vector4(yaw, top_y(), 1.0 if dig > 0.0 else 0.0, 0.0)]
+
+
+## Stretches the mud block under a buried piece from its underside down below
+## bedrock, wherever it's been buried.
+func _fit_bed() -> void:
+	var box := _bed.mesh as BoxMesh
+	var top_local := center_y - size.y * 0.5 + 0.045
+	var top_world := global_position.y + top_local
+	var depth := maxf(top_world - (DigField.FLOOR - 0.3), 0.05)
+	if not is_equal_approx(box.size.y, depth):
+		box.size = Vector3(box.size.x, depth, box.size.z)
+	_bed.position = Vector3(0, top_local - depth * 0.5, 0)
 
 
 ## A bent rusty bar, a bit of the wreck poking up through the mud.
