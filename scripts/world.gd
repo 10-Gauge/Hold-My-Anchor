@@ -1807,8 +1807,9 @@ func _pick_field_spot(used: Array[Vector3], kind: String, to_world: Transform3D,
 		var w := to_world * p
 		if avoid_barge and _under_barge(Vector3(w.x, 0.0, w.z), size + Vector3(2.0, 0, 2.0)):
 			continue
+		# spread out over the whole patch, so where she settles matters
 		var gap := _gap_to(w, used)
-		if gap >= 8.0:
+		if gap >= 30.0:
 			return p
 		if gap > best_gap:
 			best_gap = gap
@@ -1918,29 +1919,9 @@ func _show_site_tells() -> void:
 		root = Node3D.new()
 		root.name = "SiteTells"
 		scenery.world_root.add_child(root)
-		if not Sites.is_dock(scenery.site):
-			_edge_floats(root)
 	var depth := water_depth()
 	root.visible = depth > 0.6
 	root.position.y = depth + 0.03
-
-
-## Orange floats round the edge of the soft mud, every 8 m or so.
-func _edge_floats(root: Node3D) -> void:
-	var r := DigField.rect()
-	var corners := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
-	for c in 4:
-		var a: Vector2 = corners[c]
-		var b: Vector2 = corners[(c + 1) % 4]
-		var n := maxi(int(round(a.distance_to(b) / 8.0)), 1)
-		for i in n:
-			var q := a.lerp(b, float(i) / n)
-			var f := Build.sphere_mesh(0.28, Color(1.0, 0.42, 0.05), 8)
-			f.position = Vector3(q.x, 0.05, q.y)
-			root.add_child(f)
-			var band := Build.cylinder_mesh(0.29, 0.08, Color(0.95, 0.95, 0.9), 8)
-			band.position = Vector3(q.x, 0.08, q.y)
-			root.add_child(band)
 
 
 static func _is_key_piece(kind: String) -> bool:
@@ -2010,7 +1991,7 @@ func _plan_key_spots() -> void:
 				if gap > best_gap:
 					best_gap = gap
 					best = p
-				if gap >= 9.0:
+				if gap >= 30.0:
 					break
 			used.append(best)
 			key_spots[k] = {"site": i, "x": snappedf(best.x, 0.01), "z": snappedf(best.z, 0.01),

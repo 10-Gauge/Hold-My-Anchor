@@ -77,7 +77,7 @@ static func kind_index(id: String) -> int:
 	return -1
 
 const AREA_MIN_R := 9.0
-const AREA_MAX_R := 85.0
+const AREA_MAX_R := 130.0
 
 var _items: Array[Node3D] = []
 var _info: Array = []  # [kind index] per item
@@ -149,6 +149,9 @@ func spawn(seed_value: int, count: int) -> void:
 				var r := lerpf(AREA_MIN_R, AREA_MAX_R, pow(rng.randf(), 0.75))
 				var c := Vector3(cos(a) * r, 0.0, sin(a) * r * 0.8 - 6.0)
 				if _blocked(c):
+					continue
+				# the far ones only out on the soft mud, not off into the sea
+				if r > 80.0 and field != null and not field.contains(c):
 					continue
 				var gap := 1000.0
 				for o in centres:

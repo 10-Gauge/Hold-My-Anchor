@@ -30,6 +30,13 @@ uniform sampler2D field_height : filter_linear, repeat_disable;
 uniform vec2 field_size = vec2(48.0, 40.0);
 uniform vec4 field_cut = vec4(0.0);
 uniform vec2 cut_offset = vec2(0.0);
+// the field draws only the chunks that have been dug, each its own mesh: where
+// this one sits in the field. The flats leave out just those chunks (mask).
+instance uniform vec2 chunk_offset = vec2(0.0);
+uniform bool use_field_mask = false;
+uniform sampler2D field_mask : filter_nearest, repeat_disable;
+// the soft mud (spot space): darker and wetter, with a ragged natural edge
+uniform vec4 soft_rect = vec4(0.0);
 // tops of buried salvage that have been dug clear: don't draw mud over them.
 // xz centre and half size, then yaw, the height of the top, and 1 once it's
 // been dug down to (before that the mud over it just shows rust stains)
@@ -79,7 +86,8 @@ void vertex() {
 	vec3 n = vec3(0.0, 1.0, 0.0);
 	if (field_mesh) {
 		vec2 ts = vec2(textureSize(field_height, 0));
-		vec2 uv = VERTEX.xz / field_size + 0.5;
+		vec2 fxz = VERTEX.xz + chunk_offset;
+		vec2 uv = fxz / field_size + 0.5;
 		vec2 tuv = (uv * (ts - 1.0) + 0.5) / ts;
 		vec2 e = 1.0 / ts;
 		float h = textureLod(field_height, tuv, 0.0).r;
@@ -93,9 +101,9 @@ void vertex() {
 		NORMAL = n;
 		dug = h;
 		field_uv = tuv;
-		field_xz = VERTEX.xz;
+		field_xz = fxz;
 	}
-	local_xz = VERTEX.xz + cut_offset;
+	local_xz = (field_mesh ? field_xz : VERTEX.xz) + cut_offset;
 	base_n = normalize((MODEL_MATRIX * vec4(n, 0.0)).xyz);
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
@@ -104,7 +112,13 @@ void fragment() {
 	vec2 p = world_pos.xz;
 	if (field_cut.z > field_cut.x && local_xz.x > field_cut.x && local_xz.x < field_cut.z
 			&& local_xz.y > field_cut.y && local_xz.y < field_cut.w) {
-		discard;
+		if (!use_field_mask) {
+			discard;
+		}
+		vec2 muv = (local_xz - field_cut.xy) / (field_cut.zw - field_cut.xy);
+		if (textureLod(field_mask, muv, 0.0).r > 0.5) {
+			discard;
+		}
 	}
 	float stain = 0.0;
 	if (field_mesh) {
@@ -204,23 +218,21 @@ void fragment() {
 	col *= 1.0 - steep * 0.22;
 	// the soft mud the crew can dig is wetter and darker than the packed flats,
 	// with a cut line round its edge
+	// the soft mud the crew can dig is wetter and darker than the packed flats;
+	// it peters out raggedly, like a real patch of silt, rather than at a line
 	float soft_edge = 0.0;
-	if (field_mesh) {
-		vec2 to_edge = field_size * 0.5 - abs(field_xz);
-		float edge_m = min(to_edge.x, to_edge.y);
-		soft_edge = smoothstep(0.0, 1.5, edge_m);
-		float groove = (1.0 - smoothstep(0.15, 0.45, abs(edge_m - 0.6))) * (1.0 - below);
-		col = mix(col, col * vec3(0.78, 0.74, 0.72), soft_edge);
-		col = mix(col, col * vec3(0.45, 0.4, 0.38), groove * 0.9);
-		wet = max(wet, groove * 0.7);
-	} else if (field_cut.z > field_cut.x) {
-		// a strip of dry, trampled sand just outside the soft mud's edge
-		vec2 lo = field_cut.xy - local_xz;
-		vec2 hi = local_xz - field_cut.zw;
-		float out_m = length(max(max(lo, hi), vec2(0.0)));
-		float berm = 1.0 - smoothstep(0.2, 1.6, out_m);
-		col = mix(col, col * vec3(1.22, 1.18, 1.1), berm * 0.8);
-		wet *= 1.0 - berm;
+	if (soft_rect.z > soft_rect.x) {
+		vec2 lo = local_xz - soft_rect.xy;
+		vec2 hi = soft_rect.zw - local_xz;
+		float inside_m = min(min(lo.x, lo.y), min(hi.x, hi.y));
+		float wob = (fbm(local_xz * 0.05 + 11.0) - 0.5) * 8.0 + (noise(local_xz * 0.6) - 0.5) * 1.2;
+		float e = inside_m - 3.0 + wob;
+		soft_edge = smoothstep(-1.0, 4.0, e);
+		col = mix(col, col * vec3(0.8, 0.76, 0.74), soft_edge);
+		// drier, paler sand where it gives way to the packed flats
+		float fringe = (1.0 - smoothstep(0.0, 3.0, abs(e + 1.5))) * (1.0 - below);
+		col = mix(col, col * vec3(1.12, 1.08, 1.0), fringe * 0.4);
+		wet *= 1.0 - fringe * 0.5;
 	}
 	col = mix(col, col * vec3(1.08, 1.04, 1.0), heaped * 0.5);
 	wet = max(wet, max(below * 0.95, rim * 0.5));

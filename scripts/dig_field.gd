@@ -1,7 +1,9 @@
 class_name DigField
 extends Node3D
-## The diggable patch of mudflat round the barge: a grid of mud heights that
-## shovels and the excavator really carve into.
+## The soft mud of a spot, 280 x 128 m of it: a grid of mud heights that
+## shovels and the excavator really carve into. Most of it is never touched,
+## so it only gets a mesh and real collision in the 8 m chunks someone has
+## actually dug; the rest is the open flats.
 ##
 ## Every dig takes mud out where the blade went in and the spoil lands where
 ## it's thrown. Mud won't stand steeper than its angle of repose, so walls
@@ -14,8 +16,8 @@ extends Node3D
 ## clients, so everyone stands on exactly the same ground.
 
 const CELL := 0.25
-const W := 256            # cells along x
-const D := 224            # cells along z
+const W := 1120           # cells along x (280 m)
+const D := 512            # cells along z (128 m)
 const NX := W + 1         # height samples along x
 const NZ := D + 1
 ## local xz of the first sample (the field's own position is the centre)
@@ -25,7 +27,9 @@ const CENTRE := Vector2(0.0, -2.0)
 const FLOOR := -3.4       # bedrock: nobody digs deeper than this
 const REPOSE := 0.24      # steepest step between neighbouring samples (~44 degrees)
 const HEAP_MAX := 0.6     # spoil heaps don't pile higher than this
-const CHUNK := 32         # cells per collision chunk
+const CHUNK := 32         # cells per chunk (8 m square)
+const CX := W / CHUNK
+const CZ := D / CHUNK
 ## how far round a buried piece counts as "its sides" when working out how dug it is
 const RING := 0.6
 ## mud left on top of a piece when it's buried
@@ -45,11 +49,23 @@ var _h := PackedFloat32Array()
 var _floor := PackedFloat32Array()
 var _img: Image
 var _tex: ImageTexture
-var _mesh: MeshInstance3D
 var _body: StaticBody3D
-var _chunks: Array[CollisionShape3D] = []
+## One shape per chunk. Untouched chunks are a plain box under the flats and
+## draw nothing (the open flats show through); only once a spade's been in
+## does a chunk get its own mud mesh and a proper collision surface.
+var _shapes: Array[CollisionShape3D] = []
+var _active := {}  # chunk -> MeshInstance3D
+var _flat_box: BoxShape3D
+var _chunk_mesh: PlaneMesh
+var _mask_img: Image
+## which chunks have their own mud (the flats leave a hole for those)
+var mask: ImageTexture
+var _mask_dirty := false
 var _dirty_chunks := {}
 var _tex_dirty := false
+## sample rect that's changed since the last flush, and the one before (for whoever settles things on the mud)
+var _changed_area := Rect2i()
+var _last_changed := Rect2i()
 var material: ShaderMaterial
 
 
@@ -57,110 +73,37 @@ func _init() -> void:
 	name = "DigField"
 	position = Vector3(CENTRE.x, 0.0, CENTRE.y)
 	_h.resize(NX * NZ)
-	_floor.resize(NX * NZ)
 	_fill_floor()
 	_img = Image.create_empty(NX, NZ, false, Image.FORMAT_RF)
 	_tex = ImageTexture.create_from_image(_img)
+	_mask_img = Image.create_empty(CX, CZ, false, Image.FORMAT_R8)
+	mask = ImageTexture.create_from_image(_mask_img)
 
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(W * CELL, D * CELL)
-	plane.subdivide_width = W - 1
-	plane.subdivide_depth = D - 1
+	_chunk_mesh = PlaneMesh.new()
+	_chunk_mesh.size = Vector2(CHUNK * CELL, CHUNK * CELL)
+	_chunk_mesh.subdivide_width = CHUNK - 1
+	_chunk_mesh.subdivide_depth = CHUNK - 1
 	# the mud moves in the vertex shader; keep it from being culled when it's dug deep
-	plane.custom_aabb = AABB(Vector3(-HALF.x, FLOOR - 0.5, -HALF.y), Vector3(HALF.x * 2.0, -FLOOR + HEAP_MAX + 1.0, HALF.y * 2.0))
-	_mesh = MeshInstance3D.new()
-	_mesh.name = "Mud"
-	_mesh.mesh = plane
-	add_child(_mesh)
+	var half_chunk := CHUNK * CELL * 0.5
+	_chunk_mesh.custom_aabb = AABB(Vector3(-half_chunk, FLOOR - 0.5, -half_chunk), Vector3(half_chunk * 2.0, -FLOOR + HEAP_MAX + 1.0, half_chunk * 2.0))
 
+	_flat_box = BoxShape3D.new()
+	_flat_box.size = Vector3(CHUNK * CELL, 2.0, CHUNK * CELL)
 	_body = StaticBody3D.new()
 	_body.name = "MudCollider"
 	add_child(_body)
-	for cz in D / CHUNK:
-		for cx in W / CHUNK:
-			var cs := CollisionShape3D.new()
-			var shape := ConcavePolygonShape3D.new()
-			shape.backface_collision = true
-			cs.shape = shape
-			_body.add_child(cs)
-			_chunks.append(cs)
-	_mark_all()
-	_stake_out()
+	for c in CX * CZ:
+		var cs := CollisionShape3D.new()
+		cs.shape = _flat_box
+		cs.position = _chunk_centre(c) + Vector3(0, -1.0, 0)
+		_body.add_child(cs)
+		_shapes.append(cs)
 
 
-## A rope line on stakes all the way round the edge, so it's plain where the
-## mud's soft: weathered posts with orange tops and a sagging orange rope
-## between them, low enough to step over.
-func _stake_out() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 41
-	var out := HALF + Vector2(0.15, 0.15)
-	var corners := [Vector2(-out.x, -out.y), Vector2(out.x, -out.y), Vector2(out.x, out.y), Vector2(-out.x, out.y)]
-	var spots: Array[Vector3] = []
-	for c in 4:
-		var a: Vector2 = corners[c]
-		var b: Vector2 = corners[(c + 1) % 4]
-		var n := maxi(int(round(a.distance_to(b) / 3.2)), 1)
-		for i in n:
-			var q := a.lerp(b, float(i) / n)
-			spots.append(Vector3(q.x, 0, q.y))
-
-	var stake := CylinderMesh.new()
-	stake.top_radius = 0.045
-	stake.bottom_radius = 0.055
-	stake.height = 1.0
-	stake.radial_segments = 6
-	stake.material = Build.mat(Color(0.55, 0.42, 0.28), 0.9, 0.0, Build.Pattern.WOOD)
-	var cap := CylinderMesh.new()
-	cap.top_radius = 0.05
-	cap.bottom_radius = 0.06
-	cap.height = 0.22
-	cap.radial_segments = 6
-	cap.material = Build.mat(Color(1.0, 0.42, 0.05), 0.7)
-	var rope := CylinderMesh.new()
-	rope.top_radius = 0.022
-	rope.bottom_radius = 0.022
-	rope.height = 1.0
-	rope.radial_segments = 5
-	rope.material = Build.mat(Color(1.0, 0.5, 0.1), 0.8)
-
-	var tops: Array[Vector3] = []
-	var posts := _multi(stake, spots.size(), "Stakes")
-	var caps := _multi(cap, spots.size(), "StakeTops")
-	for i in spots.size():
-		var lean := Basis.from_euler(Vector3(rng.randf_range(-0.07, 0.07), 0, rng.randf_range(-0.07, 0.07)))
-		posts.set_instance_transform(i, Transform3D(lean, spots[i] + lean * Vector3(0, 0.35, 0)))
-		caps.set_instance_transform(i, Transform3D(lean, spots[i] + lean * Vector3(0, 0.82, 0)))
-		tops.append(spots[i] + lean * Vector3(0, 0.62, 0))
-	# two straight pieces per span make a sag in the middle
-	var ropes := _multi(rope, spots.size() * 2, "Rope")
-	for i in tops.size():
-		var a: Vector3 = tops[i]
-		var b: Vector3 = tops[(i + 1) % tops.size()]
-		var mid := (a + b) * 0.5 - Vector3(0, 0.12, 0)
-		for k in 2:
-			var p: Vector3 = a if k == 0 else mid
-			var q: Vector3 = mid if k == 0 else b
-			var along := q - p
-			var y := along.normalized()
-			var x := y.cross(Vector3.UP).normalized()
-			if x.length() < 0.1:
-				x = Vector3.RIGHT
-			var z := x.cross(y)
-			var basis := Basis(x, y * along.length(), z)
-			ropes.set_instance_transform(i * 2 + k, Transform3D(basis, (p + q) * 0.5))
-
-
-func _multi(mesh: Mesh, count: int, label: String) -> MultiMesh:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = count
-	var mi := MultiMeshInstance3D.new()
-	mi.name = label
-	mi.multimesh = mm
-	add_child(mi)
-	return mm
+func _chunk_centre(c: int) -> Vector3:
+	var cx := c % CX
+	var cz := c / CX
+	return Vector3((cx + 0.5) * CHUNK * CELL - HALF.x, 0.0, (cz + 0.5) * CHUNK * CELL - HALF.y)
 
 
 ## Hands the field its look: a copy of the flats material told to read heights.
@@ -169,7 +112,9 @@ func set_material(mat: ShaderMaterial) -> void:
 	material.set_shader_parameter("field_mesh", true)
 	material.set_shader_parameter("field_height", _tex)
 	material.set_shader_parameter("field_size", Vector2(W * CELL, D * CELL))
-	_mesh.material_override = material
+	material.set_shader_parameter("cut_offset", CENTRE)
+	for c in _active:
+		(_active[c] as MeshInstance3D).material_override = material
 
 
 ## The rectangle the flat ground should leave out for us, in the spot's space.
@@ -190,14 +135,42 @@ func _flush() -> void:
 	for c in _dirty_chunks.keys():
 		_rebuild_chunk(int(c))
 	_dirty_chunks.clear()
+	if _mask_dirty:
+		_mask_dirty = false
+		mask.update(_mask_img)
+	_last_changed = _changed_area
+	_changed_area = Rect2i()
 	changed.emit()
 
 
-## Collision for one chunk: a plain triangle mesh of the mud (a scaled height
-## map isn't reliable under every physics engine).
+## What moved in the last change, in the field's parent space (the world root).
+func changed_rect() -> Rect2:
+	var a := _last_changed
+	if a.size.x <= 0:
+		return rect()
+	return Rect2(Vector2(a.position.x * CELL - HALF.x, a.position.y * CELL - HALF.y) + CENTRE, Vector2(a.size.x, a.size.y) * CELL)
+
+
+## A chunk with any mud moved in it gets a mesh and collision of its own; one
+## that's back to untouched flats goes back to being part of the open ground.
 func _rebuild_chunk(c: int) -> void:
-	var cx := c % (W / CHUNK)
-	var cz := c / (W / CHUNK)
+	var cx := c % CX
+	var cz := c / CX
+	var touched := false
+	for z in range(cz * CHUNK, cz * CHUNK + CHUNK + 1):
+		var row := z * NX
+		for x in range(cx * CHUNK, cx * CHUNK + CHUNK + 1):
+			if _h[row + x] != 0.0:
+				touched = true
+				break
+		if touched:
+			break
+	if not touched:
+		_deactivate(c)
+		return
+	_activate(c)
+	# a plain triangle mesh of the mud (a scaled height map isn't reliable
+	# under every physics engine)
 	var faces := PackedVector3Array()
 	faces.resize(CHUNK * CHUNK * 6)
 	var k := 0
@@ -219,7 +192,44 @@ func _rebuild_chunk(c: int) -> void:
 			faces[k + 4] = e
 			faces[k + 5] = d
 			k += 6
-	(_chunks[c].shape as ConcavePolygonShape3D).set_faces(faces)
+	(_shapes[c].shape as ConcavePolygonShape3D).set_faces(faces)
+
+
+func _activate(c: int) -> void:
+	if _active.has(c):
+		return
+	var centre := _chunk_centre(c)
+	var mi := MeshInstance3D.new()
+	mi.name = "Mud%d" % c
+	mi.mesh = _chunk_mesh
+	mi.position = centre
+	if material != null:
+		mi.material_override = material
+	mi.set_instance_shader_parameter("chunk_offset", Vector2(centre.x, centre.z))
+	add_child(mi)
+	_active[c] = mi
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
+	_shapes[c].shape = shape
+	_shapes[c].position = Vector3.ZERO
+	_mask_img.set_pixel(c % CX, c / CX, Color(1, 0, 0))
+	_mask_dirty = true
+
+
+func _deactivate(c: int) -> void:
+	if not _active.has(c):
+		return
+	(_active[c] as Node).queue_free()
+	_active.erase(c)
+	_shapes[c].shape = _flat_box
+	_shapes[c].position = _chunk_centre(c) + Vector3(0, -1.0, 0)
+	_mask_img.set_pixel(c % CX, c / CX, Color(0, 0, 0))
+	_mask_dirty = true
+
+
+## How many chunks have been dug into (tests and the debug overlay).
+func active_chunks() -> int:
+	return _active.size()
 
 
 func _mark(x0: int, z0: int, x1: int, z1: int) -> void:
@@ -232,15 +242,24 @@ func _mark(x0: int, z0: int, x1: int, z1: int) -> void:
 		for x in range(x0, x1 + 1):
 			_img.set_pixel(x, z, Color(_h[row + x], 0, 0))
 	# a sample on a chunk edge belongs to both chunks
-	var per_row := W / CHUNK
-	for cz in range(maxi((z0 - 1) / CHUNK, 0), mini(z1 / CHUNK, D / CHUNK - 1) + 1):
-		for cx in range(maxi((x0 - 1) / CHUNK, 0), mini(x1 / CHUNK, W / CHUNK - 1) + 1):
-			_dirty_chunks[cz * per_row + cx] = true
+	for cz in range(maxi((z0 - 1) / CHUNK, 0), mini(z1 / CHUNK, CZ - 1) + 1):
+		for cx in range(maxi((x0 - 1) / CHUNK, 0), mini(x1 / CHUNK, CX - 1) + 1):
+			_dirty_chunks[cz * CX + cx] = true
 	_tex_dirty = true
+	var area := Rect2i(x0, z0, x1 - x0 + 1, z1 - z0 + 1)
+	_changed_area = area if _changed_area.size.x <= 0 else _changed_area.merge(area)
 
 
-func _mark_all() -> void:
-	_mark(0, 0, NX - 1, NZ - 1)
+## After a change to lots of the field at once: the whole height picture in
+## one go, and every chunk that had mud of its own (plus `also`) looked at again.
+func _mark_bulk(also: Array = []) -> void:
+	_img.set_data(NX, NZ, false, Image.FORMAT_RF, _h.to_byte_array())
+	_tex_dirty = true
+	for c in _active:
+		_dirty_chunks[c] = true
+	for c in also:
+		_dirty_chunks[c] = true
+	_changed_area = Rect2i(0, 0, NX, NZ)
 
 
 # --- Reading ----------------------------------------------------------------------------
@@ -256,6 +275,8 @@ func _grid_to_global(gx: float, gz: float, y: float = 0.0) -> Vector3:
 
 
 func contains(global: Vector3) -> bool:
+	if not is_visible_in_tree():
+		return false
 	var g := _to_grid(global)
 	return g.x >= 1.0 and g.y >= 1.0 and g.x <= NX - 2 and g.y <= NZ - 2
 
@@ -395,41 +416,104 @@ func _relax(area: Rect2i) -> Rect2i:
 ## The sea fills every hole in again, apart from round things still buried.
 ## `keep` holds [global centre, yaw, half size xz, margin] per buried piece.
 func silt_up(keep: Array) -> void:
-	for z in NZ:
-		for x in NX:
-			var p := _grid_to_global(x, z)
-			var kept := false
-			for k in keep:
-				if _in_box(p, k, float(k[3])):
-					kept = true
-					break
-			if not kept:
-				_h[z * NX + x] = 0.0
-	_mark_all()
+	var kept := {}
+	for k in keep:
+		for i in _samples_near(k, float(k[3])):
+			kept[i] = true
+	for c in _active:
+		var cx := int(c) % CX
+		var cz := int(c) / CX
+		for z in range(cz * CHUNK, cz * CHUNK + CHUNK + 1):
+			var row := z * NX
+			for x in range(cx * CHUNK, cx * CHUNK + CHUNK + 1):
+				if not kept.has(row + x):
+					_h[row + x] = 0.0
+	_mark_bulk()
 
 
 ## Bedrock under each sample: FLOOR in the middle, rising to the surface over
-## the last couple of metres to the edge so there's never a cliff at the
-## field's border with nothing behind it.
+## the last few metres to the edge so the soft mud thins out into the packed
+## flats instead of stopping at a cliff.
 var _base_floor := PackedFloat32Array()
-const EDGE_RAMP := 2.5
+const EDGE_RAMP := 4.0
+## [field-local xz, radius] of rock, wreck and junk sat on the mud: packed
+## solid under them, the spade won't go in
+var _pins: Array = []
+
+
+func _build_base_floor() -> void:
+	_base_floor.resize(NX * NZ)
+	_base_floor.fill(FLOOR)
+	var band := int(ceil((EDGE_RAMP + CELL) / CELL)) + 1
+	for z in NZ:
+		var row := z * NX
+		var edge_z := mini(z, NZ - 1 - z)
+		var xs: Array = range(NX) if edge_z < band else range(band) + range(NX - band, NX)
+		for x in xs:
+			var edge := mini(edge_z, mini(x, NX - 1 - x)) * CELL
+			_base_floor[row + x] = lerpf(0.0, FLOOR, clampf((edge - CELL) / EDGE_RAMP, 0.0, 1.0))
+	for p in _pins:
+		_apply_pin(p[0], p[1])
+
+
+func _apply_pin(at: Vector2, radius: float) -> void:
+	var gx := (at.x + HALF.x) / CELL
+	var gz := (at.y + HALF.y) / CELL
+	var r := radius / CELL
+	for z in range(maxi(int(gz - r), 0), mini(int(gz + r) + 2, NZ)):
+		for x in range(maxi(int(gx - r), 0), mini(int(gx + r) + 2, NX)):
+			if Vector2(x - gx, z - gz).length() <= r:
+				_base_floor[z * NX + x] = 0.0
+				if _floor.size() == NX * NZ:
+					_floor[z * NX + x] = maxf(_floor[z * NX + x], 0.0)
 
 
 func _fill_floor() -> void:
 	if _base_floor.size() != NX * NZ:
-		_base_floor.resize(NX * NZ)
-		for z in NZ:
-			for x in NX:
-				var edge := minf(minf(x, NX - 1 - x), minf(z, NZ - 1 - z)) * CELL
-				_base_floor[z * NX + x] = lerpf(0.0, FLOOR, clampf((edge - CELL) / EDGE_RAMP, 0.0, 1.0))
+		_build_base_floor()
 	_floor = _base_floor.duplicate()
+
+
+## Ground that can't be dug: whatever's sat on the mud there (a rock, an old
+## wreck) is in the way. `at` is in the field's parent space (the world root).
+func pin(at: Vector3, radius: float) -> void:
+	var l := Vector2(at.x - position.x, at.z - position.z)
+	if absf(l.x) > HALF.x + radius or absf(l.y) > HALF.y + radius:
+		return
+	_pins.append([l, radius])
+	_apply_pin(l, radius)
+
+
+## Something's buried right where a rock was pinned: the piece wins, the
+## ground round it is diggable again.
+func _unpin(box: Array, margin: float) -> void:
+	var band := int(ceil((EDGE_RAMP + CELL) / CELL)) + 1
+	for i in _samples_near(box, margin):
+		if _base_floor[i] != 0.0:
+			continue
+		var x := i % NX
+		var z := i / NX
+		var edge := mini(mini(z, NZ - 1 - z), mini(x, NX - 1 - x))
+		var base := FLOOR if edge >= band else lerpf(0.0, FLOOR, clampf((edge * CELL - CELL) / EDGE_RAMP, 0.0, 1.0))
+		_base_floor[i] = base
+		if _floor[i] == 0.0:
+			_floor[i] = base
+
+
+## A new spot's scenery is coming: forget the last one's rocks.
+func clear_pins() -> void:
+	if _pins.is_empty():
+		return
+	_pins.clear()
+	_build_base_floor()
+	_fill_floor()
 
 
 ## Back to untouched flats (another spot, or a fresh game).
 func reset() -> void:
 	_h.fill(0.0)
 	_fill_floor()
-	_mark_all()
+	_mark_bulk()
 	generation += 1
 	reset_done.emit()
 
@@ -515,6 +599,7 @@ func bury(s: Variant) -> void:
 		var bump := 1.0 - smoothstep(0.0, spread, out)
 		var mound := maxf(top + COVER, 0.0) + MOUND * bump * (0.7 + 0.3 * sin(p.x * 3.1 + p.z * 2.3))
 		_h[i] = maxf(mound * bump, 0.0) if out > 0.0 else top + COVER + MOUND
+	_unpin(box, spread + 1.0)
 	var dug: float = s.dig
 	if dug > 0.0:
 		var depth: float = (s.size.y as float) * dug * 0.75
@@ -625,15 +710,43 @@ func apply_patch(area: Rect2i, heights: PackedFloat32Array) -> void:
 	_mark(area.position.x, area.position.y, area.end.x - 1, area.end.y - 1)
 
 
-## The whole field, packed small for someone joining (or after the sea's been in).
+## The dug part of the field, packed small for someone joining (or after the
+## sea's been in): only chunks that have mud of their own, the rest is flats.
 func pack() -> PackedByteArray:
-	var raw := _h.to_byte_array()
-	return raw.compress(FileAccess.COMPRESSION_ZSTD)
+	_flush()
+	var ids := PackedInt32Array()
+	var heights := PackedFloat32Array()
+	for c in _active:
+		var cx := int(c) % CX
+		var cz := int(c) / CX
+		ids.append(int(c))
+		for z in range(cz * CHUNK, cz * CHUNK + CHUNK + 1):
+			var row := z * NX + cx * CHUNK
+			heights.append_array(_h.slice(row, row + CHUNK + 1))
+	return var_to_bytes([ids, heights]).compress(FileAccess.COMPRESSION_ZSTD)
 
 
 func unpack(data: PackedByteArray) -> void:
-	var raw := data.decompress(NX * NZ * 4, FileAccess.COMPRESSION_ZSTD)
-	if raw.size() != NX * NZ * 4:
+	var raw := data.decompress_dynamic(64 * 1024 * 1024, FileAccess.COMPRESSION_ZSTD)
+	var v: Variant = bytes_to_var(raw)
+	if not (v is Array) or (v as Array).size() != 2:
 		return
-	_h = raw.to_float32_array()
-	_mark_all()
+	var ids := PackedInt32Array(v[0])
+	var heights := PackedFloat32Array(v[1])
+	var per := (CHUNK + 1) * (CHUNK + 1)
+	if heights.size() != ids.size() * per:
+		return
+	_h.fill(0.0)
+	var k := 0
+	for c in ids:
+		if c < 0 or c >= CX * CZ:
+			k += per
+			continue
+		var cx: int = c % CX
+		var cz: int = c / CX
+		for z in range(cz * CHUNK, cz * CHUNK + CHUNK + 1):
+			var row := z * NX + cx * CHUNK
+			for x in CHUNK + 1:
+				_h[row + x] = heights[k]
+				k += 1
+	_mark_bulk(Array(ids))
