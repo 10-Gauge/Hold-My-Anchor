@@ -18,3 +18,20 @@ licence file is kept alongside it.
 | kaykit/spacebase | KayKit Space Base Bits 1.0 |
 
 Thanks, Kay!
+
+## Poly Haven (CC0)
+
+https://polyhaven.com - public domain (CC0). Normal and roughness maps dropped
+and roughness flattened so they sit with the rest of the art.
+
+- models/polyhaven/rusted_spade_01 - Rusted Spade 01
+- models/polyhaven/lifebuoy - Lifebuoy
+- models/polyhaven/old_tyre - Old Tyre
+- models/polyhaven/seadogs_compass - Seadogs Compass
+- models/polyhaven/vintage_pocket_watch - Vintage Pocket Watch
+- models/polyhaven/rubber_duck_toy - Rubber Duck Toy
+- models/polyhaven/can_rusted - Rusted Can
+- models/polyhaven/tea_set_01 - Tea Set 01
+- models/polyhaven/metal_jerrycan - Metal Jerrycan
+- models/polyhaven/ocean_buoy - Ocean Buoy
+- models/polyhaven/medical_box - Medical Box

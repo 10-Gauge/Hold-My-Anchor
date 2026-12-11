@@ -2,6 +2,7 @@ class_name Props
 ## Low-poly props built from primitives. Each returns a Node3D with its
 ## origin at the bottom centre so it can be dropped straight onto the ground.
 
+const PH := "res://models/polyhaven/"
 const RUST := Color(0.55, 0.28, 0.14)
 const RUST_DARK := Color(0.36, 0.18, 0.1)
 const WOOD := Color(0.52, 0.36, 0.22)
@@ -46,24 +47,16 @@ static func crate(size: float = 0.8, color: Color = WOOD) -> Node3D:
 
 
 static func tire(radius: float = 0.45) -> Node3D:
+	# a real scanned tyre, laid flat (the model stands on its tread)
 	var n := Node3D.new()
-	var t := Build.torus_mesh(radius * 0.45, radius, Color(0.1, 0.1, 0.1), 14)
+	var t := Kit.make_centered(PH + "old_tyre/old_tyre.gltf", radius * 2.0)
+	t.rotation.x = PI / 2
 	n.add_child(t)
 	return n
 
 
 static func lifebuoy() -> Node3D:
-	var n := Node3D.new()
-	var ring := Build.torus_mesh(0.2, 0.36, Color(0.9, 0.25, 0.15), 16)
-	ring.rotation.x = PI / 2
-	n.add_child(ring)
-	for i in 4:
-		var band := Build.box_mesh(Vector3(0.18, 0.18, 0.12), WHITE_PAINT)
-		var a := i * PI / 2 + PI / 4
-		band.position = Vector3(cos(a) * 0.28, sin(a) * 0.28, 0)
-		band.rotation.z = a
-		n.add_child(band)
-	return n
+	return Kit.make_centered(PH + "lifebuoy/lifebuoy.gltf", 0.74)
 
 
 static func rope_coil() -> Node3D:
@@ -84,16 +77,11 @@ static func bucket() -> Node3D:
 
 
 static func shovel() -> Node3D:
+	# blade tip at y -0.24, grip at the top, like the old built one
 	var n := Node3D.new()
-	var handle := Build.cylinder_mesh(0.025, 1.1, WOOD, 6)
-	handle.position.y = 0.55
-	n.add_child(handle)
-	var grip := Build.box_mesh(Vector3(0.18, 0.04, 0.04), WOOD_DARK)
-	grip.position.y = 1.1
-	n.add_child(grip)
-	var blade := Build.box_mesh(Vector3(0.22, 0.28, 0.03), Color(0.45, 0.45, 0.48))
-	blade.position.y = -0.1
-	n.add_child(blade)
+	var s := Kit.make(PH + "rusted_spade_01/rusted_spade_01.gltf", 1.34, Kit.HEIGHT)
+	s.position.y = -0.24
+	n.add_child(s)
 	return n
 
 
@@ -324,18 +312,11 @@ static func shotgun() -> Node3D:
 
 ## A first-aid box screwed to the wall: white with a red cross.
 static func medkit() -> Node3D:
+	# a proper first-aid tin hung on the wall, lid facing +x
 	var n := Node3D.new()
-	var box := Build.box_mesh(Vector3(0.12, 0.42, 0.55), WHITE_PAINT, 0.5)
+	var box := Kit.make_centered(PH + "medical_box/medical_box.gltf", 0.52)
+	box.rotation.z = -PI / 2
 	n.add_child(box)
-	var bar1 := Build.box_mesh(Vector3(0.02, 0.26, 0.08), Color(0.85, 0.12, 0.1))
-	bar1.position = Vector3(0.065, 0, 0)
-	n.add_child(bar1)
-	var bar2 := Build.box_mesh(Vector3(0.02, 0.08, 0.26), Color(0.85, 0.12, 0.1))
-	bar2.position = Vector3(0.065, 0, 0)
-	n.add_child(bar2)
-	var handle := Build.box_mesh(Vector3(0.05, 0.03, 0.2), Color(0.3, 0.3, 0.3))
-	handle.position = Vector3(0.04, 0.24, 0)
-	n.add_child(handle)
 	return n
 
 

@@ -1164,6 +1164,12 @@ func _build_seabed_junk() -> void:
 		var buoy := Build.sphere_mesh(_rng.randf_range(0.2, 0.32), [Color(0.95, 0.45, 0.1), Color(0.9, 0.85, 0.2), Color(0.9, 0.9, 0.88)][_rng.randi() % 3], 12)
 		buoy.position = _seabed_spot(9.0, 48.0, false) + Vector3(0, 0.08, 0)
 		junk.add_child(buoy)
+	# a few big navigation buoys that broke their moorings, keeled over in the mud
+	for i in 3:
+		var nav := Kit.make_centered("res://models/polyhaven/ocean_buoy/ocean_buoy.gltf", 1.7, Kit.HEIGHT)
+		nav.rotation = Vector3(0.0, _rng.randf() * TAU, PI / 2 - 0.2)
+		nav.position = _seabed_spot(12.0, 46.0, true) + Vector3(0, 0.3, 0)
+		junk.add_child(nav)
 	for i in 8:
 		var pipe := Build.cylinder_mesh(_rng.randf_range(0.12, 0.2), _rng.randf_range(1.5, 3.0), Props.RUST, 10)
 		pipe.material_override = Build.mat(Props.RUST, 0.85, 0.3, Build.Pattern.RUST)

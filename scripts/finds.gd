@@ -39,6 +39,11 @@ const KIT_MODELS := {
 	"key": ["dungeon/key.gltf.glb", 0.17],
 	"lantern": ["halloween/lantern_hanging.gltf", 0.34],
 	"skull": ["halloween/skull.gltf", 0.22],
+	"tin": ["res://models/polyhaven/can_rusted/can_rusted.gltf", 0.13],
+	"duck": ["res://models/polyhaven/rubber_duck_toy/rubber_duck_toy.gltf", 0.17],
+	"compass": ["res://models/polyhaven/seadogs_compass/seadogs_compass.gltf", 0.13],
+	"teapot": ["res://models/polyhaven/tea_set_01/teapot.gltf", 0.27],
+	"watch": ["res://models/polyhaven/vintage_pocket_watch/vintage_pocket_watch.gltf", 0.1],
 }
 
 ## rarity by value: common, uncommon, rare, legendary
@@ -283,6 +288,10 @@ static func model(kind: String) -> Node3D:
 			# lying on its side in the mud
 			m.rotation.z = PI / 2
 			m.position.y = Kit.size_of(m).x * 0.5
+		elif kind == "watch":
+			# face up
+			m.rotation.x = -PI / 2
+			m.position = Vector3(0, Kit.size_of(m).z * 0.5, -Kit.size_of(m).y * 0.5)
 		holder.add_child(m)
 		return holder
 	var n := Node3D.new()

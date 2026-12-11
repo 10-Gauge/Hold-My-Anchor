@@ -178,14 +178,7 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 	buckle.position = Vector3(0, 0.12, -0.4)
 	torso.add_child(buckle)
 	if overalls:
-		for sx in [-1, 1]:
-			var strap := Build.capsule_mesh(0.035, 0.5, trousers)
-			strap.position = Vector3(sx * 0.18, 0.55, -0.44)
-			strap.rotation.x = 0.45
-			torso.add_child(strap)
-			var stud := Build.sphere_mesh(0.035, GOLD, 6)
-			stud.position = Vector3(sx * 0.18, 0.34, -0.54)
-			torso.add_child(stud)
+		_add_overall_straps(trousers)
 
 	# --- arms with mitten hands ---
 	var tattoo := rng.randf() < 0.5
@@ -566,6 +559,42 @@ func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1
 
 	_blink_t = rng.randf_range(1.0, 4.0)
 	Build.cel_tree(self)
+
+
+## Oilskin bib and braces: flat straps hugging the jumper from the bib, over
+## the shoulders, down to the back. Parented to the belly so they wobble with it.
+func _add_overall_straps(col: Color) -> void:
+	# the jumper ellipsoid in belly space
+	var c := Vector3(0, 0.08, 0)
+	var r := Vector3(0.418, 0.5, 0.378)
+	var bib := Build.box_mesh(Vector3(0.34, 0.2, 0.03), col)
+	bib.position = Vector3(0, 0.17, -0.372)
+	bib.rotation.x = 0.12
+	_belly.add_child(Build.with_pattern(bib, Build.Pattern.FABRIC))
+	var bib_pocket := Build.box_mesh(Vector3(0.14, 0.09, 0.02), col.darkened(0.15))
+	bib_pocket.position = Vector3(0, 0.15, -0.392)
+	bib_pocket.rotation.x = 0.12
+	_belly.add_child(Build.with_pattern(bib_pocket, Build.Pattern.FABRIC))
+	for sx in [-1, 1]:
+		var x := sx * 0.2
+		var k := sqrt(1.0 - (x / r.x) * (x / r.x)) * 1.03
+		var a0 := asin(0.17 / (r.y * k))
+		var a1 := PI - asin(0.05 / (r.y * k))
+		var steps := 9
+		var prev := Vector3(x, c.y + r.y * k * sin(a0), -r.z * k * cos(a0))
+		for i in steps:
+			var a := lerpf(a0, a1, float(i + 1) / steps)
+			var cur := Vector3(x, c.y + r.y * k * sin(a), -r.z * k * cos(a))
+			var seg := Build.box_mesh(Vector3(0.075, 0.016, prev.distance_to(cur) + 0.012), col)
+			var mid := (prev + cur) * 0.5
+			var t := Transform3D(Basis.IDENTITY, mid).looking_at(cur, Vector3(0, mid.y - c.y, mid.z).normalized())
+			seg.transform = t
+			_belly.add_child(seg)
+			prev = cur
+		var stud := Build.cylinder_mesh(0.025, 0.02, GOLD, 8)
+		stud.position = Vector3(x, c.y + 0.17 + 0.01, -r.z * k * cos(a0) - 0.012)
+		stud.rotation.x = PI / 2 + 0.12
+		_belly.add_child(stud)
 
 
 ## Proper hair for the sailors who've got some (it shows under any hat).

@@ -14,7 +14,7 @@ static var _bounds: Dictionary = {}
 
 static func scene(path: String) -> PackedScene:
 	if not _scenes.has(path):
-		var res: Resource = load(ROOT + path)
+		var res: Resource = load(path if path.begins_with("res://") else ROOT + path)
 		_scenes[path] = res as PackedScene
 		if res == null:
 			push_warning("Missing model: " + path)
@@ -72,6 +72,16 @@ static func make(path: String, size: float = 0.0, measure: int = LONGEST) -> Nod
 	inst.position = Vector3(-c.x * s, -box.position.y * s, -c.z * s)
 	root.add_child(inst)
 	root.set_meta("kit_size", box.size * s)
+	return root
+
+
+## Like make(), but centred on the origin in every axis: for things that get
+## spun round or hung up (tyres, life rings, wall boxes).
+static func make_centered(path: String, size: float = 0.0, measure: int = LONGEST) -> Node3D:
+	var root := make(path, size, measure)
+	if root.get_child_count() > 0:
+		var h: float = Kit.size_of(root).y
+		(root.get_child(0) as Node3D).position.y -= h * 0.5
 	return root
 
 
