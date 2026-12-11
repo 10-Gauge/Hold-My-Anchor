@@ -68,6 +68,18 @@ func first_person_arms() -> ViewArms:
 	return ViewArms.create(_body) if _body != null else null
 
 
+## Shovel, bag and rake upgrade levels, so everyone carries what the crew owns.
+func set_tools(tiers: Vector3i) -> void:
+	if _body != null:
+		_body.set_tools(tiers)
+
+
+## For folk who aren't here to dig.
+func put_shovel_down() -> void:
+	if _body != null:
+		_body.empty_handed = true
+
+
 ## peg: 1 forces a peg leg, 0 forbids one, -1 leaves it to chance.
 ## look: what they've put on from the sea chest (see Cosmetics).
 func build(seed_value: int, crew_color: Color, first_person: bool, peg: int = -1, look: Dictionary = {}) -> void:

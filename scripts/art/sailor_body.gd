@@ -17,6 +17,9 @@ const ENABLED := true
 const SHOVEL_SCALE := 0.9
 const SHOVEL_REACH := 0.56
 const BLADE_TIP := 0.216
+## where gear hangs: below the neck, and behind the spine
+const BACK_DROP := 0.2
+const BACK_Z := 0.17
 ## How both hands carry the spade through a shovelful, in front of the belly:
 ## [time, where the right hand is from between the shoulders (in arm lengths),
 ## which way the shaft runs to the blade]. Same beat as SailorModel.DIG_KEYS.
@@ -44,6 +47,10 @@ var _dig_w := 0.0
 var _dig_at := 0.0
 var _lid := 0.0
 var _first_person := false
+var _back: Node3D
+var _tools := Vector3i(-1, -1, -1)
+## hands free: no shovel carried
+var empty_handed := false
 
 
 static func create(seed_value: int, want_peg: bool, look: Dictionary, first_person: bool) -> SailorBody:
@@ -104,18 +111,60 @@ func _dress(look: Dictionary, first_person: bool) -> void:
 
 	_grip_r = _mount_on_bone("GripR", "HandR")
 	_grip_l = _mount_on_bone("GripL", "HandL")
-	_shovel = Props.shovel()
-	_shovel.scale = Vector3.ONE * SHOVEL_SCALE
-	add_child(_shovel)
-
+	_back = _back_spot()
 	_first_person = first_person
+	set_tools(Vector3i.ZERO)
+
 	if first_person:
 		scale = Vector3.ONE * minf(1.3, 1.43 / (_rest["Neck"] as Transform3D).origin.y)
 		# only the shadow of you: the head would fill the view, and looking down
 		# to dig, the belly and trousers hid the spade and the hole. The arms and
 		# spade are drawn on the camera instead (ShovelView).
-		for m in find_children("*", "MeshInstance3D", true, false):
-			(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		_shadow_only(self)
+
+
+static func _shadow_only(n: Node) -> void:
+	for m in n.find_children("*", "MeshInstance3D", true, false):
+		(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+
+
+## Kits the sailor out with the crew's gear: upgrade levels of the shovel, the
+## bag and the rake. Cheap to call when nothing's changed.
+func set_tools(tiers: Vector3i) -> void:
+	if tiers == _tools:
+		return
+	if tiers.x != _tools.x:
+		if _shovel != null:
+			_shovel.queue_free()
+		_shovel = Props.held_shovel(tiers.x)
+		_shovel.scale = Vector3.ONE * SHOVEL_SCALE
+		add_child(_shovel)
+		if _first_person:
+			_shadow_only(_shovel)
+	if tiers.y != _tools.y or tiers.z != _tools.z:
+		for c in _back.get_children():
+			c.queue_free()
+		var bag := Props.worn("bag", tiers.y)
+		if bag != null:
+			_back.add_child(bag)
+		var rake := Props.worn("rake", tiers.z)
+		if rake != null:
+			_back.add_child(rake)
+		if _first_person:
+			_shadow_only(_back)
+	_tools = tiers
+
+
+## Between the shoulder blades, +z away from the back, moving with the chest.
+func _back_spot() -> Node3D:
+	var at := BoneAttachment3D.new()
+	at.bone_name = "Chest"
+	_skel.add_child(at)
+	var n := Node3D.new()
+	var neck: Vector3 = (_rest["Neck"] as Transform3D).origin
+	n.transform = (_rest["Chest"] as Transform3D).affine_inverse() * Transform3D(Basis.IDENTITY, Vector3(0.0, neck.y - BACK_DROP, BACK_Z))
+	at.add_child(n)
+	return n
 
 
 ## What ViewArms needs to draw this sailor's own arms: the skeleton, the arm
@@ -220,6 +269,7 @@ func follow(m: SailorModel, delta: float, dig_k: float, seat_k: float, air_k: fl
 		_turn("Fore" + s, Basis(Vector3.RIGHT, (m.elbow_l if s == "L" else m.elbow_r).rotation.x))
 		_turn("Hand" + s, Basis.IDENTITY)
 
+	_back.visible = seat_k < 0.5 and ko_k < 0.3
 	_hold_shovel(delta, dig_k, seat_k)
 	_face(m, delta)
 	if _first_person and ko_k < 0.5:
@@ -229,7 +279,7 @@ func follow(m: SailorModel, delta: float, dig_k: float, seat_k: float, air_k: fl
 
 
 func _hold_shovel(delta: float, dig_k: float, seat_k: float) -> void:
-	_shovel.visible = seat_k < 0.5
+	_shovel.visible = seat_k < 0.5 and not empty_handed
 	if not _shovel.visible:
 		return
 	var i: int = _bone["HandR"]

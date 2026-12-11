@@ -58,7 +58,12 @@ static func next_dig_page(site_id: int, have: Array) -> int:
 
 ## The page inside something just landed, or 0.
 static func haul_page(site_id: int, kind: String, have: Array) -> int:
-	for n in HAUL_PAGES.get("%d:%s" % [site_id, kind], []):
-		if not have.has(n):
-			return int(n)
+	for key: String in HAUL_PAGES:
+		var from := int(key.get_slice(":", 0))
+		# pieces of the old town carry their page wherever they end up being landed
+		if key.get_slice(":", 1) != kind or (from != site_id and not Sites.landmarks(from).has(kind)):
+			continue
+		for n in HAUL_PAGES[key]:
+			if not have.has(n):
+				return int(n)
 	return 0

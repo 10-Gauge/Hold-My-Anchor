@@ -85,6 +85,31 @@ static func shovel() -> Node3D:
 	return n
 
 
+## What the crew's shovels look like at an upgrade level, laid out like shovel().
+static func held_shovel(tier: int) -> Node3D:
+	var s := _best_tier("held_shovel_%d", tier)
+	if s == null:
+		return shovel()
+	s.position.y = -0.24
+	var n := Node3D.new()
+	n.add_child(s)
+	return n
+
+
+## A bag or rake to hang on a sailor's back ("bag", "rake"), or null when
+## they've only got what they came aboard with.
+static func worn(kind: String, tier: int) -> Node3D:
+	return _best_tier("worn_" + kind + "_%d", tier)
+
+
+static func _best_tier(pattern: String, tier: int) -> Node3D:
+	for t in range(tier, 0, -1):
+		var m := custom_model(pattern % t)
+		if m != null:
+			return m
+	return null
+
+
 static func rock(size: Vector3, color: Color, rng: RandomNumberGenerator) -> Node3D:
 	var n := Node3D.new()
 	var outline := PackedVector2Array()

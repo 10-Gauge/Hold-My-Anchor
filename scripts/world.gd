@@ -1391,7 +1391,8 @@ func _refresh_salvage() -> void:
 		if s.active and Sites.landmarks(site).has(s.kind):
 			landmark = ""
 	var big_kind := ""
-	if not have_big and barge_lvl >= 1 and _rng.randf() < BIG_CHANCE:
+	# never alongside a piece of the old town: there isn't room off the stern for both
+	if landmark == "" and not have_big and barge_lvl >= 1 and _rng.randf() < BIG_CHANCE:
 		big_kind = "bus" if barge_lvl >= 2 and _rng.randf() < 0.5 else "wheelhouse"
 	for i in salvage.size():
 		var s := salvage[i]
@@ -1469,16 +1470,24 @@ func _check_new_spots() -> void:
 ## Big pieces go off the stern, where the crane can reach them square-on.
 func _pick_big_spot(used: Array[Vector3]) -> Vector3:
 	var best := Vector3(0, 0, -13)
+	var best_gap := -1.0
 	for attempt in 30:
 		var p := Vector3(_rng.randf_range(-6.0, 6.0), 0, _rng.randf_range(-15.5, -11.0))
-		var ok := true
-		for u in used:
-			if Vector2(p.x - u.x, p.z - u.z).length() < 7.0:
-				ok = false
-				break
-		if ok:
+		var gap := _gap_to(p, used)
+		if gap >= 7.0:
 			return p
+		if gap > best_gap:
+			best_gap = gap
+			best = p
 	return best
+
+
+## How far a spot is from the nearest thing already buried.
+static func _gap_to(p: Vector3, used: Array[Vector3]) -> float:
+	var gap := INF
+	for u in used:
+		gap = minf(gap, Vector2(p.x - u.x, p.z - u.z).length())
+	return gap
 
 
 func _pick_burial_spot(used: Array[Vector3]) -> Vector3:
@@ -1488,6 +1497,7 @@ func _pick_burial_spot(used: Array[Vector3]) -> Vector3:
 		[Vector2(7.5, 11.0), Vector2(-10.0, -3.5)],    # starboard, clear of the ramp
 	]
 	var best := Vector3(0, 0, -13)
+	var best_gap := -1.0
 	for attempt in 40:
 		var r: Array = regions[_rng.randi() % regions.size()]
 		var xr: Vector2 = r[0]
@@ -1496,14 +1506,12 @@ func _pick_burial_spot(used: Array[Vector3]) -> Vector3:
 		var reach := Vector2(p.x - CRANE_POS.x, p.z - CRANE_POS.z).length()
 		if reach > 11.5 or reach < 5.5:
 			continue
-		var ok := true
-		for u in used:
-			if Vector2(p.x - u.x, p.z - u.z).length() < 5.0:
-				ok = false
-				break
-		if ok:
+		var gap := _gap_to(p, used)
+		if gap >= 5.5:
 			return p
-		best = p
+		if gap > best_gap:
+			best_gap = gap
+			best = p
 	return best
 
 
@@ -1615,7 +1623,7 @@ func _server_check_delivery() -> void:
 		_fx.rpc("confetti", s.global_position + Vector3(0, 1.0, 0))
 		_cash_pop.rpc(s.global_position + Vector3(0, 2.0, 0), worth + bonus + level_pay)
 		get_tree().create_timer(4.0).timeout.connect(_check_new_spots)
-		if Sites.landmarks(site).has(s.kind) and not landmarks_landed.has(s.kind):
+		if SalvageScript.KINDS[s.kind].has("landmark") and not landmarks_landed.has(s.kind):
 			var done_before := town_done_ids()
 			landmarks_landed.append(s.kind)
 			_town_state.rpc(town_funds, landmarks_landed, saltmere_rung, storm_season)
@@ -1967,6 +1975,11 @@ func _find_turned_up(kind_index: int, at: Vector3) -> void:
 	finds.settle(dig_field())
 	Fx.sparkle(self, at + Vector3(0, 0.25, 0))
 	Sfx.play("pop", at, -4.0, 0.15, "SFX", 1.25)
+
+
+## Upgrade levels of the gear that shows on a sailor: shovel, bag, rake.
+func tool_tiers() -> Vector3i:
+	return Vector3i(int(upgrades.get("shovel", 0)), int(upgrades.get("bag", 0)), int(upgrades.get("magnet", 0)))
 
 
 ## How wide and deep one shovelful is with the crew's spades: [radius, depth].
@@ -3696,6 +3709,12 @@ func _load_from_save() -> bool:
 	landmarks_landed = []
 	for k in w.get("landmarks", []):
 		landmarks_landed.append(str(k))
+		# each is only raised once, so never leave its page behind if the crew
+		# quit before it was handed over
+		var page := Story.haul_page(0, str(k), ledger)
+		if page > 0:
+			ledger.append(page)
+	ledger.sort()
 	saltmere_rung = bool(w.get("rung", false))
 	storm_season = bool(w.get("storm_season", false))
 	best_whale_streak = int(w.get("best_whale_streak", 0))

@@ -115,6 +115,7 @@ func _write_file(id: String, data: Dictionary) -> bool:
 	# write to a temp file then swap, so a crash mid-save can't eat the crew's progress
 	var path := _path(id)
 	var tmp := path + ".tmp"
+	DirAccess.make_dir_recursive_absolute(DIR)  # in case it's been cleared away since we started
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		push_warning("Couldn't write save %s (error %d)" % [id, FileAccess.get_open_error()])

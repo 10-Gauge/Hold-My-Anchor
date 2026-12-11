@@ -176,6 +176,8 @@ func _process(delta: float) -> void:
 
 
 func _run_intro(delta: float) -> void:
+	# after a hitch, carry on from where it was rather than jump ahead
+	delta = minf(delta, 0.05)
 	_intro += delta
 	var t := _intro
 	var smooth_k := func(x: float) -> float: return smoothstep(0.0, 1.0, clampf(x, 0.0, 1.0))
@@ -217,7 +219,8 @@ func _run_intro(delta: float) -> void:
 		look = car_look.lerp(ORBIT_LOOK, k)
 	if _shake > 0.0:
 		_shake = maxf(_shake - delta, 0.0)
-		pos += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.12
+		# a smooth rattle: a fresh random jump each frame turns into a buzz on a fast screen
+		pos += Vector3(sin(t * 71.0) + sin(t * 43.0 + 1.0), sin(t * 83.0) + sin(t * 37.0 + 2.0), 0) * _shake * 0.06
 	_cam.position = pos
 	_cam.look_at(look, Vector3.UP)
 

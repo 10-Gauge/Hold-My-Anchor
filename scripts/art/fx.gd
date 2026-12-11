@@ -234,6 +234,13 @@ static func splash_water(parent: Node, pos: Vector3) -> void:
 		Vector2(2.0, 5.0), 60.0, Vector3(0, -12, 0), Vector2(0.6, 1.6))
 
 
+## Fine muddy spray where the water jet cuts in, close enough to be in your face.
+static func jet_spray(parent: Node, pos: Vector3) -> void:
+	_burst(parent, pos, 90, 0.55, _blob_mesh(0.016, true),
+		_grad([Color(0.85, 0.93, 1.0, 0.75), Color(0.7, 0.78, 0.8, 0.6), Color(0.5, 0.4, 0.3, 0.7)]),
+		Vector2(1.5, 4.2), 55.0, Vector3(0, -12, 0), Vector2(0.5, 1.5))
+
+
 ## A gull meeting the business end of a shotgun.
 static func feathers(parent: Node, pos: Vector3) -> void:
 	_burst(parent, pos, 26, 2.4, _flake_mesh(0.1),
@@ -306,9 +313,9 @@ static func ripple(parent: Node, pos: Vector3, size: float = 1.0, life: float = 
 
 ## A firework bursting in the sky: a glowing ball of sparks that droops as it fades.
 static func firework(parent: Node, pos: Vector3, color: Color) -> void:
-	var p := _burst(parent, pos, 140, 2.2, _blob_mesh(0.09, true),
+	var p := _burst(parent, pos, 170, 2.4, _blob_mesh(0.2, true),
 		_grad([color.lightened(0.4), color, color.darkened(0.2)]),
-		Vector2(8.0, 12.0), 180.0, Vector3(0, -3.5, 0), Vector2(0.6, 1.2))
+		Vector2(11.0, 15.0), 180.0, Vector3(0, -3.5, 0), Vector2(0.6, 1.2))
 	p.damping_min = 3.0
 	p.damping_max = 4.5
 	var flash := OmniLight3D.new()

@@ -24,6 +24,9 @@ var _rain: GPUParticles3D
 var _rain_mat: ParticleProcessMaterial
 var _rain_snd: AudioStreamPlayer
 var _base := {}
+## how far the evening's drawn in for the ending, 0..1 (eases towards dusk_want)
+var dusk_want := 0.0
+var _dusk := 0.0
 var _flash := 0.0
 var _flash_wait := 8.0
 var _thunder_in := -1.0
@@ -149,6 +152,7 @@ func _process(delta: float) -> void:
 		_thunder_in -= delta
 		if _thunder_in <= 0.0:
 			Sfx.play("thunder", null, -2.0, 0.15)
+	_dusk = move_toward(_dusk, dusk_want, delta / 5.0)
 	_apply_look()
 
 
@@ -169,6 +173,8 @@ func _apply_look() -> void:
 		_base = {
 			"fog": env.fog_density, "fog_col": env.fog_light_color, "sat": env.adjustment_saturation,
 			"bright": env.adjustment_brightness, "amb": env.ambient_light_energy, "sun": sun.light_energy,
+			"sun_col": sun.light_color, "amb_col": env.ambient_light_color,
+			"ground": sky_mat.ground_horizon_color if sky_mat != null else Color.WHITE,
 			"top": sky_mat.sky_top_color if sky_mat != null else Color.BLUE,
 			"hor": sky_mat.sky_horizon_color if sky_mat != null else Color.WHITE,
 		}
@@ -188,8 +194,28 @@ func _apply_look() -> void:
 	if sky_mat2 != null:
 		sky_mat2.sky_top_color = (_base["top"] as Color).lerp(Color(0.3, 0.33, 0.38), g)
 		sky_mat2.sky_horizon_color = (_base["hor"] as Color).lerp(Color(0.52, 0.55, 0.58), g)
+		sky_mat2.ground_horizon_color = _base["ground"]
+	sun.light_color = _base["sun_col"]
+	env.ambient_light_color = _base["amb_col"]
+	if _dusk > 0.0:
+		_draw_in_evening(env, sun, sky_mat2)
 	if scenery.has_method("set_mud_param"):
 		scenery.set_mud_param("wetness", lerpf(0.6, 1.4, k))
+
+
+## Last light: deep blue overhead, the sun's glow along the sea, windows and
+## fireworks standing out against it.
+func _draw_in_evening(env: Environment, sun: DirectionalLight3D, sky: ProceduralSkyMaterial) -> void:
+	var d := smoothstep(0.0, 1.0, _dusk)
+	sun.light_color = sun.light_color.lerp(Color(1.0, 0.68, 0.48), d)
+	sun.light_energy = lerpf(sun.light_energy, 0.45, d)
+	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.5, 0.52, 0.68), d)
+	env.ambient_light_energy = lerpf(env.ambient_light_energy, 0.85, d)
+	env.fog_light_color = env.fog_light_color.lerp(Color(0.42, 0.37, 0.46), d)
+	if sky != null:
+		sky.sky_top_color = sky.sky_top_color.lerp(Color(0.03, 0.07, 0.2), d)
+		sky.sky_horizon_color = sky.sky_horizon_color.lerp(Color(0.72, 0.46, 0.38), d)
+		sky.ground_horizon_color = sky.ground_horizon_color.lerp(Color(0.3, 0.26, 0.32), d)
 
 
 func _build_rain() -> void:

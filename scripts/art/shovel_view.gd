@@ -13,6 +13,8 @@ const BITE_AT := 0.3
 const TOSS_AT := 0.72
 const SPADE := "res://models/polyhaven/rusted_spade_01/rusted_spade_01.gltf"
 const LENGTH := 1.34
+## from this upgrade level it's a water jet lance, not a spade
+const JET_TIER := 3
 const GRIP_L := 0.6
 const GRIP_R := 1.1
 
@@ -45,6 +47,8 @@ signal tossed
 var _k := -1.0
 var _aim := Vector3(0.1, -1.1, -1.3)
 var _spade: Node3D
+var _blade: Node3D
+var _tier := 0
 var _clod: Node3D
 var _hands: Array[Node3D] = []
 var _sleeves: Array[Node3D] = []
@@ -65,21 +69,7 @@ func build(skin: Color, sleeve: Color, arms: ViewArms = null) -> void:
 	_spade = Node3D.new()
 	_spade.name = "Spade"
 	add_child(_spade)
-	var model := Kit.make(SPADE, LENGTH, Kit.HEIGHT)
-	# turn it so the flat of the blade faces back at us
-	var sz := Kit.size_of(model)
-	if sz.z > sz.x:
-		model.rotation.y = PI * 0.5
-	_spade.add_child(model)
-	# standing over the hole our own shadow turned the blade navy blue
-	for mi in model.find_children("*", "MeshInstance3D", true, false):
-		var m3 := mi as MeshInstance3D
-		for i in m3.mesh.get_surface_count():
-			var bm := m3.mesh.surface_get_material(i) as BaseMaterial3D
-			if bm != null:
-				bm = bm.duplicate()
-				bm.disable_receive_shadows = true
-				m3.set_surface_override_material(i, bm)
+	_fit_blade()
 
 	# a wet clod that rides the blade from the pry to the toss
 	_clod = Node3D.new()
@@ -165,6 +155,43 @@ func build(skin: Color, sleeve: Color, arms: ViewArms = null) -> void:
 	_pose(_rest_pose())
 
 
+## Swaps in the spade for an upgrade level. Cheap to call when nothing's changed.
+func set_tier(tier: int) -> void:
+	if tier == _tier:
+		return
+	_tier = tier
+	_fit_blade()
+
+
+func _fit_blade() -> void:
+	if _blade != null:
+		_blade.queue_free()
+	var model: Node3D
+	if _tier > 0:
+		model = Node3D.new()
+		var s := Props.held_shovel(_tier)
+		s.position.y = 0.24  # from the tip up
+		model.add_child(s)
+	else:
+		model = Kit.make(SPADE, LENGTH, Kit.HEIGHT)
+		# turn it so the flat of the blade faces back at us
+		var sz := Kit.size_of(model)
+		if sz.z > sz.x:
+			model.rotation.y = PI * 0.5
+	_blade = model
+	_spade.add_child(model)
+	# standing over the hole our own shadow turned the blade navy blue
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var m3 := mi as MeshInstance3D
+		m3.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for i in m3.mesh.get_surface_count():
+			var bm := m3.mesh.surface_get_material(i) as BaseMaterial3D
+			if bm != null:
+				bm = bm.duplicate()
+				bm.disable_receive_shadows = true
+				m3.set_surface_override_material(i, bm)
+
+
 func swinging() -> bool:
 	return _k >= 0.0
 
@@ -217,7 +244,7 @@ func animate(delta: float, walk: float, phase: float, sprint: float) -> void:
 			bit.emit()
 		if was < TOSS_AT and _k >= TOSS_AT and _kick <= 0.0:
 			tossed.emit()
-		_clod.visible = _k > 0.42 and _k < TOSS_AT and _kick <= 0.0
+		_clod.visible = _k > 0.42 and _k < TOSS_AT and _kick <= 0.0 and _tier < JET_TIER
 		if _k >= 1.0:
 			_k = -1.0
 	if _k < 0.0:

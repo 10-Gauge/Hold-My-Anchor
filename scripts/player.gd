@@ -387,6 +387,8 @@ func apply_character(idx: int, new_look: Dictionary = {}) -> void:
 func _animate(delta: float) -> void:
 	if _model == null:
 		return
+	if world != null:
+		_model.set_tools(world.tool_tiers())
 	var flat := global_position - _last_anim_pos
 	var vy := flat.y / maxf(delta, 0.0001)
 	flat.y = 0
@@ -740,12 +742,20 @@ func play_dig(at: Vector3) -> void:
 		if is_inside_tree():
 			Fx.mud_puff(get_parent(), at, world.shovel_bite().x)
 			Fx.mud_chunks(get_parent(), at + Vector3(0, 0.1, 0))
+			_jet(at)
 			Sfx.play("dig", at, 0.0, 0.12))
 	get_tree().create_timer(DIG_ANIM_TIME * ShovelView.TOSS_AT).timeout.connect(func() -> void:
 		if is_inside_tree():
 			Fx.mud(get_parent(), _toss_spot())
 			if randf() < 0.3:
 				Sfx.play("grunt", global_position + Vector3(0, 1.5, 0), -4.0, 0.2, "Voice"))
+
+
+## The water jet throws up spray where it cuts in.
+func _jet(at: Vector3) -> void:
+	if world.tool_tiers().x >= ShovelView.JET_TIER:
+		Fx.jet_spray(get_parent(), at + Vector3(0, 0.05, 0))
+		Sfx.play("splash_small", at, -8.0, 0.2)
 
 
 func _on_blade_bit() -> void:
@@ -755,6 +765,7 @@ func _on_blade_bit() -> void:
 	# a puff of mud right where the blade went in hides the ground changing
 	Fx.mud_puff(get_parent(), _dig_aim, world.shovel_bite().x)
 	Fx.mud_chunks(get_parent(), _dig_aim + Vector3(0, 0.1, 0))
+	_jet(_dig_aim)
 	Sfx.play("dig", _dig_aim, 0.0, 0.12)
 	add_shake(0.12)
 
@@ -787,5 +798,6 @@ func _animate_view(delta: float) -> void:
 		return
 	_view.visible = not (has_gun() or knocked or is_seated() or is_at_helm() or is_in_excavator())
 	if _view.visible:
+		_view.set_tier(world.tool_tiers().x)
 		var sprint := clampf((_walk_amount - 0.85) * 6.0, 0.0, 1.0) if Input.is_action_pressed("sprint") else 0.0
 		_view.animate(delta, _walk_amount, _walk_phase, sprint)
