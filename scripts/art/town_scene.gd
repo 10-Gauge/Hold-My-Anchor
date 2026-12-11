@@ -3,7 +3,7 @@ class_name TownScene
 ## Rebuilt from scratch whenever a project finishes (see Town). Everything is
 ## placed in the dock's own space: quay edge at x 11.2, shop at x 17-29.
 
-const DECK_Y := 1.35
+const DECK_Y := 2.0
 ## the project board, facing the barge
 const BOARD_POS := Vector3(14.6, DECK_Y, 11.5)
 ## where each project's plaque sits on the board, in Town.PROJECTS order
@@ -21,6 +21,12 @@ const PLASTER := [Color(0.88, 0.84, 0.74), Color(0.78, 0.82, 0.8), Color(0.86, 0
 const SLATE := Color(0.27, 0.29, 0.32)
 
 
+## A landmark as it's shown in town: the modelled one if it's there.
+static func _landmark(kind: String, size: Vector3) -> Node3D:
+	var m := Props.custom_model("landmark_" + kind)
+	return m if m != null else LandmarkModels.make(kind, size)
+
+
 static func plaque_pos(i: int) -> Vector3:
 	var col := i % PLAQUE_COLS
 	var row := i / PLAQUE_COLS
@@ -35,19 +41,21 @@ static func build(done: Array, funds: Dictionary, landed: Array, extras: Diction
 	_storm_sign(root, bool(extras.get("rung", false)), bool(extras.get("storm", false)))
 	_chalkboard(root)
 	_chandlery(root, done.has("chandlery"))
-	_building(root, Vector3(36, DECK_Y, 15), 8.0, 6.0, 6.5, PLASTER[0], "THE BARNACLE", done.has("pub"))
+	_building(root, Vector3(36, DECK_Y, 15), 8.0, 6.0, 6.5, PLASTER[0], "THE BARNACLE", done.has("pub"), "pub")
 	if done.has("pub"):
 		for i in 3:
 			_table(root, Vector3(31.3, DECK_Y, 12.0 + i * 2.6))
-	_building(root, Vector3(36, DECK_Y, -15), 8.0, 7.0, 7.5, PLASTER[1], "SALTMERE MUSEUM", done.has("museum"))
+	_building(root, Vector3(36, DECK_Y, -15), 8.0, 7.0, 7.5, PLASTER[1], "SALTMERE MUSEUM", done.has("museum"), "museum")
 	_office(root, done.has("office"))
 	_square(root, done.has("square"))
-	_building(root, Vector3(46, DECK_Y, 15), 7.0, 6.5, 7.0, PLASTER[2], "BANK OF SALTMERE", done.has("bank"))
+	_building(root, Vector3(46, DECK_Y, 15), 7.0, 6.5, 7.0, PLASTER[2], "BANK OF SALTMERE", done.has("bank"), "bank")
 	if done.has("bank"):
-		var vault := LandmarkModels.make("vault", Vector3(2.5, 0.75, 2.5))
-		vault.rotation = Vector3(0, 0, PI / 2)
-		vault.scale = Vector3.ONE * 0.8
-		vault.position = Vector3(42.2, DECK_Y + 1.3, 15)
+		# the old vault door, swung open in the bank's round doorway
+		var vault := _landmark("vault", Vector3(2.5, 0.75, 2.5))
+		var hinge := Vector3(42.45, DECK_Y + 1.45, 13.85)
+		var swing := Basis(Vector3.UP, deg_to_rad(-100.0))
+		var upright := Basis(Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(0, -1, 0))
+		vault.transform = Transform3D(swing * upright.scaled(Vector3.ONE * 0.84), hinge + swing * Vector3(-0.1, 0, 1.0))
 		root.add_child(vault)
 	_bandstand(root, done.has("bandstand"))
 	_tower(root, done.has("tower"))
@@ -71,23 +79,28 @@ static func _board(root: Node3D, done: Array, funds: Dictionary, landed: Array) 
 	var b := Node3D.new()
 	b.name = "ProjectsBoard"
 	root.add_child(b)
-	var wood := Build.mat(Props.WOOD_DARK, 0.85, 0.0, Build.Pattern.WOOD)
-	for z in [-2.6, 2.6]:
-		var leg := Build.box_mesh(Vector3(0.2, 3.3, 0.2), Props.WOOD_DARK)
-		leg.material_override = wood
-		leg.position = BOARD_POS + Vector3(0, 1.65, z)
-		b.add_child(leg)
-	var panel := Build.box_mesh(Vector3(0.12, 2.3, 5.2), Color(0.2, 0.3, 0.26))
-	panel.position = BOARD_POS + Vector3(0, 1.6, 0)
-	b.add_child(panel)
-	var top := Build.box_mesh(Vector3(0.4, 0.12, 5.6), Props.WOOD_DARK)
-	top.material_override = wood
-	top.position = BOARD_POS + Vector3(0, 3.3, 0)
-	b.add_child(top)
-	var title := _label("TOWN PROJECTS", 96, Color(0.98, 0.86, 0.45), 0.006)
-	title.position = BOARD_POS + Vector3(-0.08, 2.95, 0)
-	title.rotation.y = -PI / 2
-	b.add_child(title)
+	var board_model := Props.custom_model("town_projects_board")
+	if board_model != null:
+		board_model.position = BOARD_POS
+		b.add_child(board_model)
+	else:
+		var wood := Build.mat(Props.WOOD_DARK, 0.85, 0.0, Build.Pattern.WOOD)
+		for z in [-2.6, 2.6]:
+			var leg := Build.box_mesh(Vector3(0.2, 3.3, 0.2), Props.WOOD_DARK)
+			leg.material_override = wood
+			leg.position = BOARD_POS + Vector3(0, 1.65, z)
+			b.add_child(leg)
+		var panel := Build.box_mesh(Vector3(0.12, 2.3, 5.2), Color(0.2, 0.3, 0.26))
+		panel.position = BOARD_POS + Vector3(0, 1.6, 0)
+		b.add_child(panel)
+		var top := Build.box_mesh(Vector3(0.4, 0.12, 5.6), Props.WOOD_DARK)
+		top.material_override = wood
+		top.position = BOARD_POS + Vector3(0, 3.3, 0)
+		b.add_child(top)
+		var title := _label("TOWN PROJECTS", 96, Color(0.98, 0.86, 0.45), 0.006)
+		title.position = BOARD_POS + Vector3(-0.08, 2.95, 0)
+		title.rotation.y = -PI / 2
+		b.add_child(title)
 	for i in Town.count():
 		var p: Dictionary = Town.PROJECTS[i]
 		var id: String = p["id"]
@@ -168,10 +181,27 @@ static func _chalkboard(root: Node3D) -> void:
 
 ## A quay building with a proper door, a hanging sign, and boards over the
 ## windows until the crew pays to open it up.
-static func _building(root: Node3D, at: Vector3, w: float, d: float, h: float, wall: Color, sign_text: String, open: bool) -> void:
+static func _building(root: Node3D, at: Vector3, w: float, d: float, h: float, wall: Color, sign_text: String, open: bool, key: String = "") -> void:
 	var n := Node3D.new()
 	n.position = at
 	root.add_child(n)
+	var model := Props.custom_model("town_%s_%s" % [key, "open" if open else "closed"]) if not key.is_empty() else null
+	if model != null:
+		n.add_child(model)
+		root.add_child(Build.static_collider(Vector3(d, h, w), at + Vector3(0, h * 0.5, 0)))
+		if open:
+			var lamp := OmniLight3D.new()
+			lamp.light_color = WARM
+			lamp.light_energy = 1.2
+			lamp.omni_range = 8.0
+			lamp.position = Vector3(-d * 0.5 - 1.5, 2.5, 0)
+			n.add_child(lamp)
+		else:
+			var closed := _label("CLOSED\nsee the Town Projects board", 40, Color(0.95, 0.93, 0.88), 0.004)
+			closed.position = Vector3(-d * 0.5 - 0.12, 1.3, 0)
+			closed.rotation.y = -PI / 2
+			n.add_child(closed)
+		return
 	var wall_mat := Build.mat(wall if open else wall.darkened(0.25), 0.9)
 	var body := Build.box_mesh(Vector3(d, h, w), wall)
 	body.material_override = wall_mat
@@ -262,6 +292,18 @@ static func _chandlery(root: Node3D, open: bool) -> void:
 ## The harbour master's office, with a clock tower that's empty until the
 ## old town clock face is hung in it.
 static func _office(root: Node3D, done: bool) -> void:
+	var model := Props.custom_model("town_office_%s" % ("open" if done else "closed"))
+	if model != null:
+		model.position = Vector3(46, DECK_Y, -1)
+		root.add_child(model)
+		root.add_child(Build.static_collider(Vector3(6.0, 5.5, 7.0), Vector3(46, DECK_Y + 2.75, -1)))
+		if done:
+			var hung := _landmark("clock", Vector3(2.7, 0.55, 2.7))
+			hung.rotation = Vector3(0, 0, PI / 2)
+			hung.scale = Vector3.ONE * 0.95
+			hung.position = Vector3(44.35, DECK_Y + 8.8, -1)
+			root.add_child(hung)
+		return
 	_building(root, Vector3(46, DECK_Y, -1), 7.0, 6.0, 5.5, PLASTER[3], "HARBOUR MASTER", true)
 	var tower := Build.box_mesh(Vector3(3.2, 6.0, 3.2), PLASTER[3].darkened(0.1))
 	tower.position = Vector3(46, DECK_Y + 8.5, -1)
@@ -271,7 +313,7 @@ static func _office(root: Node3D, done: bool) -> void:
 	cap.position = Vector3(46, DECK_Y + 12.7, -1)
 	root.add_child(cap)
 	if done:
-		var face := LandmarkModels.make("clock", Vector3(2.7, 0.55, 2.7))
+		var face := _landmark("clock", Vector3(2.7, 0.55, 2.7))
 		face.rotation = Vector3(0, 0, PI / 2)
 		face.scale = Vector3.ONE * 0.95
 		face.position = Vector3(44.1, DECK_Y + 8.8, -1)
@@ -287,19 +329,28 @@ static func _office(root: Node3D, done: bool) -> void:
 ## of it with a gull sat on his hat.
 static func _square(root: Node3D, done: bool) -> void:
 	var at := Vector3(24, DECK_Y, 16)
-	var basin := Build.cylinder_mesh(2.6, 0.6, Color(0.66, 0.64, 0.6), 24)
-	basin.position = at + Vector3(0, 0.3, 0)
-	root.add_child(basin)
+	# a stone rim round a shallow pool, so you can see the water
+	var stone := Build.mat(Color(0.66, 0.64, 0.6), 0.85, 0.0, Build.Pattern.STONE)
+	var floor_disc := Build.cylinder_mesh(2.6, 0.12, Color(0.5, 0.48, 0.45), 24)
+	floor_disc.position = at + Vector3(0, 0.06, 0)
+	root.add_child(floor_disc)
+	for k in 16:
+		var a := TAU * k / 16.0
+		var block := Build.box_mesh(Vector3(1.05, 0.6, 0.35), Color(0.66, 0.64, 0.6))
+		block.material_override = stone
+		block.position = at + Vector3(sin(a) * 2.45, 0.3, cos(a) * 2.45)
+		block.rotation.y = a
+		root.add_child(block)
 	root.add_child(Build.static_collider(Vector3(4.4, 0.6, 4.4), at + Vector3(0, 0.3, 0)))
-	var water := Build.cylinder_mesh(2.35, 0.05, Color(0.25, 0.45, 0.5), 24)
+	var water := Build.cylinder_mesh(2.3, 0.04, Color(0.25, 0.45, 0.5), 24)
 	water.material_override = Build.glass(Color(0.3, 0.55, 0.6, 0.75))
-	water.position = at + Vector3(0, 0.55, 0)
+	water.position = at + Vector3(0, 0.42, 0)
 	root.add_child(water)
 	if not done:
 		return
-	var statue := LandmarkModels.make("statue", Vector3(1.4, 1.1, 3.8))
+	var statue := _landmark("statue", Vector3(1.4, 1.1, 3.8))
 	statue.rotation = Vector3(-PI / 2, PI / 2, 0)
-	statue.position = at + Vector3(0, 2.4, 0)
+	statue.position = at + Vector3(0, 2.05, 0)
 	root.add_child(statue)
 	var gull := Build.sphere_mesh(0.18, Color(0.95, 0.95, 0.95), 10)
 	gull.scale = Vector3(1.0, 0.8, 1.5)
@@ -325,7 +376,7 @@ static func _bandstand(root: Node3D, done: bool) -> void:
 		root.add_child(post)
 	if not done:
 		return
-	var roof := LandmarkModels.make("bandstand", Vector3(3.4, 1.5, 4.8))
+	var roof := _landmark("bandstand", Vector3(3.4, 1.5, 4.8))
 	roof.scale = Vector3(1.65, 1.0, 1.17)
 	roof.position = at + Vector3(0, 4.05, 0)
 	root.add_child(roof)
@@ -360,6 +411,12 @@ static func _tower(root: Node3D, done: bool) -> void:
 	tower.position = at
 	root.add_child(tower)
 	root.add_child(Build.static_collider(Vector3(4.4, 10.0, 4.4), at + Vector3(0, 5.0, 0)))
+	var model := Props.custom_model("town_belltower_%s" % ("open" if done else "closed"))
+	if model != null:
+		tower.add_child(model)
+		if done:
+			_hang_bell(tower)
+		return
 	var base_h := 10.0 if done else 4.0
 	var body := Build.box_mesh(Vector3(4.4, base_h, 4.4), Color(0.72, 0.68, 0.6))
 	body.material_override = stone
@@ -399,16 +456,29 @@ static func _tower(root: Node3D, done: bool) -> void:
 	var beam := Build.box_mesh(Vector3(0.4, 0.4, 4.0), Props.WOOD_DARK)
 	beam.position.y = 13.7
 	tower.add_child(beam)
-	# the bell hangs mouth down; swings on its pivot for the finale
+	_hang_bell(tower)
+	var sign2 := _label("THE SALTMERE BELL", 72, Color(0.98, 0.85, 0.45), 0.006)
+	sign2.position = Vector3(-2.25, 3.0, 0)
+	sign2.rotation.y = -PI / 2
+	tower.add_child(sign2)
+
+
+## The Saltmere Bell in the top of the quay tower, mouth down on a pivot that
+## swings for the finale, with its rope down the outside to the quay.
+static func _hang_bell(tower: Node3D) -> void:
+	var at := TOWER_POS
 	var pivot := Node3D.new()
 	pivot.name = "BellPivot"
 	pivot.position.y = 13.5
 	tower.add_child(pivot)
-	var bell := LandmarkModels.make("bell", Vector3(2.1, 2.1, 2.6))
+	var bell := _landmark("bell", Vector3(2.1, 2.1, 2.6))
 	bell.rotation.x = PI / 2
 	bell.scale = Vector3.ONE * 0.85
 	bell.position.y = -1.2
 	pivot.add_child(bell)
+	var clapper := bell.find_child("Clapper", true, false) as Node3D
+	if clapper != null:
+		clapper.rotation.x = -0.374
 	# the rope comes down the outside to a cleat by the quay edge
 	var rope := Build.cylinder_mesh(0.03, 12.0, Props.ROPE, 6)
 	rope.position = Vector3(ROPE_POS.x - at.x, 6.4, 0)
@@ -417,7 +487,3 @@ static func _tower(root: Node3D, done: bool) -> void:
 	var sally := Build.cylinder_mesh(0.07, 0.6, Color(0.7, 0.15, 0.15), 8)
 	sally.position = Vector3(ROPE_POS.x - at.x + 0.1, 1.2, 0)
 	tower.add_child(sally)
-	var sign2 := _label("THE SALTMERE BELL", 72, Color(0.98, 0.85, 0.45), 0.006)
-	sign2.position = Vector3(-2.25, 3.0, 0)
-	sign2.rotation.y = -PI / 2
-	tower.add_child(sign2)

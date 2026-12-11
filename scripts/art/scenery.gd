@@ -2201,7 +2201,7 @@ func _build_dock() -> void:
 		root.add_child(line)
 		Build.stretch_between(line, Vector3(4.9, DECK_Y + 0.8, z * 0.95), bollard.position + Vector3(0, 0.2, 0))
 	# lamp posts, crates, barrels and the odd parked car along the quay
-	for z in [-16.0, -2.0, 12.0]:
+	for z in [-16.0, -2.0, 19.0]:
 		var lamp := Kit.make("city/streetlight.gltf", 4.6, Kit.HEIGHT)
 		lamp.position = Vector3(QUAY_EDGE + 1.6, DECK_Y, z)
 		lamp.rotation.y = -PI / 2  # arm out over the water
