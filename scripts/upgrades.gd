@@ -3,7 +3,13 @@ class_name Upgrades
 ## host's save), not to one sailor. Each tier is [cost, name, value]; the
 ## track's "base" is the value before you've bought anything.
 
+## everything at the store costs this much more than the list below
+const COST_SCALE := 2.5
+
 const TRACKS := [
+	{"id": "boat", "name": "Boats", "unit": "",
+		"desc": "Your own boat. A dinghy with an outboard gets four of you out to the nearest mudflats with just enough fuel to get back. A fishing boat with a little cherry picker lifts the smallest buried salvage. The salvage barge, with a proper crane, lifts the big stuff.",
+		"base": 0, "tiers": [[100, "Outboard dinghy", 1], [3000, "Fishing boat with cherry picker", 2], [15000, "Salvage barge", 3]]},
 	{"id": "bag", "name": "Bigger Bag", "unit": "finds",
 		"desc": "How many small finds each sailor can carry before stashing them aboard.",
 		"base": 6, "tiers": [[400, "Duffel bag", 10], [1500, "Fish crate on a strap", 16], [4500, "Wheelbarrow", 30]]},
@@ -12,28 +18,28 @@ const TRACKS := [
 		"base": 3.5, "tiers": [[800, "Sharpened spades", 5.0], [2600, "Steel spades", 7.0], [8000, "Water jet pump", 12.0]]},
 	{"id": "winch", "name": "Faster Winch", "unit": "m/s",
 		"desc": "How fast the crane raises and lowers the hook.",
-		"base": 1.6, "tiers": [[1200, "Greased gears", 2.3], [3800, "Diesel winch", 3.2], [10000, "Turbo winch", 5.5]]},
+		"base": 1.6, "requires": ["boat", 3, "the salvage barge"], "tiers": [[1200, "Greased gears", 2.3], [3800, "Diesel winch", 3.2], [10000, "Turbo winch", 5.5]]},
 	{"id": "crane", "name": "Crane Capacity", "unit": "t",
 		"desc": "The heaviest pull the crane can manage. Bigger means less digging.",
-		"base": 2.0, "tiers": [[2500, "Steel cable", 3.0], [7500, "Hydraulic boost", 4.5], [20000, "Twin rams", 8.0]]},
+		"base": 2.0, "requires": ["boat", 3, "the salvage barge"], "tiers": [[2500, "Steel cable", 3.0], [7500, "Hydraulic boost", 4.5], [20000, "Twin rams", 8.0]]},
 	{"id": "counterweight", "name": "Crane Counterweight", "unit": "m at full load",
 		"desc": "Cast-iron slabs bolted on the crane's tail. The crane only takes its full load close in, and less the further out the boom reaches. More counterweight carries the full load further out, and stops the barge listing when a heavy lift goes over the side.",
-		"base": 9.0, "tiers": [[3000, "Extra cast slab", 11.5], [9000, "Double stack", 14.5], [22000, "Heavy-lift ballast", 18.0]]},
+		"base": 9.0, "requires": ["boat", 3, "the salvage barge"], "tiers": [[3000, "Extra cast slab", 11.5], [9000, "Double stack", 14.5], [22000, "Heavy-lift ballast", 18.0]]},
 	{"id": "rig", "name": "Rigging", "unit": "slings",
 		"desc": "How many rigging points you can hook up at once. Each sling holds about 1.4 t, so heavy loads need several, and long ones like cars and boats need hooking at both ends. More slings also break the mud's grip sooner and let you lift things level. The spreader bar keeps a load from swinging about.",
-		"base": 1, "tiers": [[1800, "Two-leg sling", 2], [5500, "Four-leg bridle", 4], [14000, "Spreader bar", 4]]},
+		"base": 1, "requires": ["boat", 3, "the salvage barge"], "tiers": [[1800, "Two-leg sling", 2], [5500, "Four-leg bridle", 4], [14000, "Spreader bar", 4]]},
 	{"id": "bin", "name": "Rigging Bin", "unit": "spaces",
 		"desc": "How much spare gear the rigging bin on deck holds. The base bin fits one small cable and one small sling. Heavier gear takes more room: upgraded cable and bigger sling sets take two or three spaces each, twin-ram cable four. Stock it at the dock, then when something snaps out on the mud press E at the bin to fit the spare and keep working.",
-		"base": 2, "tiers": [[1500, "Deeper locker", 5], [4000, "Double locker", 8], [9000, "Bosun's store", 12], [18000, "Rigger's loft", 16]]},
+		"base": 2, "requires": ["boat", 3, "the salvage barge"], "tiers": [[1500, "Deeper locker", 5], [4000, "Double locker", 8], [9000, "Bosun's store", 12], [18000, "Rigger's loft", 16]]},
 	{"id": "barge", "name": "Bigger Barge", "unit": "m of deck",
 		"desc": "Lengthens the barge with a new bow section and its own big drop zone, and a longer crane boom to reach it. Opens up huge salvage: trawler wheelhouses, then whole buses.",
-		"base": 16, "tiers": [[15000, "Bow deck extension", 21], [45000, "Heavy-lift deck", 25]]},
+		"base": 16, "requires": ["boat", 3, "the salvage barge"], "tiers": [[15000, "Bow deck extension", 21], [45000, "Heavy-lift deck", 25]]},
 	{"id": "excavator", "name": "Mini Excavator", "unit": "",
 		"desc": "A little tracked digger that lives on the heavy-lift deck. Drive it off the bow ramp at low tide and it shifts more mud in one scoop than the whole crew can in a minute. Only fits on the biggest barge.",
 		"base": 0, "requires": ["barge", 2, "the Heavy-lift deck"], "tiers": [[120000, "Tracked mini excavator", 1]]},
 	{"id": "tank", "name": "Fuel Tank", "unit": "litres",
 		"desc": "How much diesel the barge carries. The richer spots are a long way from the fuel dock, so a bigger tank means further out and bigger hauls.",
-		"base": 600, "tiers": [[4000, "Spare jerrycans", 1100], [12000, "Long-range tank", 1800], [30000, "Ocean bunker", 3000]]},
+		"base": 600, "requires": ["boat", 3, "the salvage barge"], "tiers": [[4000, "Spare jerrycans", 1100], [12000, "Long-range tank", 1800], [30000, "Ocean bunker", 3000]]},
 	{"id": "tide", "name": "Longer Low Tide", "unit": "min",
 		"desc": "Extra minutes before the sea comes back.",
 		"base": 0.0, "tiers": [[2000, "Tide tables", 2.0], [6500, "Moon charts", 4.0], [16000, "Harbourmaster's favour", 7.0]]},
@@ -48,7 +54,7 @@ const TRACKS := [
 		"base": 260, "tiers": [[2000, "Sonar buoy", 360], [6500, "Metal detector", 480], [15000, "Side-scan sonar", 650]]},
 	{"id": "drone", "name": "Salvage Drones", "unit": "drones",
 		"desc": "Little bucket-copters that fly out at low tide, grab small finds and drop them in the crate. Upgrades carry more and fly faster.",
-		"base": 0, "tiers": [[6500, "Bucket drone", 1], [15000, "Grabby claw (carries 3)", 1], [32000, "Second drone", 2], [65000, "Drone swarm", 4]]},
+		"base": 0, "requires": ["boat", 3, "the salvage barge"], "tiers": [[6500, "Bucket drone", 1], [15000, "Grabby claw (carries 3)", 1], [32000, "Second drone", 2], [65000, "Drone swarm", 4]]},
 ]
 
 
@@ -102,13 +108,17 @@ static func next_cost(id: String, level: int) -> int:
 	var tiers: Array = t["tiers"]
 	if level >= tiers.size():
 		return -1
-	return int(tiers[level][0])
+	if id == "boat":
+		return int(tiers[level][0])
+	return int(roundf(float(tiers[level][0]) * COST_SCALE / 10.0)) * 10
 
 
 static func format_value(id: String, v: float) -> String:
 	var t := track(id)
 	if id == "excavator":
 		return "on the deck" if v >= 1.0 else "none yet"
+	if id == "boat":
+		return ["no boat", "a dinghy", "a fishing boat", "the barge"][clampi(int(v), 0, 3)]
 	var unit: String = t.get("unit", "")
 	if absf(v - roundf(v)) < 0.01:
 		return "%d %s" % [int(roundf(v)), unit]

@@ -36,6 +36,13 @@ jobs:
           ~/godot/godot --headless --path . --import 2>&1 | tee import.log
           ! grep -E "SCRIPT ERROR|Parse Error" import.log
 
+      - name: New crew start (on foot, dinghy, first low tide)
+        run: |
+          set -o pipefail
+          timeout 200 ~/godot/godot --headless --path . -- --host --newstart --name=Tester 2>&1 | tee newstart.log
+          grep -q "PASS:" newstart.log
+          ! grep -E "SCRIPT ERROR|Parse Error" newstart.log
+
       - name: Crane lift autotest (host only)
         run: |
           set -o pipefail

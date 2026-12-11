@@ -30,7 +30,10 @@ const KINDS := [
 	["an old iron key", 55, 6, "key"],
 	["a ship's lantern", 160, 3, "lantern"],
 	["a pirate's skull", 450, 2, "skull"],
+	# dock work, not salvage: never turns up in the mud and isn't a curio
+	["a crate of fish", 6, 0, "fishcrate"],
 ]
+const JOB_KINDS := 1
 
 ## Kinds drawn from the ready-made model library: [model, size in metres]
 const KIT_MODELS := {
@@ -61,8 +64,17 @@ static func tier_of_value(v: int) -> int:
 	return 0
 
 
+## How many kinds there are to collect (the dock-job ones at the end don't count).
 static func kind_count() -> int:
-	return KINDS.size()
+	return KINDS.size() - JOB_KINDS
+
+
+## Index of a kind by its id, or -1.
+static func kind_index(id: String) -> int:
+	for i in KINDS.size():
+		if str(KINDS[i][3]) == id:
+			return i
+	return -1
 
 const AREA_MIN_R := 9.0
 const AREA_MAX_R := 85.0
@@ -386,6 +398,20 @@ static func model(kind: String) -> Node3D:
 	var gold := Build.mat(Color(1.0, 0.8, 0.3), 0.18, 1.0)
 	var dark := Build.mat(Color(0.06, 0.05, 0.05), 0.9)
 	match kind:
+		"fishcrate":
+			# a slatted fish box with ice and a tail sticking out
+			var box := Build.box_mesh(Vector3(0.6, 0.26, 0.42), Color(0.62, 0.45, 0.28))
+			box.position.y = 0.13
+			n.add_child(box)
+			var ice := Build.box_mesh(Vector3(0.54, 0.04, 0.36), Color(0.88, 0.94, 1.0), 0.2)
+			ice.position.y = 0.25
+			n.add_child(ice)
+			for i in 3:
+				var fish := Build.box_mesh(Vector3(0.36, 0.06, 0.09), Color(0.55, 0.6, 0.66), 0.3)
+				fish.position = Vector3(-0.04 + i * 0.03, 0.29, -0.11 + i * 0.11)
+				fish.rotation.y = 0.2 - i * 0.2
+				n.add_child(fish)
+			return n
 		"bolt":
 			# hex bolt with a washer under the head and a nut run halfway up
 			var b := Node3D.new()

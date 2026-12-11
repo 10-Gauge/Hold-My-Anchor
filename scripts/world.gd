@@ -15,6 +15,8 @@ const ShopMenu := preload("res://scripts/ui/shop_menu.gd")
 const CrewLobby := preload("res://scripts/ui/character_select.gd")
 const ChartMenu := preload("res://scripts/ui/chart_menu.gd")
 const LedgerMenu := preload("res://scripts/ui/ledger_menu.gd")
+const NameBoat := preload("res://scripts/ui/name_boat.gd")
+const DevPanel := preload("res://scripts/ui/dev_panel.gd")
 const FinaleScript := preload("res://scripts/finale.gd")
 const JunkHeap := preload("res://scripts/art/junk_heap.gd")
 const StashCrate := preload("res://scripts/art/stash_crate.gd")
@@ -28,8 +30,11 @@ const DECK_Y := 2.0
 const BARGE_SIZE := Vector3(10.0, 2.0, 16.0)
 const DROP_Z := 3.3  # middle of the drop zone, clear of the wheelhouse front
 const CRANE_POS := Vector3(0.0, DECK_Y, -5.0)
-const BELL_POS := Vector3(-1.15, DECK_Y + 1.5, -1.64)
-const STASH_POS := Vector3(3.95, DECK_Y + 0.02, -2.5)
+const BARGE_BELL := Vector3(-1.15, DECK_Y + 1.5, -1.64)
+const BARGE_STASH := Vector3(3.95, DECK_Y + 0.02, -2.5)
+# where these are on whatever boat the crew has now (see _apply_vessel)
+var BELL_POS := BARGE_BELL
+var STASH_POS := BARGE_STASH
 const HEAP_POS := Vector3(0.2, DECK_Y + 0.05, 6.75)
 const STASH_REACH := 2.4
 const DOCK_POS := Vector3(-2.8, DECK_Y + 2.55, -1.2)  # drone pads on the wheelhouse roof
@@ -42,7 +47,8 @@ const MEDKIT_REACH := 1.5
 const MEDKIT_COST := 45
 const RACK_POS := Vector3(-1.88, DECK_Y + 0.55, 0.0)  # under the window, right of the life ring
 const RACK_REACH := 1.5
-const WHEEL_POS := Vector3(-2.9, DECK_Y, -1.0)  # ship's wheel pedestal, inside the wheelhouse facing the bow (+z)
+const BARGE_WHEEL := Vector3(-2.9, DECK_Y, -1.0)  # ship's wheel pedestal, inside the wheelhouse facing the bow (+z)
+var WHEEL_POS := BARGE_WHEEL
 const WHEEL_REACH := 1.9
 ## engine telegraph: astern, stop, slow, half, full ahead (m/s)
 const THROTTLE_SPEEDS := [-2.5, 0.0, 3.5, 7.0, 11.0]
@@ -74,9 +80,13 @@ const ROPE_REACH := 1.8
 const VAULT_WAGES := 50000
 ## Bumped whenever all the prices are rescaled, so older saves can catch up.
 const PRICE_ERA := 2
+## what the scrapyard really pays against a piece's listed value: big lifts
+## are a few tides' work towards an upgrade, not several upgrades at once
+const SALVAGE_PAY := 0.25
 const FREE_FUEL := 250.0  # the dock never leaves a broke crew stranded
 const HELM_STOOL := 0.42  # height of the step stool behind the wheel: the crew are too short to see over it
-const HELM_STAND := Vector3(-2.9, DECK_Y + HELM_STOOL + 0.02, -1.62)  # where the helmsman stands, on the stool behind the wheel
+const BARGE_HELM := Vector3(-2.9, DECK_Y + HELM_STOOL + 0.02, -1.62)  # where the helmsman stands, on the stool behind the wheel
+var HELM_STAND := BARGE_HELM
 ## Anchored out at sea, away from any salvage site (the host's, sent to the crew)
 var sea_anchored := false
 const LEVER_POS := Vector3(4.35, DECK_Y, 2.25)  # ramp lever, by the starboard gangway
@@ -90,7 +100,7 @@ const STAND_SPOTS := [
 	Vector3(23.5, DECK_Y, 3.7), Vector3(23.5, DECK_Y, 6.2), Vector3(27.0, DECK_Y, -6.2), Vector3(27.0, DECK_Y, 6.2),
 	Vector3(27.0, DECK_Y, -4.1), Vector3(27.0, DECK_Y, 4.1),
 	Vector3(20.0, DECK_Y, -1.6), Vector3(20.0, DECK_Y, 1.6), Vector3(25.25, DECK_Y, 0.0),
-	Vector3(25.25, DECK_Y, -2.45),
+	Vector3(25.25, DECK_Y, -2.45), Vector3(25.25, DECK_Y, 2.45),
 ]
 ## sold off stands like the upgrades, but you can keep buying them
 const STAND_EXTRAS := ["spare_sling", "spare_cable", "shells"]
@@ -137,7 +147,8 @@ const SLING_REPLACE_MIN := 250
 const SPARE_CABLE_FRAC := 0.25
 const SPARE_CABLE_MIN := 600
 ## boarding ladder down the port side, for whoever's ended up in the water
-const LADDER_POS := Vector3(-BARGE_SIZE.x * 0.5, DECK_Y, SceneryScript.LADDER_Z)
+const BARGE_LADDER := Vector3(-BARGE_SIZE.x * 0.5, DECK_Y, SceneryScript.LADDER_Z)
+var LADDER_POS := BARGE_LADDER
 const BIN_POS := Vector3(-4.3, DECK_Y, 2.6)  # rigging bin, against the port rail abeam of the drop zone
 const BIN_REACH := 1.35
 const CAB_REACH := 2.2
@@ -502,10 +513,21 @@ func _ready() -> void:
 			barge_name = str(meta.get("name", barge_name))
 			scenery.set_barge_name(barge_name)
 			loaded = _load_from_save()
-		if not loaded:
+		if not loaded and _starts_on_foot():
+			# a new crew: no boat, no money, just the quay and some odd jobs
+			upgrades["boat"] = VESSEL_NONE
+			site = Sites.DOCK
+			boat_pos = Sites.sea_pos(site)
+			boat_yaw = 0.0
+			scenery.build_site(site)
+		elif not loaded:
+			upgrades["boat"] = VESSEL_BARGE
 			_refresh_salvage()
 			hud.toast("Welcome aboard! Ring the tide bell on the wheelhouse when the crew's ready.")
 		_apply_upgrades()
+		if vessel == VESSEL_NONE:
+			_lay_dock_jobs.call_deferred()
+			hud.toast("No boat yet! Carry the fish crates and tidy the quay to the fish barrow. A dinghy at the store costs %s." % UIKit.cash(DINGHY_GOAL))
 
 	Net.roster_changed.connect(_sync_players)
 	Net.voyage_started.connect(_on_voyage_started)
@@ -627,6 +649,11 @@ func _in_drop_zone(p: Vector3) -> bool:
 
 
 func on_deck(p: Vector3) -> bool:
+	if vessel != VESSEL_BARGE:
+		if not VESSELS.has(vessel):
+			return false
+		var b: Dictionary = VESSELS[vessel]
+		return absf(p.x) < float(b["half_x"]) and p.z > float(b["z0"]) and p.z < float(b["z1"]) and p.y > DECK_Y - 0.3
 	return absf(p.x) < BARGE_SIZE.x * 0.5 and p.z > -BARGE_SIZE.z * 0.5 \
 		and p.z < BARGE_SIZE.z * 0.5 + _deck_extra and p.y > DECK_Y - 0.3
 
@@ -645,6 +672,14 @@ func spawn_point(peer_id: int) -> Vector3:
 	var ids := Net.roster.keys()
 	ids.sort()
 	var index := maxi(ids.find(peer_id), 0)
+	match vessel:
+		VESSEL_NONE:
+			# no boat yet: on the quay by the odd-jobs board
+			return Vector3(SceneryScript.QUAY_EDGE + 2.0, DECK_Y + 0.1, -1.8 + index * 1.2)
+		VESSEL_DINGHY:
+			return Vector3(-0.4 + (index % 2) * 0.8, DECK_Y + 0.1, -0.5 + (index / 2) * 1.0)
+		VESSEL_FISHING:
+			return Vector3(-0.8 + (index % 2) * 1.6, DECK_Y + 0.1, -1.8 + (index / 2) * 1.2)
 	return Vector3(-1.5 + index * 1.2, DECK_Y + 0.1, 1.0)
 
 
@@ -657,6 +692,8 @@ func horizon_basis() -> Basis:
 
 ## Is this spot (a sailor's feet) at the foot of the boarding ladder, or on it?
 func at_ladder(p: Vector3) -> bool:
+	if vessel == VESSEL_NONE:
+		return false
 	return p.y < DECK_Y - 0.05 and p.y > -1.2 and absf(p.z - LADDER_POS.z) < 0.6 \
 		and p.x < LADDER_POS.x + 0.2 and p.x > LADDER_POS.x - 1.1
 
@@ -674,6 +711,11 @@ func water_level() -> float:
 
 ## How far the tide has lifted the barge off the mud (m), see FLOAT_LEVEL.
 func tide_lift() -> float:
+	if VESSELS.has(vessel):
+		# a small boat sits lower in the water, so the mud comes up closer
+		# under her keel when the sea goes out
+		var draft: float = VESSELS[vessel]["draft"]
+		return maxf(_water_level - draft, 0.0) - (FLOAT_LEVEL - draft)
 	return maxf(_water_level - FLOAT_LEVEL, 0.0)
 
 
@@ -1270,6 +1312,8 @@ func _refresh_price_tags() -> void:
 ## What the next tier of an upgrade costs here, after any town discount.
 func shop_cost(track_id: String, level: int) -> int:
 	var cost := Upgrades.next_cost(track_id, level)
+	if cost > 0 and multiplayer.is_server() and Settings.dev_mode():
+		return 0
 	if cost > 0 and town_done("chandlery"):
 		cost = int(roundf(cost * Town.SHOP_DISCOUNT / 10.0)) * 10
 	return cost
@@ -1290,7 +1334,7 @@ func targeted_stand(me: PlayerScript) -> String:
 	var best := ""
 	var best_score := 0.0
 	for st in _stands:
-		var item_pos: Vector3 = st[1] + Vector3(0, 1.15, 0)
+		var item_pos: Vector3 = scenery.world_root.transform * (st[1] + Vector3(0, 1.15, 0))
 		var to := item_pos - eye
 		var dist := to.length()
 		if dist > STAND_REACH:
@@ -1310,6 +1354,11 @@ func wheel_hub() -> Vector3:
 ## Standing inside the wheelhouse and reaching for the wheel (not reaching
 ## through the wall from the deck outside).
 func at_wheel(p: Node3D) -> bool:
+	if vessel == VESSEL_NONE:
+		return false
+	if vessel != VESSEL_BARGE:
+		var off := p.global_position - HELM_STAND
+		return Vector2(off.x, off.z).length() < 1.0 and p.global_position.y > DECK_Y - 0.5
 	var c: Vector3 = SceneryScript.HOUSE_CENTER
 	var h: Vector2 = SceneryScript.HOUSE_HALF
 	var q := p.global_position
@@ -1421,6 +1470,7 @@ func _physics_process(delta: float) -> void:
 			hud.toast("Autosaved.")
 	_server_tide(delta)
 	_server_boat(delta)
+	_tick_dock_jobs(delta)
 	for s in salvage:
 		s.server_step(delta)
 	crane.sling_limit_kg = _sling_limit()
@@ -2083,6 +2133,7 @@ func _key_reach_note(at: Vector3, mass: float) -> String:
 
 ## Keeps Sites.progress (what the far spots on the chart ask for) up to date.
 func _sync_site_progress() -> void:
+	Sites.progress["boat"] = int(upgrades.get("boat", VESSEL_BARGE))
 	Sites.progress["tank"] = int(upgrades.get("tank", 0))
 	Sites.progress["barge"] = int(upgrades.get("barge", 0))
 	Sites.progress["pages"] = ledger.size()
@@ -2437,7 +2488,8 @@ func _server_check_delivery() -> void:
 			bonus = _rng.randi_range(600, 4800)
 		elif s.kind == "vault" and not landmarks_landed.has("vault"):
 			bonus = VAULT_WAGES
-		var worth := int(roundf(s.value * Sites.pay_mult(site) * (Town.SQUARE_PAY if town_done("square") else 1.0) * (STORM_SEASON_PAY if storm_season else 1.0)))
+		bonus = int(roundf(bonus * SALVAGE_PAY))
+		var worth := int(roundf(s.value * SALVAGE_PAY * Sites.pay_mult(site) * (Town.SQUARE_PAY if town_done("square") else 1.0) * (STORM_SEASON_PAY if storm_season else 1.0)))
 		var level_pay := 0
 		if s.uprightness() > 0.94:
 			level_pay = int(roundf(worth * LEVEL_BONUS))
@@ -2568,6 +2620,7 @@ func _on_salvage_broke_free(i: int) -> void:
 
 
 func _apply_upgrades() -> void:
+	_apply_vessel()
 	_marks_site = -2  # the marker poles say what the crane still needs
 	crane.capacity_kg = Upgrades.value("crane", int(upgrades.get("crane", 0))) * 1000.0
 	crane.set_counterweight(int(upgrades.get("counterweight", 0)))
@@ -2686,18 +2739,19 @@ func request_interact() -> void:
 		_toast.rpc("%s took the wheel. Hold on to something." % who)
 		return
 
-	if crane.near_lift(p.global_position) and crane.operator_id != id:
+	var big := vessel == VESSEL_BARGE
+	if big and crane.near_lift(p.global_position) and crane.operator_id != id:
 		_lift_go.rpc(crane.call_lift(p.global_position))
 		return
 
-	if crane.operator_id == 0 and p.global_position.distance_to(crane.cab_seat_global()) < CAB_REACH:
+	if big and crane.operator_id == 0 and p.global_position.distance_to(crane.cab_seat_global()) < CAB_REACH:
 		crane.operator_id = id
 		if hook_holder == id:
 			hook_holder = 0
 		_toast.rpc("%s is on the crane. God help us." % who)
 		return
 
-	if near_lever(p.hand_position()) or near_lever(p.global_position + Vector3(0, 0.9, 0)):
+	if big and (near_lever(p.hand_position()) or near_lever(p.global_position + Vector3(0, 0.9, 0))):
 		if sailing():
 			_private_toast.rpc_id(id, "Not while we're under way!")
 			return
@@ -2706,14 +2760,14 @@ func request_interact() -> void:
 		_fx.rpc("ramp", LEVER_POS + Vector3(0, 1.0, 0))
 		return
 
-	if p.hand_position().distance_to(MEDKIT_POS) < MEDKIT_REACH or p.global_position.distance_to(MEDKIT_POS) < MEDKIT_REACH:
+	if big and (p.hand_position().distance_to(MEDKIT_POS) < MEDKIT_REACH or p.global_position.distance_to(MEDKIT_POS) < MEDKIT_REACH):
 		_use_medkit(id)
 		return
 
-	if near_bin(p.global_position) and use_bin(id):
+	if big and near_bin(p.global_position) and use_bin(id):
 		return
 
-	if p.hand_position().distance_to(RACK_POS) < RACK_REACH or p.global_position.distance_to(RACK_POS) < RACK_REACH:
+	if big and (p.hand_position().distance_to(RACK_POS) < RACK_REACH or p.global_position.distance_to(RACK_POS) < RACK_REACH):
 		if not has_shotgun:
 			_private_toast.rpc_id(id, "An empty gun rack. Somebody must've lost a gun in the metal junk out there...")
 		elif gun_holder == id:
@@ -2732,7 +2786,7 @@ func request_interact() -> void:
 		_ring_bell(id)
 		return
 
-	if near_radio(p.hand_position()):
+	if big and near_radio(p.hand_position()):
 		radio_on = not radio_on
 		if radio_on:
 			radio_track = (radio_track + 1) % Sfx.radio_tracks().size()
@@ -2775,6 +2829,8 @@ func request_interact() -> void:
 		_whale_event.rpc("splash", 0)
 		return
 
+	if not big:
+		return
 	var hand: Vector3 = p.hand_position()
 	if _try_rig(id, hand):
 		return
@@ -3134,7 +3190,7 @@ func _silt_up_field() -> void:
 
 @rpc("any_peer", "call_local", "reliable")
 func request_pick(index: int) -> void:
-	if not multiplayer.is_server() or tide_state != "low":
+	if not multiplayer.is_server() or not finds_open():
 		return
 	var id := _sender()
 	var p := player_node(id)
@@ -3149,7 +3205,7 @@ func request_pick(index: int) -> void:
 		var now := Time.get_ticks_msec()
 		if now - int(_last_full_msg_ms.get(id, 0)) > 4000:
 			_last_full_msg_ms[id] = now
-			_private_toast.rpc_id(id, "Your bag's full! Empty it into the finds crate on deck.")
+			_private_toast.rpc_id(id, "Your arms are full! Take it all to the fish barrow." if vessel == VESSEL_NONE else "Your bag's full! Empty it into the finds crate on deck.")
 		return
 	var v := finds.find_value(index)
 	_bags[id] = [int(bag[0]) + 1, int(bag[1]) + v]
@@ -3170,7 +3226,7 @@ func request_pick(index: int) -> void:
 			bark(id, "legendary", 1.0, true)
 			_fx.rpc("legendary", where)
 	var kid := finds.kind_id(index)
-	if not curios.has(kid):
+	if tide_state == "low" and FindsScript.kind_index(kid) < FindsScript.kind_count() and not curios.has(kid):
 		curios.append(kid)
 		var bonus := maxi(50, v * 2)
 		money += bonus
@@ -3280,11 +3336,13 @@ func request_buy(track_id: String) -> void:
 		return
 	money -= cost
 	upgrades[track_id] = level + 1
-	if track_id == "tank" or track_id == "barge":
+	if track_id == "tank" or track_id == "barge" or track_id == "boat":
 		get_tree().create_timer(2.0).timeout.connect(_check_new_spots)
 	_upgrades_state.rpc(upgrades)
-	if track_id == "tank" and docked():
+	if (track_id == "tank" or track_id == "boat") and docked():
 		_refuel("The dockhand")
+	if track_id == "boat" and level + 1 >= VESSEL_FISHING:
+		_ask_boat_name.rpc_id(_sender(), level + 1)
 	var t := Upgrades.track(track_id)
 	_toast.rpc("%s bought %s! (%s)" % [Net.player_name(_sender()), Upgrades.tier_name(track_id, level + 1), t.get("name", "")])
 	_fx.rpc("buy", _buyer_fx_pos())
@@ -3680,7 +3738,7 @@ const CURIO_SLOT := Vector3(0.25, 0.33, 0.24)  # room in each spot
 
 
 func _build_curio_shelves() -> void:
-	for i in FindsScript.KINDS.size():
+	for i in FindsScript.kind_count():
 		var spot := scenery.find_child("Curio%02d" % i, true, false) as Node3D
 		if spot != null:
 			_curio_spots.append(spot)
@@ -3786,10 +3844,10 @@ func _spawn_finds(seed_value: int, count: int) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _finds_state(seed_value: int, count: int, extra: Array, taken: PackedInt32Array) -> void:
-	if count <= 0:
+	if count <= 0 and extra.is_empty():
 		return
-	finds.field = dig_field()
-	finds.spawn(seed_value, count)
+	finds.field = dig_field() if count > 0 else null
+	finds.spawn(seed_value, maxi(count, 0))
 	for e in extra:
 		finds.add_dug_up(int(e[0]), e[1])
 	for i in taken:
@@ -3897,7 +3955,8 @@ func open_shop() -> void:
 
 ## Chalks the next upgrade of each track and its price on the board.
 func shop_open() -> bool:
-	return (_shop != null and is_instance_valid(_shop)) or chart_open() or lobby_open() or ledger_open() or finale_playing()
+	return (_shop != null and is_instance_valid(_shop)) or chart_open() or lobby_open() or ledger_open() or finale_playing() \
+		or (_name_ui != null and is_instance_valid(_name_ui)) or (_dev_ui != null and is_instance_valid(_dev_ui))
 
 
 func finale_playing() -> bool:
@@ -4384,8 +4443,13 @@ func _boat_step(delta: float) -> void:
 	if _autopilot >= 0:
 		_steer_autopilot()
 	var target: float = THROTTLE_SPEEDS[throttle + 1]
+	if Settings.dev_mode():
+		fuel = fuel_max()
 	if fuel > 0.0:
-		fuel = maxf(fuel - float(FUEL_BURN[throttle + 1]) * delta, 0.0)
+		if VESSELS.has(vessel):
+			fuel = maxf(fuel - (absf(boat_speed) * float(VESSELS[vessel]["per_m"]) + 0.002) * delta, 0.0)
+		else:
+			fuel = maxf(fuel - float(FUEL_BURN[throttle + 1]) * delta, 0.0)
 		_check_fuel_warnings()
 	else:
 		target = SAIL_SPEED if throttle > 0 else 0.0  # the tarp sail only goes forwards
@@ -4406,7 +4470,7 @@ func _boat_step(delta: float) -> void:
 	_slide = (_slide + heading_was.dot(abeam) * boat_speed) * exp(-delta / SLIDE_SECONDS)
 	var next := boat_pos + (ahead * boat_speed + abeam * _slide) * delta
 	var near := Sites.nearest(next)
-	if Sites.on_land(near, next) or next.length() > Sites.SEA_RADIUS:
+	if Sites.on_land(near, next, hull_reach()) or next.length() > Sites.SEA_RADIUS:
 		var hard := absf(boat_speed) > 2.0
 		boat_speed = 0.0
 		_yaw_rate = 0.0
@@ -4484,6 +4548,8 @@ func _round_land(id: int, from: Vector2, to: Vector2) -> Vector2:
 
 
 func fuel_max() -> float:
+	if vessel != VESSEL_BARGE:
+		return float(VESSELS[vessel]["tank"]) if VESSELS.has(vessel) else 0.0
 	return float(Upgrades.value("tank", int(upgrades.get("tank", 0))))
 
 
@@ -4521,9 +4587,10 @@ func _refuel(who: String) -> void:
 	money -= cost
 	fuel += afford
 	_fuel_warned = 0
-	if fuel < FREE_FUEL:
-		var gift := FREE_FUEL - fuel
-		fuel = FREE_FUEL
+	var free_fill := minf(FREE_FUEL, fuel_max())
+	if fuel < free_fill:
+		var gift := free_fill - fuel
+		fuel = free_fill
 		_toast.rpc("The dockhand took pity and slung in %d L for free. \"Don't make a habit of it.\"" % int(gift))
 	if afford > 0.5:
 		_toast.rpc("%s filled her up: %d L of diesel for %s." % [who, int(afford), UIKit.cash(cost)])
@@ -4603,7 +4670,7 @@ func _arrive_at(id: int, keep_pose := false) -> void:
 	sail_to = -1
 	moor_t = -1.0
 	if not keep_pose:
-		boat_pos = Sites.sea_pos(id)
+		boat_pos = Sites.sea_pos(id) + Vector2(dock_offset() if Sites.is_dock(id) else 0.0, 0.0)
 		boat_yaw = 0.0
 	boat_speed = 0.0
 	throttle = 0
@@ -4638,7 +4705,7 @@ func _arrive_at(id: int, keep_pose := false) -> void:
 	_banner.rpc("SETTLING ON THE MUD" if keep_pose else "DROPPED ANCHOR", "%s. %s" % [info["name"], sub])
 	if Sites.is_dock(site):
 		_refuel("The dockhand")
-		_toast.rpc("Tied up at the dock. Lower the ramp with the lever by the gangway and go shopping!")
+		_toast.rpc("Tied up at the dock. Lower the ramp with the lever by the gangway and go shopping!" if vessel == VESSEL_BARGE else "Tied up at the quay. Step ashore and go shopping!")
 	elif not keep_pose:
 		_toast.rpc("Stopped at %s. Lower the ramp and ring the bell when you're ready." % info["name"])
 	save_now(false)
@@ -4999,6 +5066,8 @@ func _load_from_save() -> bool:
 	upgrades = {}
 	for k in saved_upgrades.keys():
 		upgrades[str(k)] = int(saved_upgrades[k])
+	if not upgrades.has("boat"):
+		upgrades["boat"] = VESSEL_BARGE  # saved before there were smaller boats
 	broken_slings = maxi(int(w.get("broken_slings", 0)), 0)
 	spare_slings = maxi(int(w.get("spare_slings", 0)), 0)
 	spare_cables = maxi(int(w.get("spare_cables", 0)), 0)
@@ -5297,7 +5366,7 @@ func grab_reach() -> float:
 
 ## The find the local sailor would pick up with E, or -1.
 func targeted_find(me: PlayerScript) -> int:
-	if tide_state != "low" or me.knocked:
+	if not finds_open() or me.knocked:
 		return -1
 	if me.hand_position().distance_to(crane.hook.global_position) <= HOOK_REACH:
 		return -1
@@ -5569,3 +5638,403 @@ func _exit_tree() -> void:
 	# the lean we put on gravity belongs to this voyage, not the next scene
 	PhysicsServer3D.area_set_param(get_world_3d().space, PhysicsServer3D.AREA_PARAM_GRAVITY_VECTOR, Vector3.DOWN)
 	Sfx.radio_play(-1, null)
+
+
+# --- Boats ----------------------------------------------------------------------------
+# A new crew starts on foot at the dock. The dinghy and the fishing boat come
+# before the salvage barge; while the crew has one of those, the barge and all
+# her gear are put away and the small boat sits where the barge would.
+
+const VESSEL_NONE := 0
+const VESSEL_DINGHY := 1
+const VESSEL_FISHING := 2
+const VESSEL_BARGE := 3
+## half beam, stern and bow z, draft (m of water she floats in), tank (L), fuel
+## per metre run (the dinghy's tank sees her to Mudlark Bay and back, no
+## further; the fishing boat's reaches the near spots), and where her bell, tiller/wheel, helmsman, stash
+## and boarding ladder are
+const VESSELS := {
+	VESSEL_DINGHY: {"name": "dinghy", "half_x": 0.9, "z0": -2.1, "z1": 2.1, "draft": 0.35, "tank": 48.0, "per_m": 0.031,
+		"bell": Vector3(0.2, DECK_Y + 0.75, 1.45), "wheel": Vector3(0.0, DECK_Y, -1.7),
+		"helm": Vector3(0.0, DECK_Y + 0.02, -1.25), "stash": Vector3(0.0, DECK_Y + 0.02, 0.95),
+		"ladder": Vector3(-0.9, DECK_Y, -0.4)},
+	VESSEL_FISHING: {"name": "fishing boat", "half_x": 1.6, "z0": -4.5, "z1": 4.5, "draft": 0.8, "tank": 220.0, "per_m": 0.08,
+		"bell": Vector3(-1.0, DECK_Y + 1.4, 0.6), "wheel": Vector3(0.0, DECK_Y, 2.0),
+		"helm": Vector3(0.0, DECK_Y + 0.02, 1.4), "stash": Vector3(0.9, DECK_Y + 0.02, -0.3),
+		"ladder": Vector3(-1.6, DECK_Y, -1.0)},
+}
+## nothing of the barge is aboard while the crew has a smaller boat, apart from these
+const KIT_KEEP := ["Scenery", "TideWater", "Critters", "Drones", "Whale", "Gulls", "HUD", "Weather",
+	"Finds", "Players", "TideBell", "StashCrate", "StoreStock", "SmallBoat"]
+const FAR_AWAY := Vector3(0.0, -500.0, 0.0)
+## the fish market's barrow on the quay, where dock work gets paid for
+const MARKET_POS := Vector3(SceneryScript.QUAY_EDGE + 1.6, DECK_Y + 0.02, -17.0)
+const DINGHY_GOAL := 100
+## odd jobs on the quay for a crew with no boat: [kind, x, z] in the dock's space
+const DOCK_JOBS := [
+	["fishcrate", 12.2, -21.0], ["fishcrate", 12.3, -21.8], ["fishcrate", 12.9, -21.4], ["fishcrate", 12.2, -22.7],
+	["fishcrate", 12.8, -23.3], ["fishcrate", 12.3, -24.1], ["fishcrate", 13.0, -24.6], ["fishcrate", 12.4, -25.5],
+	["fishcrate", 12.9, -26.3], ["fishcrate", 12.3, -27.2],
+	["bottle", 14.2, 22.5], ["tin", 13.1, 9.0], ["boot", 15.8, -6.0], ["spoon", 12.6, 2.0],
+	["seaglass", 13.4, 26.0], ["bolt", 16.2, 12.6],
+]
+
+var vessel := VESSEL_BARGE
+var _vessel_built := false
+var _small_boat: Node3D
+var _barge_kit: Array[Node] = []
+
+
+## Test runs and screenshot runs start with the barge, like old saves.
+func _starts_on_foot() -> bool:
+	for a in OS.get_cmdline_user_args():
+		if a in ["--autotest", "--shots", "--walk", "--strain", "--city", "--boot-test", "--with-barge"] or a.begins_with("--shots"):
+			return false
+	return true
+
+
+var _name_ui: Control
+
+## Whoever bought her gets to name her.
+@rpc("authority", "call_local", "reliable")
+func _ask_boat_name(level: int) -> void:
+	if _name_ui != null and is_instance_valid(_name_ui):
+		return
+	_name_ui = NameBoat.new()
+	_name_ui.kind = "barge" if level >= VESSEL_BARGE else "fishing boat"
+	_name_ui.suggestion = barge_name
+	_name_ui.named.connect(func(n: String) -> void:
+		_name_ui = null
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		request_boat_name.rpc_id(1, n))
+	hud.add_child(_name_ui)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_boat_name(n: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var clean := n.strip_edges().left(32)
+	if clean.is_empty() or vessel < VESSEL_FISHING:
+		return
+	barge_name = clean
+	scenery.set_barge_name(barge_name)
+	_barge_name_is.rpc(barge_name)
+	if not Saves.current_id.is_empty():
+		Saves.rename(Saves.current_id, barge_name)
+	_toast.rpc("The signwriter painted \"%s\" on her stern." % barge_name)
+	save_now(false)
+
+
+## Small finds can be picked up at low tide, and on the quay any time while
+## the crew is still working off their first boat.
+func finds_open() -> bool:
+	return tide_state == "low" or (vessel == VESSEL_NONE and docked())
+
+
+## How far her hull reaches from her middle when she noses into the shore.
+func hull_reach() -> float:
+	return float(VESSELS[vessel]["z1"]) if VESSELS.has(vessel) else Sites.HULL_REACH
+
+
+# --- Dev mode (playtests) -------------------------------------------------------------
+
+var _dev_ui: Control
+
+
+func open_dev_panel() -> void:
+	if not multiplayer.is_server():
+		hud.toast("Only the host can use the dev panel.")
+		return
+	if not Settings.dev_mode():
+		hud.toast("Turn on dev mode in Settings > Gameplay first.")
+		return
+	if _dev_ui != null and is_instance_valid(_dev_ui):
+		return
+	_dev_ui = DevPanel.new()
+	_dev_ui.world = self
+	_dev_ui.closed.connect(func() -> void:
+		_dev_ui = null
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+	hud.add_child(_dev_ui)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _dev_upgrades_changed() -> void:
+	_upgrades_state.rpc(upgrades)
+	_check_new_spots()
+	fuel = fuel_max()
+	for id in Net.roster.keys():
+		var p := player_node(id)
+		if p != null:
+			p.global_position = spawn_point(id)
+			p.velocity = Vector3.ZERO
+	save_now(false)
+
+
+func dev_set_boat(v: int) -> void:
+	upgrades["boat"] = v
+	_dev_upgrades_changed()
+	_toast.rpc("Dev: now on %s." % ("foot" if v == VESSEL_NONE else "the " + vessel_name()))
+
+
+func dev_set_track(track_id: String, level: int) -> void:
+	if track_id == "barge" and int(upgrades.get("boat", VESSEL_BARGE)) != VESSEL_BARGE:
+		upgrades["boat"] = VESSEL_BARGE
+	upgrades[track_id] = level
+	_dev_upgrades_changed()
+	_toast.rpc("Dev: %s set to %s." % [Upgrades.track(track_id).get("name", track_id), Upgrades.tier_name(track_id, level)])
+
+
+func dev_max_upgrades() -> void:
+	for t in Upgrades.TRACKS:
+		upgrades[str(t["id"])] = Upgrades.max_level(str(t["id"]))
+	_dev_upgrades_changed()
+	_toast.rpc("Dev: every upgrade maxed out.")
+
+
+func dev_reset_upgrades() -> void:
+	var boat := int(upgrades.get("boat", VESSEL_BARGE))
+	upgrades = {"boat": boat}
+	_dev_upgrades_changed()
+	_toast.rpc("Dev: upgrades back to standard issue.")
+
+
+func dev_add_money(amount: int) -> void:
+	money += amount
+	_toast.rpc("Dev: +%s." % UIKit.cash(amount))
+
+
+func dev_refuel() -> void:
+	fuel = fuel_max()
+	_toast.rpc("Dev: tank's full.")
+
+
+func dev_go_to(id: int) -> void:
+	if tide_state != "high":
+		dev_tide("high")
+	sea_anchored = false
+	_arrive_at(id)
+	for pid in Net.roster.keys():
+		var p := player_node(pid)
+		if p != null:
+			p.global_position = spawn_point(pid)
+			p.velocity = Vector3.ZERO
+	_toast.rpc("Dev: jumped to %s." % Sites.site_name(id))
+
+
+func dev_tide(state: String) -> void:
+	if state == "low":
+		if docked():
+			_toast.rpc("Dev: no tide at the dock. Go to a salvage spot first.")
+			return
+		if tide_state == "high":
+			start_draining()
+		tide_time_left = 0.01
+	elif tide_state == "low" or tide_state == "draining":
+		tide_time_left = 0.01
+
+
+func vessel_name() -> String:
+	return "barge" if vessel == VESSEL_BARGE else str(VESSELS.get(vessel, {}).get("name", "boat"))
+
+
+## How far along the quay's face a small boat ties up, so she lies right
+## alongside instead of out where the barge's gangway reaches.
+func dock_offset() -> float:
+	if not VESSELS.has(vessel):
+		return 0.0
+	return SceneryScript.QUAY_EDGE - float(VESSELS[vessel]["half_x"]) - 0.25
+
+
+func _collect_barge_kit() -> void:
+	_barge_kit.clear()
+	var hull := scenery.get_node_or_null("Barge")
+	if hull != null:
+		_barge_kit.append(hull)
+	for c in get_children():
+		if c == scenery or KIT_KEEP.has(String(c.name)) or String(c.name).begins_with("Salvage") \
+				or String(c.name) == "StashCollider":
+			continue
+		if c is Node3D:
+			_barge_kit.append(c)
+
+
+## Puts out the boat the crew owns now (upgrades "boat"; saves from before
+## there were small boats have the barge).
+func _apply_vessel() -> void:
+	var v := int(upgrades.get("boat", VESSEL_BARGE))
+	if v == vessel and _vessel_built:
+		return
+	if _barge_kit.is_empty() and v != VESSEL_BARGE:
+		_collect_barge_kit()
+	vessel = v
+	_vessel_built = true
+	var big := vessel == VESSEL_BARGE
+	for n in _barge_kit:
+		if not n.has_meta("kit_mode"):
+			n.set_meta("kit_mode", n.process_mode)
+			n.set_meta("kit_shown", (n as Node3D).visible)
+		if big:
+			n.process_mode = n.get_meta("kit_mode")
+			(n as Node3D).visible = n.get_meta("kit_shown")
+		else:
+			n.process_mode = Node.PROCESS_MODE_DISABLED
+			(n as Node3D).visible = false
+	if _small_boat != null:
+		remove_child(_small_boat)
+		_small_boat.queue_free()
+		_small_boat = null
+	var b: Dictionary = VESSELS.get(vessel, {})
+	if not b.is_empty():
+		_small_boat = _build_small_boat(vessel)
+		add_child(_small_boat)
+	var none := vessel == VESSEL_NONE
+	BELL_POS = FAR_AWAY if none else b.get("bell", BARGE_BELL)
+	WHEEL_POS = FAR_AWAY if none else b.get("wheel", BARGE_WHEEL)
+	HELM_STAND = FAR_AWAY if none else b.get("helm", BARGE_HELM)
+	STASH_POS = MARKET_POS if none else b.get("stash", BARGE_STASH)
+	LADDER_POS = FAR_AWAY if none else b.get("ladder", BARGE_LADDER)
+	var bell := get_node_or_null("TideBell") as Node3D
+	if bell != null:
+		bell.position = BELL_POS
+		# the dinghy's bell is on a post in her bow, part of the boat
+		bell.visible = not none and vessel != VESSEL_DINGHY
+	var dock_props := get_node_or_null("DockJobs")
+	if none and dock_props == null:
+		dock_props = Node3D.new()
+		dock_props.name = "DockJobs"
+		var cart := Vessels.market_cart()
+		cart.position = MARKET_POS
+		cart.rotation.y = -PI / 2
+		dock_props.add_child(cart)
+		var board := Vessels.odd_jobs_board()
+		board.position = Vector3(SceneryScript.QUAY_EDGE + 3.4, DECK_Y, -3.6)
+		board.rotation.y = -PI / 2
+		dock_props.add_child(board)
+		add_child(dock_props)
+	elif not none and dock_props != null:
+		remove_child(dock_props)
+		dock_props.queue_free()
+	if stash_crate != null:
+		stash_crate.visible = not none
+		stash_crate.position = STASH_POS
+		stash_crate.scale = Vector3.ONE * (0.6 if vessel == VESSEL_DINGHY else 1.0)
+	var stash_col := get_node_or_null("StashCollider") as Node3D
+	if stash_col != null:
+		stash_col.position = STASH_POS + Vector3(0, 0.35, 0)
+		stash_col.process_mode = Node.PROCESS_MODE_INHERIT if big else Node.PROCESS_MODE_DISABLED
+	if drones != null:
+		drones.stash_pos = STASH_POS
+	if multiplayer.is_server() and docked():
+		boat_pos = Sites.sea_pos(site) + Vector2(dock_offset(), 0.0)
+		boat_yaw = 0.0
+	if fuel > fuel_max():
+		fuel = fuel_max()
+
+
+## A plain small boat: a hull you can stand in, low sides, a seat or two, the
+## outboard or the wheelhouse. Swapped for the finished models when they're in.
+## Host: crates off the morning's catch and litter along the quay for a crew
+## with no boat to earn their first dinghy.
+func _lay_dock_jobs() -> void:
+	var jobs: Array = []
+	for j in DOCK_JOBS:
+		var k := FindsScript.kind_index(str(j[0]))
+		if k >= 0:
+			jobs.append([k, Vector3(float(j[1]), DECK_Y, float(j[2]))])
+	_dock_jobs.rpc(jobs)
+
+
+@rpc("authority", "call_local", "reliable")
+func _dock_jobs(jobs: Array) -> void:
+	_finds_seed = 0
+	_finds_count = 0
+	finds.field = null
+	finds.spawn(0, 0)
+	_finds_extra = jobs.duplicate()
+	for e in jobs:
+		finds.add_dug_up(int(e[0]), e[1])
+
+
+var _jobs_wait := 0.0
+
+## Host, every frame: another catch comes in once the quay's been cleared,
+## for as long as the crew still has no boat.
+func _tick_dock_jobs(delta: float) -> void:
+	if vessel != VESSEL_NONE or not docked() or finds.remaining() > 0:
+		_jobs_wait = 0.0
+		return
+	_jobs_wait += delta
+	if _jobs_wait > 20.0:
+		_jobs_wait = 0.0
+		_lay_dock_jobs()
+		_toast.rpc("Another boat's in with a catch. Crates on the quay, cash at the fish barrow!")
+
+
+func _build_small_boat(v: int) -> Node3D:
+	var b: Dictionary = VESSELS[v]
+	var hx: float = b["half_x"]
+	var z0: float = b["z0"]
+	var z1: float = b["z1"]
+	var length := z1 - z0
+	var mid := (z0 + z1) * 0.5
+	var keel: float = FLOAT_LEVEL - float(b["draft"])
+	var root := Node3D.new()
+	root.name = "SmallBoat"
+	var made: Node3D = Vessels.dinghy() if v == VESSEL_DINGHY else Vessels.fishing_boat()
+	var hull_col := Color(0.2, 0.42, 0.6) if v == VESSEL_DINGHY else Color(0.86, 0.84, 0.78)
+	var wood := Color(0.55, 0.4, 0.26)
+	var side_h := 0.45 if v == VESSEL_DINGHY else 0.8
+	if made != null:
+		made.position = Vector3(0, DECK_Y, 0)
+		root.add_child(made)
+	else:
+		var hull := Build.box_mesh(Vector3(hx * 2.0, DECK_Y - keel, length), hull_col)
+		hull.position = Vector3(0, (DECK_Y + keel) * 0.5, mid)
+		root.add_child(hull)
+		var floor_mesh := Build.box_mesh(Vector3(hx * 2.0 - 0.16, 0.05, length - 0.16), wood)
+		floor_mesh.position = Vector3(0, DECK_Y + 0.025, mid)
+		root.add_child(floor_mesh)
+		for sx in [-1.0, 1.0]:
+			var side := Build.box_mesh(Vector3(0.08, side_h, length), hull_col)
+			side.position = Vector3(sx * (hx - 0.04), DECK_Y + side_h * 0.5, mid)
+			root.add_child(side)
+		for sz in [z0 + 0.04, z1 - 0.04]:
+			var end := Build.box_mesh(Vector3(hx * 2.0, side_h, 0.08), hull_col)
+			end.position = Vector3(0, DECK_Y + side_h * 0.5, sz)
+			root.add_child(end)
+		if v == VESSEL_DINGHY:
+			for z in [-0.9, 0.3]:
+				var bench := Build.box_mesh(Vector3(hx * 2.0 - 0.16, 0.06, 0.32), wood)
+				bench.position = Vector3(0, DECK_Y + 0.3, z)
+				root.add_child(bench)
+			var motor := Build.box_mesh(Vector3(0.32, 0.5, 0.36), Color(0.15, 0.15, 0.17))
+			motor.position = Vector3(0, DECK_Y + 0.35, z0 - 0.15)
+			root.add_child(motor)
+			var tiller := Build.box_mesh(Vector3(0.05, 0.05, 0.6), Color(0.1, 0.1, 0.1))
+			tiller.position = Vector3(0, DECK_Y + 0.55, z0 + 0.2)
+			root.add_child(tiller)
+			var post := Build.box_mesh(Vector3(0.06, 0.75, 0.06), wood)
+			post.position = Vector3(0, DECK_Y + 0.375, z1 - 0.3)
+			root.add_child(post)
+		else:
+			var house := Build.box_mesh(Vector3(hx * 2.0 - 0.3, 2.1, 1.9), Color(0.92, 0.92, 0.88))
+			house.position = Vector3(0, DECK_Y + 1.05, z1 - 1.25)
+			root.add_child(house)
+			var wheel := Props.ships_wheel()
+			wheel.position = b["wheel"]
+			wheel.rotation.y = PI
+			root.add_child(wheel)
+	# a floor to stand on, the hull for anything outside to bump into, and
+	# low sides so nobody steps straight off
+	root.add_child(Build.static_collider(Vector3(hx * 2.0, DECK_Y - keel, length), Vector3(0, (DECK_Y + keel) * 0.5, mid), "SmallHull"))
+	for sx in [-1.0, 1.0]:
+		root.add_child(Build.static_collider(Vector3(0.12, 0.7, length), Vector3(sx * (hx - 0.06), DECK_Y + 0.35, mid)))
+	for sz in [z0 + 0.06, z1 - 0.06]:
+		root.add_child(Build.static_collider(Vector3(hx * 2.0, 0.7, 0.12), Vector3(0, DECK_Y + 0.35, sz)))
+	if v == VESSEL_FISHING:
+		var house_col := Vector3(hx * 2.0 - 0.3, 2.1, 0.12)
+		root.add_child(Build.static_collider(house_col, Vector3(0, DECK_Y + 1.05, z1 - 0.2)))
+	return root

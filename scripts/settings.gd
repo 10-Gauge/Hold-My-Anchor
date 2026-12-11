@@ -42,6 +42,7 @@ const DEFAULTS := {
 		"language": Language.SALTY,
 		"show_hints": true,
 		"slack_tide": false,   # host only: doubles the low tide window
+		"dev_mode": false,     # host only, for playtests: free shop, all spots, endless fuel, [F8] panel
 		"look": {},            # what you last wore from the sea chest
 	},
 }
@@ -353,7 +354,7 @@ func _keep_window() -> bool:
 ## Test and screenshot runs play silent; --mute does it for any run.
 func test_run_muted() -> bool:
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--shots") or arg in ["--autotest", "--mute", "--walk", "--strain", "--city", "--boot-test"]:
+		if arg.begins_with("--shots") or arg in ["--autotest", "--newstart", "--mute", "--walk", "--strain", "--city", "--boot-test"]:
 			return true
 	return false
 
@@ -431,6 +432,10 @@ func invert_y() -> bool:
 
 func show_hints() -> bool:
 	return bool(_values["gameplay"]["show_hints"])
+
+
+func dev_mode() -> bool:
+	return bool(_values["gameplay"].get("dev_mode", false))
 
 
 func is_salty() -> bool:
