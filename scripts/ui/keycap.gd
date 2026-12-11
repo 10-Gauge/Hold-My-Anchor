@@ -1,7 +1,8 @@
 extends Control
-## One keyboard key, drawn like the real thing: a dark charcoal skirt with a
-## heavier lip along the bottom and a soft shadow under it, and a pale dished
-## top with the legend in bold. The main action's key has a golden top.
+## One keyboard key, drawn like the real thing seen from a little above and in
+## front: a sculpted cap with its side and front walls showing, a dished top
+## narrower than its foot, a bright rim along the top's front edge and a
+## soft shadow under it. The main action's key is gold.
 ## Mouse buttons ("LMB", "RMB", "Hold click") are drawn as a little mouse
 ## with the button to press lit up.
 
@@ -27,7 +28,7 @@ func _init(k: String = "E", primary: bool = false, size_px: float = 44.0) -> voi
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_font = UIKit.heading_font()
-	custom_minimum_size = Vector2(_width(), px + px * 0.14)
+	custom_minimum_size = Vector2(_width(), px + px * 0.1)
 
 
 func _is_mouse() -> bool:
@@ -54,7 +55,7 @@ func _legend() -> String:
 
 
 func _font_size() -> int:
-	return int(px * (0.46 if _legend().length() <= 2 else 0.3))
+	return int(px * (0.4 if _legend().length() <= 2 else 0.26))
 
 
 func _width() -> float:
@@ -69,26 +70,82 @@ func _draw() -> void:
 		_draw_mouse()
 		return
 	var w := _width()
-	var lip := px * 0.12
-	var r := px * 0.18
-	# drop shadow
-	_round_rect(Rect2(Vector2(1.0, lip + 2.0), Vector2(w - 2.0, px)), r, Color(0, 0, 0, 0.35))
-	# the skirt, darker towards the bottom, with its lip
-	_round_rect(Rect2(Vector2(0, lip), Vector2(w, px)), r, LIP)
-	_round_rect_grad(Rect2(Vector2.ZERO, Vector2(w, px)), r, SKIRT_TOP, SKIRT_BOTTOM)
-	# the dished top, inset, lighter in the middle
-	var inset := px * 0.11
-	var top := Rect2(Vector2(inset, inset * 0.55), Vector2(w - inset * 2.0, px - inset * 2.1))
-	var lite := GOLD_LIGHT if gold else TOP_LIGHT
-	var dark := GOLD_DARK if gold else TOP_DARK
-	_round_rect_grad(top, r * 0.75, lite, dark)
-	_round_rect(Rect2(top.position + Vector2(top.size.x * 0.12, top.size.y * 0.1), Vector2(top.size.x * 0.76, top.size.y * 0.4)), r * 0.6, Color(1, 1, 1, 0.22))
-	# the legend
+	var h := px
+	var r := h * 0.16
+	var foot := Rect2(Vector2.ZERO, Vector2(w, h))
+	# seen a little from above and in front, like a real board on a desk: the
+	# sculpted top sits high and narrower, the front wall shows under it and
+	# the two side walls slope in to it
+	var top := Rect2(Vector2(h * 0.11, h * 0.045), Vector2(w - h * 0.22, h * 0.64))
+	var c := _colours()
+	# contact shadow, soft
+	for i in 3:
+		var grow := 1.0 + i * 2.0
+		_poly(_rr(Rect2(foot.position + Vector2(-grow * 0.5, h * 0.06 + grow * 0.6), foot.size + Vector2(grow, grow * 0.3)), r + grow), Color(0, 0, 0, 0.16 - i * 0.04))
+	# the body: its silhouette in the front wall's colour, shading down
+	_grad(_rr(foot, r), foot, c["front_hi"], c["front_lo"])
+	# the side walls, light from the upper left
+	_poly(PackedVector2Array([foot.position + Vector2(r * 0.35, r * 0.5), top.position + Vector2(r * 0.25, r * 0.4),
+		Vector2(top.position.x, top.end.y - r * 0.5), Vector2(foot.position.x + 0.5, foot.end.y - r)]), c["left"])
+	_poly(PackedVector2Array([Vector2(top.end.x - r * 0.25, top.position.y + r * 0.4), Vector2(foot.end.x - r * 0.35, r * 0.5),
+		Vector2(foot.end.x - 0.5, foot.end.y - r), Vector2(top.end.x, top.end.y - r * 0.5)]), c["right"])
+	# the back wall, a sliver above the top
+	_poly(PackedVector2Array([foot.position + Vector2(r, 0.6), Vector2(foot.end.x - r, 0.6), Vector2(top.end.x - r * 0.6, top.position.y), Vector2(top.position.x + r * 0.6, top.position.y)]), c["back"])
+	# the top: dished, so darker under its far edge and brighter near you,
+	# a bright rim along the front edge where it catches the light
+	var tr := r * 0.8
+	_grad(_rr(top, tr), top, c["top_dark"], c["top_light"])
+	var dish := top.grow_individual(-top.size.x * 0.1, -top.size.y * 0.12, -top.size.x * 0.1, -top.size.y * 0.2)
+	_grad(_rr(dish, tr * 0.8), dish, Color(c["top_dark"], 0.55), Color(c["top_light"], 0.0))
+	draw_polyline(_rr(top, tr), Color(c["edge"], 0.9), 1.0, true)
+	draw_line(Vector2(top.position.x + tr, top.end.y - 0.5), Vector2(top.end.x - tr, top.end.y - 0.5), Color(1, 1, 1, 0.75), 1.5, true)
+	# outline round the whole key so it reads on bright water and sky
+	draw_polyline(_rr(foot, r), Color(0.08, 0.07, 0.06, 0.85), 1.5, true)
+	# the legend, printed on the top
 	var fs := _font_size()
 	var t := _legend()
 	var tw := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var base := top.position.y + top.size.y * 0.5 + fs * 0.36
-	draw_string(_font, Vector2(top.position.x + (top.size.x - tw) * 0.5, base), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, LEGEND)
+	draw_string(_font, Vector2(top.position.x + (top.size.x - tw) * 0.5, base), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c["legend"])
+
+
+## The key's colours: pale grey-white PBT, or gold for the main action.
+func _colours() -> Dictionary:
+	if gold:
+		return {"top_light": Color("ffe7a0"), "top_dark": Color("e9b84a"), "front_hi": Color("d29a2c"), "front_lo": Color("8c5f12"),
+			"left": Color("e2ad40"), "right": Color("a87418"), "back": Color("f0c867"), "edge": Color("b8841f"), "legend": Color("2a1d08")}
+	return {"top_light": Color("f6f3ec"), "top_dark": Color("d9d3c7"), "front_hi": Color("bdb6a7"), "front_lo": Color("8e877a"),
+		"left": Color("d4cdbf"), "right": Color("a39c8e"), "back": Color("e6e1d6"), "edge": Color("b3ab9c"), "legend": Color("26231f")}
+
+
+## The outline of a rounded rectangle, closed.
+func _rr(r: Rect2, radius: float) -> PackedVector2Array:
+	radius = minf(radius, minf(r.size.x, r.size.y) * 0.5)
+	var pts := PackedVector2Array()
+	var centres := [r.position + Vector2(r.size.x - radius, radius), r.end - Vector2(radius, radius),
+		Vector2(r.position.x + radius, r.end.y - radius), r.position + Vector2(radius, radius)]
+	for k in 4:
+		for i in 5:
+			var a := -PI / 2 + (k + i / 4.0) * PI / 2
+			pts.append((centres[k] as Vector2) + Vector2(cos(a), sin(a)) * radius)
+	pts.append(pts[0])
+	return pts
+
+
+func _poly(pts: PackedVector2Array, col: Color) -> void:
+	if pts.size() > 2 and pts[0] == pts[pts.size() - 1]:
+		pts.remove_at(pts.size() - 1)
+	draw_colored_polygon(pts, col)
+
+
+## Fills a shape shading from `a` at the top of `box` to `b` at its bottom.
+func _grad(pts: PackedVector2Array, box: Rect2, a: Color, b: Color) -> void:
+	if pts.size() > 2 and pts[0] == pts[pts.size() - 1]:
+		pts.remove_at(pts.size() - 1)
+	var cols := PackedColorArray()
+	for p in pts:
+		cols.append(a.lerp(b, clampf((p.y - box.position.y) / maxf(box.size.y, 1.0), 0.0, 1.0)))
+	draw_polygon(pts, cols)
 
 
 func _draw_mouse() -> void:

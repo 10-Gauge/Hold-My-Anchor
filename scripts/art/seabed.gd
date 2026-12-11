@@ -890,8 +890,10 @@ static func _trench_colour(v: Vector3, detail: FastNoiseLite) -> Color:
 	if v.y > -1.2:
 		col = SAND.darkened(0.15)
 	elif v.y > -TRENCH_DEPTH + 3.0:
-		var band := sin(v.y * 1.7) * 0.5 + 0.5
-		col = ROCK.lerp(ROCK_DARK, band * 0.6).lerp(Color(0.32, 0.3, 0.28), clampf(-v.y / TRENCH_DEPTH, 0.0, 1.0) * 0.4)
+		# bands of strata, darker the deeper it goes
+		var band := sin(v.y * 1.7 + detail.get_noise_2d(v.z, v.x) * 2.0) * 0.5 + 0.5
+		var deep := clampf(-v.y / TRENCH_DEPTH, 0.0, 1.0)
+		col = Color(0.36, 0.33, 0.3).lerp(Color(0.2, 0.2, 0.22), band * 0.7).darkened(deep * 0.45)
 	else:
 		col = SAND_DARK.darkened(0.35)
 	return Color(col.r + speck, col.g + speck, col.b + speck)
