@@ -17,6 +17,17 @@ const ENABLED := true
 const SHOVEL_SCALE := 0.9
 const SHOVEL_REACH := 0.56
 const BLADE_TIP := 0.216
+## How both hands carry the spade through a shovelful, in front of the belly:
+## [time, where the right hand is from between the shoulders (in arm lengths),
+## which way the shaft runs to the blade]. Same beat as SailorModel.DIG_KEYS.
+const DIG_HOLD := [
+	[0.0, Vector3(-0.05, -0.2, -0.58), Vector3(-0.2, -0.62, -0.76)],
+	[0.28, Vector3(-0.05, -0.3, -0.56), Vector3(-0.2, -0.72, -0.66)],
+	[0.42, Vector3(-0.05, -0.38, -0.53), Vector3(-0.2, -0.6, -0.78)],
+	[0.6, Vector3(0.0, -0.4, -0.62), Vector3(-0.45, -0.2, -0.87)],
+	[0.72, Vector3(0.0, -0.15, -0.7), Vector3(-0.5, 0.3, -0.8)],
+	[1.0, Vector3(-0.05, -0.2, -0.58), Vector3(-0.2, -0.62, -0.76)],
+]
 
 var peg := false
 var who := ""
@@ -30,6 +41,7 @@ var _shovel: Node3D
 var _grip_r := Transform3D.IDENTITY
 var _grip_l := Transform3D.IDENTITY
 var _dig_w := 0.0
+var _dig_at := 0.0
 var _lid := 0.0
 var _first_person := false
 
@@ -223,59 +235,102 @@ func _hold_shovel(delta: float, dig_k: float, seat_k: float) -> void:
 	var i: int = _bone["HandR"]
 	var fore := _skel.get_bone_global_pose(_bone["ForeR"]).basis * (_rest["ForeR"] as Transform3D).basis.inverse()
 	var blade_dir := (fore * Vector3(0.0, -0.925, -0.38)).normalized()
-	# the stab: blade down into the mud, then up again with the load
-	var stab := 0.0
-	if dig_k >= 0.0:
-		stab = smoothstep(0.08, 0.28, dig_k) * (1.0 - smoothstep(0.44, 0.6, dig_k))
-		blade_dir = blade_dir.slerp(Vector3(0.0, -0.88, -0.47).normalized(), stab)
 	# tip the wrist so the fist really closes round the shaft
 	var hand := _skel.get_bone_global_pose(i)
 	var thumb := (hand.basis * _grip_r.basis.y).normalized()
 	var turn := Quaternion(thumb, blade_dir)
-	var ang := minf(turn.get_angle(), lerpf(0.85, 1.4, stab))
+	var ang := minf(turn.get_angle(), 0.85)
 	if ang > 0.001:
 		var world := Basis(turn.get_axis().normalized(), ang) * hand.basis
 		var par := _skel.get_bone_global_pose(_bone["ForeR"]).basis
 		_skel.set_bone_pose_rotation(i, (par.inverse() * world).get_rotation_quaternion())
 	hand = _skel.get_bone_global_pose(i)
-	var grip := hand * _grip_r
-	var up := -grip.basis.y.normalized()
-	var x := (Vector3.RIGHT - up * up.x).normalized()
+	var grip := (hand * _grip_r).origin
+	var up := -(hand.basis * _grip_r.basis.y).normalized()
+
+	# both hands on it for a dig
+	_dig_w = lerpf(_dig_w, 1.0 if dig_k >= 0.0 else 0.0, 1.0 - exp(-12.0 * delta))
+	if dig_k >= 0.0:
+		_dig_at = dig_k
 	var reach := SHOVEL_REACH
 	if up.y > 0.3:
 		# short arms: choke up on the handle rather than drag the blade
-		reach = minf(reach, maxf((grip.origin.y - 0.02) / up.y - BLADE_TIP, 0.3))
-	if stab > 0.0 and up.y > 0.3:
-		# slide the shaft through the hand until the blade bites
-		reach = lerpf(reach, clampf((grip.origin.y + 0.1) / up.y - BLADE_TIP, 0.5, 0.82), stab)
-	_shovel.transform = Transform3D(Basis(x, up, x.cross(up)).scaled(Vector3.ONE * SHOVEL_SCALE), grip.origin - up * reach)
-
-	# the left hand comes over to the top of the handle for a dig
-	_dig_w = lerpf(_dig_w, 1.0 if dig_k >= 0.0 else 0.0, 1.0 - exp(-12.0 * delta))
+		reach = minf(reach, maxf((grip.y - 0.02) / up.y - BLADE_TIP, 0.3))
 	if _dig_w > 0.01:
-		_reach_left(grip.origin + up * (SHOVEL_REACH + 0.36 - reach), up, _dig_w)
+		var hold := _dig_hold(_dig_at)
+		var arm := _at("ArmR").distance_to(_at("ForeR")) + _at("ForeR").distance_to(grip)
+		var across := _at("ArmR") - _at("ArmL")
+		var yaw := Basis(Vector3.UP, atan2(-across.z, across.x))
+		var along := (yaw * (hold[1] as Vector3)).normalized()
+		# going in and out of it, the arms swing wide round the belly
+		var wide := yaw.x * arm * 1.6 * _dig_w * (1.0 - _dig_w)
+		_reach("R", wide + (_at("ArmR") + _at("ArmL")) * 0.5 + yaw * (hold[0] as Vector3) * arm, along, yaw * Vector3(0.8, 0.25, 0.3), _dig_w)
+		grip = (_skel.get_bone_global_pose(i) * _grip_r).origin
+		_reach("L", grip - wide * 2.0 + along * HANDS_APART * arm, -along, yaw * Vector3(-0.8, -0.4, 0.3), _dig_w)
+		up = up.slerp(-along, _dig_w)
+		# slide the shaft through the hands until the blade bites
+		var stab := smoothstep(0.08, 0.28, _dig_at) * (1.0 - smoothstep(0.44, 0.6, _dig_at))
+		var dig_reach := 0.8
+		if up.y > 0.3:
+			dig_reach = minf(dig_reach, (grip.y + lerpf(-0.05, 0.14, stab)) / up.y - BLADE_TIP)
+			dig_reach = lerpf(dig_reach, clampf((grip.y + 0.14) / up.y - BLADE_TIP, 0.45, 0.88), stab)
+		reach = lerpf(reach, dig_reach, _dig_w)
+	var x := (Vector3.RIGHT - up * up.x).normalized()
+	_shovel.transform = Transform3D(Basis(x, up, x.cross(up)).scaled(Vector3.ONE * SHOVEL_SCALE), grip - up * reach)
 
 
-## Two-bone reach: puts the left palm on a point, elbow out and down.
-func _reach_left(goal: Vector3, along: Vector3, w: float) -> void:
-	var s := _at("ArmL")
-	var e := _at("ForeL")
-	var g := _skel.get_bone_global_pose(_bone["HandL"]) * _grip_l.origin
+## How far down the shaft the left hand is from the right, in arm lengths.
+const HANDS_APART := 0.32
+
+func _dig_hold(k: float) -> Array:
+	for j in DIG_HOLD.size() - 1:
+		var a: Array = DIG_HOLD[j]
+		var b: Array = DIG_HOLD[j + 1]
+		if k <= float(b[0]):
+			var t := smoothstep(float(a[0]), float(b[0]), k)
+			return [(a[1] as Vector3).lerp(b[1], t), (a[2] as Vector3).lerp(b[2], t)]
+	var last: Array = DIG_HOLD[DIG_HOLD.size() - 1]
+	return [last[1], last[2]]
+
+
+## Two-bone reach: puts a fist on a point with its thumb this way along the
+## shaft and the wrist as straight as that allows.
+func _reach(side: String, goal: Vector3, thumb: Vector3, pole: Vector3, w: float) -> void:
+	var hold: Transform3D = _grip_l if side == "L" else _grip_r
+	var s := _at("Arm" + side)
+	var e := _at("Fore" + side)
+	var h := _at("Hand" + side)
 	var a := s.distance_to(e)
-	var b := e.distance_to(g)
-	var d := goal - s
-	var l := clampf(d.length(), absf(a - b) + 0.02, a + b - 0.01)
-	var n := d.normalized()
-	var pole := Vector3(-0.7, -0.6, 0.35)
-	pole = (pole - n * pole.dot(n)).normalized()
-	var ca := clampf((a * a + l * l - b * b) / (2.0 * a * l), -1.0, 1.0)
-	var elbow := s + (n * ca + pole * sqrt(1.0 - ca * ca)) * a
-	_aim("ArmL", e - s, elbow - s, w)
-	e = _at("ForeL")
-	g = _skel.get_bone_global_pose(_bone["HandL"]) * _grip_l.origin
-	_aim("ForeL", g - e, goal - e, w)
-	var thumb := _skel.get_bone_global_pose(_bone["HandL"]).basis * _grip_l.basis.y
-	_aim("HandL", thumb, along if thumb.dot(along) > 0.0 else -along, w * 0.6)
+	var b := e.distance_to(h)
+	# the hand's own idea of thumb and reach, and where those should point
+	var own := _frame(hold.basis.y, hold.origin)
+	var from := s
+	var turned := Basis.IDENTITY
+	var elbow := e
+	var wrist := h
+	for pass_i in 3:
+		turned = _frame(thumb, goal - from) * own.inverse()
+		var d := goal - turned * hold.origin - s
+		var l := clampf(d.length(), absf(a - b) + 0.02, a + b - 0.005)
+		var n := d.normalized()
+		var out := (pole - n * pole.dot(n)).normalized()
+		var ca := clampf((a * a + l * l - b * b) / (2.0 * a * l), -1.0, 1.0)
+		elbow = s + (n * ca + out * sqrt(1.0 - ca * ca)) * a
+		wrist = s + n * l
+		from = elbow
+	_aim("Arm" + side, e - s, elbow - s, w)
+	e = _at("Fore" + side)
+	_aim("Fore" + side, _at("Hand" + side) - e, wrist - e, w)
+	var i: int = _bone["Hand" + side]
+	var now := _skel.get_bone_global_pose(i).basis.get_rotation_quaternion()
+	var par := _skel.get_bone_global_pose(_bone["Fore" + side]).basis.get_rotation_quaternion()
+	_skel.set_bone_pose_rotation(i, par.inverse() * now.slerp(turned.get_rotation_quaternion(), w))
+
+
+static func _frame(y: Vector3, towards: Vector3) -> Basis:
+	var up := y.normalized()
+	var x := up.cross(towards).normalized()
+	return Basis(x, up, x.cross(up))
 
 
 func _aim(n: String, from: Vector3, to: Vector3, w: float) -> void:
