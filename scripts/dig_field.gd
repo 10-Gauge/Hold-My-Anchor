@@ -31,6 +31,8 @@ const RING := 0.6
 ## mud left on top of a piece when it's buried
 const COVER := 0.1
 const MOUND := 0.16
+## how far in from the edge of a buried piece's box the blade can still go down beside it
+const EDGE := 0.3
 
 signal reset_done
 ## the mud's moved somewhere (fired once a frame at most)
@@ -366,7 +368,13 @@ func set_floors(items: Array) -> void:
 	for s in items:
 		var box := _box(s, s.size)
 		var top: float = s.top_y()
-		for i in _samples_near(box, 0.0):
+		# the blade stops on the middle of it; round the edge of its box the
+		# body is mostly narrower than the box, so mud can come out right down
+		# beside it
+		var inner := box.duplicate()
+		var half: Vector2 = box[2]
+		inner[2] = Vector2(maxf(half.x - EDGE, half.x * 0.5), maxf(half.y - EDGE, half.y * 0.5))
+		for i in _samples_near(inner, 0.0):
 			_floor[i] = maxf(_floor[i], top + 0.02)
 			if _h[i] < _floor[i]:
 				_h[i] = _floor[i]

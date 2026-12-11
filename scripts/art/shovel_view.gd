@@ -19,14 +19,14 @@ const GRIP_R := 1.1
 ## Keys through one swing: [time, tip (or "aim" / "pry"), shaft direction, roll]
 ## Camera space: x right, y up, -z ahead. The tip is the end of the blade.
 const KEYS := [
-	[0.0, Vector3(0.3, -0.74, -0.95), Vector3(0.05, 0.62, 0.78), 0.0],
+	[0.0, Vector3(0.32, -0.5, -1.0), Vector3(0.1, 0.28, 0.95), 0.0],
 	[0.18, Vector3(0.22, -0.32, -0.92), Vector3(0.02, 0.86, 0.5), -0.1],
 	[0.3, "aim", Vector3(0.06, 0.66, 0.74), 0.0],
 	[0.44, "pry", Vector3(0.04, 0.34, 0.94), 0.05],
 	[0.6, Vector3(0.08, -0.36, -0.98), Vector3(0.08, 0.36, 0.93), 0.1],
 	[0.72, Vector3(-0.42, -0.2, -0.86), Vector3(0.42, 0.42, 0.8), 1.1],
 	[0.82, Vector3(-0.2, -0.5, -0.9), Vector3(0.25, 0.55, 0.8), 0.6],
-	[1.0, Vector3(0.3, -0.74, -0.95), Vector3(0.05, 0.62, 0.78), 0.0],
+	[1.0, Vector3(0.32, -0.5, -1.0), Vector3(0.1, 0.28, 0.95), 0.0],
 ]
 
 ## radius and place of each lump in the clod on the blade

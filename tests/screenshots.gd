@@ -114,6 +114,50 @@ func _run() -> void:
 		await _capture("%02d_%s" % [i, spot[0]])
 		i += 1
 
+	# first person with the spade: a trench dug down the car's side by hand,
+	# then the swing itself (raised, blade biting, clod flung)
+	var digger = world.local_player()
+	if digger != null and digger.camera != null:
+		var dcar = world.salvage[0]
+		digger.visible = true
+		world.gun_holder = 0
+		for n in 60:
+			var along := -1.6 + float(n % 12) * 0.3
+			var out := 1.15 + float(n / 12) * 0.12
+			var spot: Vector3 = dcar.to_global(Vector3(out, 0, along)) * Vector3(1, 0, 1)
+			digger.global_position = spot + Vector3(1.4, 0.4, 0)
+			world.request_dig(spot)
+			world._last_dig_ms.clear()
+		await _wait(0.3)
+		cam.global_position = dcar.to_global(Vector3(5.5, 3.2, 3.5))
+		cam.look_at(dcar.to_global(Vector3(0.6, -0.4, 0.0)), Vector3.UP)
+		cam.make_current()
+		await _wait(0.4)
+		await _capture("%02d_hand_dug_trench" % i)
+		i += 1
+		digger.global_position = dcar.to_global(Vector3(3.2, 0.2, 0.6))
+		digger.look_at(dcar.to_global(Vector3(0.0, digger.global_position.y, 0.0)), Vector3.UP)
+		digger.camera.rotation.x = -0.55
+		digger.camera.make_current()
+		await _wait(0.5)
+		await _capture("%02d_fp_spade_rest" % i)
+		i += 1
+		var aim: Vector3 = digger._dig_target()
+		digger._dig_aim = aim
+		digger._view.swing(aim)
+		await _wait(ShovelView.SWING_TIME * 0.17)
+		await _capture("%02d_fp_spade_raised" % i)
+		i += 1
+		await _wait(ShovelView.SWING_TIME * 0.14)
+		await _capture("%02d_fp_spade_bite" % i)
+		i += 1
+		await _wait(ShovelView.SWING_TIME * 0.3)
+		await _capture("%02d_fp_spade_lift" % i)
+		i += 1
+		await _wait(0.5)
+		digger.visible = false
+		cam.make_current()
+
 	# every playable sailor lined up on deck, for checking faces
 	for k in Crew.count():
 		var p = PlayerScript.new()
@@ -259,48 +303,6 @@ func _run() -> void:
 		await _capture("%02d_shotgun" % i)
 		i += 1
 		world.gun_holder = 0
-		cam.make_current()
-
-	# first person with the spade: a trench dug down the car's side by hand,
-	# then the swing itself (raised, blade biting, clod flung)
-	if me != null and me.camera != null:
-		var dcar = world.salvage[0]
-		me.visible = true
-		world.gun_holder = 0
-		for n in 60:
-			var along := -1.6 + float(n % 12) * 0.3
-			var out := 1.15 + float(n / 12) * 0.12
-			var spot: Vector3 = dcar.to_global(Vector3(out, 0, along)) * Vector3(1, 0, 1)
-			me.global_position = spot + Vector3(1.4, 0.4, 0)
-			world.request_dig(spot)
-			world._last_dig_ms.clear()
-		await _wait(0.3)
-		cam.global_position = dcar.to_global(Vector3(5.5, 3.2, 3.5))
-		cam.look_at(dcar.to_global(Vector3(0.6, -0.4, 0.0)), Vector3.UP)
-		cam.make_current()
-		await _wait(0.4)
-		await _capture("%02d_hand_dug_trench" % i)
-		i += 1
-		me.global_position = dcar.to_global(Vector3(3.2, 0.2, 0.6))
-		me.look_at(dcar.to_global(Vector3(0.0, me.global_position.y, 0.0)), Vector3.UP)
-		me.camera.rotation.x = -0.55
-		me.camera.make_current()
-		await _wait(0.5)
-		await _capture("%02d_fp_spade_rest" % i)
-		i += 1
-		var aim: Vector3 = me._dig_target()
-		me._dig_aim = aim
-		me._view.swing(aim)
-		await _wait(ShovelView.SWING_TIME * 0.17)
-		await _capture("%02d_fp_spade_raised" % i)
-		i += 1
-		await _wait(ShovelView.SWING_TIME * 0.14)
-		await _capture("%02d_fp_spade_bite" % i)
-		i += 1
-		await _wait(ShovelView.SWING_TIME * 0.3)
-		await _capture("%02d_fp_spade_lift" % i)
-		i += 1
-		await _wait(0.5)
 		cam.make_current()
 
 	# rigging: the car hung off one tow ring, then rigged properly with the
