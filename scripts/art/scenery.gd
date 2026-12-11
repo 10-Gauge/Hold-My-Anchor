@@ -1630,7 +1630,7 @@ func _wet_stone(r: Node3D) -> void:
 func _flats_rocks_and_weed(dressing: Node3D) -> void:
 	for i in 60:
 		var pos := Vector3(_rng.randf_range(-90, 90), 0, _rng.randf_range(-60, 60))
-		if _near_play_area(pos, 2.0):
+		if _near_play_area(pos, 2.0) or _round_the_stern(pos):
 			continue
 		var r := Kit.make("medieval/decoration/nature/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][_rng.randi() % 5], _rng.randf_range(0.5, 2.6))
 		r.rotation.y = _rng.randf() * TAU
@@ -1667,8 +1667,14 @@ func _seabed_spot(min_r: float, max_r: float, _solid: bool) -> Vector3:
 			continue  # the barge and right round it
 		if p.x > 4.0 and p.x < 13.5 and absf(p.z) < 3.0:
 			continue  # the ramp
+		if _solid and _round_the_stern(p):
+			continue  # where she buries what she drops: nothing solid in the way
 		return p
 	return Vector3(40, 0, 40)
+
+
+func _round_the_stern(p: Vector3) -> bool:
+	return absf(p.x) < 24.0 and p.z > -32.0 and p.z < 12.0
 
 
 func _in_dig_field(p: Vector3, margin: float = 0.0) -> bool:

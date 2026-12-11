@@ -484,6 +484,22 @@ func pin(at: Vector3, radius: float) -> void:
 	_apply_pin(l, radius)
 
 
+## Something's buried right where a rock was pinned: the piece wins, the
+## ground round it is diggable again.
+func _unpin(box: Array, margin: float) -> void:
+	var band := int(ceil((EDGE_RAMP + CELL) / CELL)) + 1
+	for i in _samples_near(box, margin):
+		if _base_floor[i] != 0.0:
+			continue
+		var x := i % NX
+		var z := i / NX
+		var edge := mini(mini(z, NZ - 1 - z), mini(x, NX - 1 - x))
+		var base := FLOOR if edge >= band else lerpf(0.0, FLOOR, clampf((edge * CELL - CELL) / EDGE_RAMP, 0.0, 1.0))
+		_base_floor[i] = base
+		if _floor[i] == 0.0:
+			_floor[i] = base
+
+
 ## A new spot's scenery is coming: forget the last one's rocks.
 func clear_pins() -> void:
 	if _pins.is_empty():
@@ -583,6 +599,7 @@ func bury(s: Variant) -> void:
 		var bump := 1.0 - smoothstep(0.0, spread, out)
 		var mound := maxf(top + COVER, 0.0) + MOUND * bump * (0.7 + 0.3 * sin(p.x * 3.1 + p.z * 2.3))
 		_h[i] = maxf(mound * bump, 0.0) if out > 0.0 else top + COVER + MOUND
+	_unpin(box, spread + 1.0)
 	var dug: float = s.dig
 	if dug > 0.0:
 		var depth: float = (s.size.y as float) * dug * 0.75
