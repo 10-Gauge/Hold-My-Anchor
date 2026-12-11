@@ -247,6 +247,21 @@ func contains(global: Vector3) -> bool:
 	return g.x >= 1.0 and g.y >= 1.0 and g.x <= NX - 2 and g.y <= NZ - 2
 
 
+## Height of the mud under a point given in the field's parent space (the
+## world root), measured from the untouched flats. 0 off the edge.
+func height_local(p: Vector3) -> float:
+	var gx := (p.x - position.x + HALF.x) / CELL
+	var gz := (p.z - position.z + HALF.y) / CELL
+	if gx < 0.0 or gz < 0.0 or gx > NX - 1 or gz > NZ - 1:
+		return 0.0
+	var x0 := mini(int(gx), NX - 2)
+	var z0 := mini(int(gz), NZ - 2)
+	var i := z0 * NX + x0
+	var a := lerpf(_h[i], _h[i + 1], gx - x0)
+	var b := lerpf(_h[i + NX], _h[i + NX + 1], gx - x0)
+	return lerpf(a, b, gz - z0)
+
+
 ## Height of the mud at a global xz (0 off the edge of the field).
 func height_at(global: Vector3) -> float:
 	var g := _to_grid(global)

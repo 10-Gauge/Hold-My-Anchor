@@ -700,8 +700,8 @@ func _check_sea() -> String:
 	var cap: float = crane.capacity_kg
 	var err := ""
 	crane.set_counterweight(0)
-	if not is_equal_approx(crane.rated_at(8.0), cap) or crane.rated_at(12.0) > cap * 0.8:
-		err = "load chart: full load at 8 m and well under it at 12 m, got %.0f and %.0f of %.0f kg" % [crane.rated_at(8.0), crane.rated_at(12.0), cap]
+	if not is_equal_approx(crane.rated_at(11.0), cap) or crane.rated_at(16.0) > cap * 0.8:
+		err = "load chart: full load at 11 m and well under it at 16 m, got %.0f and %.0f of %.0f kg" % [crane.rated_at(11.0), crane.rated_at(16.0), cap]
 	crane.set_counterweight(3)
 	if err.is_empty() and not is_equal_approx(crane.rated_at(12.0), cap):
 		err = "heaviest counterweight should carry the full load at 12 m (%.0f of %.0f kg)" % [crane.rated_at(12.0), cap]

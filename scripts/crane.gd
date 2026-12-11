@@ -67,7 +67,7 @@ const WHIP_SECONDS := 2.5
 ## Load chart: the crane takes its full rated load out to this radius, and
 ## past it only what gives the same turning moment about the mast (so twice
 ## as far out, half the load). One entry per counterweight tier.
-const CHART_FULL_RADIUS := [9.0, 11.5, 14.5, 18.0]
+const CHART_FULL_RADIUS := [11.5, 13.5, 16.0, 19.0]
 ## Counterweight on the tail (kg) and how far behind the mast its middle
 ## sits, per tier.
 const CW_KG := [2000.0, 3500.0, 5500.0, 8000.0]
@@ -1508,10 +1508,12 @@ func _step_strain(delta: float, pulling: bool) -> void:
 	if not snap_enabled or attached == null or _grace_t > 0.0 or draining or swinging or not pulling or worst <= 0.0:
 		strain = move_toward(strain, 0.0, STRAIN_DRAIN * delta)
 		return
-	if worst >= 1.0:
+	if worst >= 1.0 and attached.freeze:
 		strain += delta / STRAIN_SNAP_SECONDS
 	else:
-		strain += delta * lerpf(STRAIN_RATE_LOW, STRAIN_RATE_HIGH, worst)
+		# a hanging load jammed on something (the rail, a wreck) builds up at
+		# the steady rate, so there's time to see the dash and ease off
+		strain += delta * lerpf(STRAIN_RATE_LOW, STRAIN_RATE_HIGH, minf(worst, 1.0))
 	if strain >= 1.0:
 		strain = 1.0
 		_snapped = "sling" if over.y > over.x else "cable"

@@ -350,6 +350,14 @@ func _keep_window() -> bool:
 	return false
 
 
+## Test and screenshot runs play silent; --mute does it for any run.
+func test_run_muted() -> bool:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--shots") or arg in ["--autotest", "--mute", "--walk", "--strain", "--city", "--boot-test"]:
+			return true
+	return false
+
+
 func native_size() -> Vector2i:
 	if DisplayServer.get_name() == "headless":
 		return Vector2i(1280, 720)
@@ -377,7 +385,7 @@ func resolution_choices() -> Array:
 
 func _apply_audio() -> void:
 	var a: Dictionary = _values["audio"]
-	_set_bus_volume("Master", float(a["master"]))
+	_set_bus_volume("Master", 0.0 if test_run_muted() else float(a["master"]))
 	_set_bus_volume("Music", float(a["music"]))
 	_set_bus_volume("SFX", float(a["sfx"]))
 	_set_bus_volume("Voice", float(a["voice"]))

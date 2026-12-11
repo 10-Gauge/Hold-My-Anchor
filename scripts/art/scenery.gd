@@ -275,6 +275,7 @@ func _build_ground() -> void:
 	_mud_mats.append(field_mat)
 	dig_field.set_material(field_mat)
 	world_root.add_child(dig_field)
+	dig_field.changed.connect(_settle_on_field)
 
 	# slope down under the sea so the water has depth (and foam) at its edge
 	var slope := MeshInstance3D.new()
@@ -352,7 +353,7 @@ func _build_tide_pools() -> void:
 	var mud := Color(0.2, 0.14, 0.09)
 	for i in 26:
 		var pos := Vector3(_rng.randf_range(-70, 70), 0.025, _rng.randf_range(-55, 50))
-		if _near_play_area(pos, 9.0):
+		if _near_play_area(pos, 9.0) or _in_dig_field(pos, 6.0):
 			continue
 		var r := _rng.randf_range(1.2, 4.5)
 		var turn := _rng.randf() * TAU
@@ -1433,12 +1434,12 @@ func _build_flats_dressing() -> void:
 	dressing.add_child(wreck)
 
 	var anchor := Props.anchor()
-	anchor.position = Vector3(19, -0.4, -26)
+	anchor.position = Vector3(20, -0.4, -34)
 	anchor.rotation = Vector3(0.5, 0.8, 0.3)
 	dressing.add_child(anchor)
 
 	var sunk := Props.rowboat(Color(0.5, 0.55, 0.5))
-	sunk.position = Vector3(-14, -0.35, -24)
+	sunk.position = Vector3(-15, -0.35, -36)
 	sunk.rotation = Vector3(0.15, 1.2, 0.35)
 	dressing.add_child(sunk)
 
@@ -1505,7 +1506,7 @@ func _wet_stone(r: Node3D) -> void:
 func _flats_rocks_and_weed(dressing: Node3D) -> void:
 	for i in 60:
 		var pos := Vector3(_rng.randf_range(-90, 90), 0, _rng.randf_range(-60, 60))
-		if _near_play_area(pos, 2.0):
+		if _near_play_area(pos, 2.0) or _in_dig_field(pos, 1.5):
 			continue
 		var r := Kit.make("medieval/decoration/nature/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][_rng.randi() % 5], _rng.randf_range(0.5, 2.6))
 		r.rotation.y = _rng.randf() * TAU
@@ -1524,6 +1525,7 @@ func _flats_rocks_and_weed(dressing: Node3D) -> void:
 		var clump := Props.seaweed_clump(_rng)
 		clump.position = Vector3(_rng.randf_range(-8, 8), 0, _rng.randf_range(-19, -10))
 		dressing.add_child(clump)
+	_follow_field(dressing)
 
 
 # --- Seabed clutter -------------------------------------------------------------------
@@ -1541,10 +1543,56 @@ func _seabed_spot(min_r: float, max_r: float, keep_clear_of_dig: bool) -> Vector
 			continue  # the barge and right round it
 		if p.x > 4.0 and p.x < 13.5 and absf(p.z) < 3.0:
 			continue  # the ramp
-		if keep_clear_of_dig and absf(p.x) < 12.5 and p.z > -17.5 and p.z < 2.5:
-			continue  # where the big salvage gets buried
+		if keep_clear_of_dig and _in_dig_field(p, 1.0):
+			continue  # diggable mud: only small stuff that can ride on it
 		return p
 	return Vector3(40, 0, 40)
+
+
+func _in_dig_field(p: Vector3, margin: float = 0.0) -> bool:
+	return absf(p.x - DigField.CENTRE.x) < DigField.HALF.x + margin and absf(p.z - DigField.CENTRE.y) < DigField.HALF.y + margin
+
+
+## Bits lying on the diggable mud ride it: they sink into a hole and sit up on
+## a heap, and once the spade's taken the ground out from under them (or
+## buried them in spoil) they're gone with the shovelful.
+const SWEPT_BELOW := 0.1
+const SWEPT_ABOVE := 0.25
+var _followers: Array = []  # [Node3D, Vector3 as built]
+var _field_carpets: Array = []  # [MultiMesh, Array of Transform3D as built]
+
+
+func _follow_field(parent: Node3D) -> void:
+	for n in parent.get_children():
+		var n3 := n as Node3D
+		if n3 == null or n3.has_meta("carpet") or not _in_dig_field(n3.position, 0.5):
+			continue
+		n3.set_meta("soft", true)
+		_followers.append([n3, n3.position])
+
+
+func _settle_on_field() -> void:
+	if dig_field == null:
+		return
+	for f in _followers:
+		var n: Node3D = f[0]
+		if not is_instance_valid(n):
+			continue
+		var at: Vector3 = f[1]
+		var h := dig_field.height_local(at)
+		n.position = at + Vector3(0, h, 0)
+		n.visible = h > -SWEPT_BELOW and h < SWEPT_ABOVE
+	for c in _field_carpets:
+		var mm: MultiMesh = c[0]
+		var built: Array = c[1]
+		for i in built.size():
+			var t: Transform3D = built[i]
+			var h := dig_field.height_local(t.origin)
+			if h <= -SWEPT_BELOW or h >= SWEPT_ABOVE:
+				t.basis = Basis().scaled(Vector3.ZERO)
+			else:
+				t.origin.y += h
+			mm.set_instance_transform(i, t)
 
 
 func _build_seabed_junk() -> void:
@@ -1588,7 +1636,7 @@ func _build_seabed_junk() -> void:
 		junk.add_child(_lobster_pot(_seabed_spot(10.0, 96.0, true)))
 	for i in 30:
 		var buoy := Build.sphere_mesh(_rng.randf_range(0.2, 0.32), [Color(0.95, 0.45, 0.1), Color(0.9, 0.85, 0.2), Color(0.9, 0.9, 0.88)][_rng.randi() % 3], 12)
-		buoy.position = _seabed_spot(9.0, 96.0, false) + Vector3(0, 0.08, 0)
+		buoy.position = _seabed_spot(9.0, 96.0, true) + Vector3(0, 0.08, 0)
 		junk.add_child(buoy)
 	# a few big navigation buoys that broke their moorings, keeled over in the mud
 	for i in 9:
@@ -1621,6 +1669,7 @@ func _build_seabed_junk() -> void:
 	_scatter(junk, _shell_mesh(), 9000, [Color(0.93, 0.9, 0.82), Color(0.85, 0.75, 0.62), Color(0.7, 0.62, 0.6), Color(0.95, 0.85, 0.75)], 0.6, 1.4)
 	_scatter(junk, _pebble_mesh(), 6500, [Color(0.45, 0.43, 0.4), Color(0.35, 0.33, 0.3), Color(0.55, 0.5, 0.45)], 0.5, 1.8)
 	_scatter(junk, _wormcast_mesh(), 2200, [Color(0.36, 0.28, 0.2), Color(0.42, 0.33, 0.24)], 0.7, 1.3)
+	_follow_field(junk)
 
 
 func _lobster_pot(at: Vector3) -> Node3D:
@@ -1655,6 +1704,8 @@ func _scatter(parent: Node3D, mesh: Mesh, count: int, colors: Array, min_s: floa
 		var b := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s, s))
 		var col: Color = colors[_rng.randi() % colors.size()]
 		var key := Vector2i(floori(p.x / CARPET_CELL), floori(p.z / CARPET_CELL))
+		if _in_dig_field(p, 0.5):
+			key = Vector2i(9999, 9999)  # the diggable patch gets its own, kept on the mud
 		if not cells.has(key):
 			cells[key] = []
 		cells[key].append([Transform3D(b, p + Vector3(0, 0.01, 0)), col])
@@ -1673,6 +1724,8 @@ func _scatter(parent: Node3D, mesh: Mesh, count: int, colors: Array, min_s: floa
 		mmi.set_meta("carpet", true)
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(mmi)
+		if key == Vector2i(9999, 9999):
+			_field_carpets.append([mm, here.map(func(e: Array) -> Transform3D: return e[0])])
 
 
 func _scatter_mat() -> StandardMaterial3D:
@@ -1747,6 +1800,8 @@ func build_site(id: int) -> void:
 		_site_root.free()
 	site = id
 	_solid_here = true
+	_followers.clear()
+	_field_carpets.clear()
 	_site_root = Node3D.new()
 	_site_root.name = "Site"
 	world_root.add_child(_site_root)
