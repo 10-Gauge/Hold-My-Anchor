@@ -1012,53 +1012,53 @@ func _build_store_stock() -> void:
 		var id: String = t["id"]
 		var spot: Vector3 = STAND_SPOTS[i]
 		i += 1
-		var stand := Build.box_mesh(Vector3(0.8, 0.9, 0.8), Props.WOOD_DARK)
-		stand.material_override = Build.mat(Props.WOOD_DARK, 0.85, 0.0, Build.Pattern.WOOD)
-		stand.position = spot + Vector3(0, 0.45, 0)
-		_store.add_child(stand)
-		var top := Build.box_mesh(Vector3(0.9, 0.06, 0.9), Color(0.25, 0.4, 0.35))
-		top.position = spot + Vector3(0, 0.93, 0)
-		_store.add_child(top)
+		_store.add_child(_shop_stand(spot))
 		_store.add_child(Build.static_collider(Vector3(0.8, 0.9, 0.8), spot + Vector3(0, 0.45, 0)))
 		var item := ShopItems.model(id, _stand_tier(id))
 		item.set_meta("tier", _stand_tier(id))
-		item.position = spot + Vector3(0, 0.96, 0)
+		item.position = spot + Vector3(0, STAND_TOP, 0)
 		item.rotation.y = -PI / 2 + 0.3
 		item.name = "Item_" + id
 		_store.add_child(item)
-		var tag := Label3D.new()
-		tag.font_size = 30
-		tag.outline_size = 8
-		tag.pixel_size = 0.004
-		tag.position = spot + Vector3(-0.42, 0.6, 0)
-		tag.rotation.y = -PI / 2
-		_store.add_child(tag)
+		var tag := _stand_tag(spot)
 		_stands.append([id, spot, tag, item])
 	if i < STAND_SPOTS.size():
 		# not an upgrade: a crate of shotgun shells you can keep buying
 		var spot: Vector3 = STAND_SPOTS[i]
-		var crate := Build.box_mesh(Vector3(0.8, 0.9, 0.8), Props.WOOD_DARK)
-		crate.material_override = Build.mat(Props.WOOD_DARK, 0.85, 0.0, Build.Pattern.WOOD)
-		crate.position = spot + Vector3(0, 0.45, 0)
-		_store.add_child(crate)
+		_store.add_child(_shop_stand(spot))
 		_store.add_child(Build.static_collider(Vector3(0.8, 0.9, 0.8), spot + Vector3(0, 0.45, 0)))
 		var box := ShopItems.model("shells")
-		box.position = spot + Vector3(0, 0.90, 0)
+		box.position = spot + Vector3(0, STAND_TOP, 0)
 		box.rotation.y = -PI / 2 + 0.3
 		_store.add_child(box)
-		var tag := Label3D.new()
-		tag.font_size = 30
-		tag.outline_size = 8
-		tag.pixel_size = 0.004
-		tag.position = spot + Vector3(-0.42, 0.6, 0)
-		tag.rotation.y = -PI / 2
-		_store.add_child(tag)
+		var tag := _stand_tag(spot)
 		_stands.append(["shells", spot, tag, box])
 	# the Town Projects board's plaques work like stands: look and press E
 	for k in Town.count():
 		_stands.append(["town:" + str(Town.PROJECTS[k]["id"]), TownScene.plaque_pos(k) - Vector3(0, 1.15, 0), null, null])
 	_stands.append(["town:storm", TownScene.STORM_SIGN_POS - Vector3(0, 1.15, 0), null, null])
 	_refresh_price_tags()
+
+
+const STAND_TOP := 0.93
+
+func _shop_stand(spot: Vector3) -> Node3D:
+	var stand := Props.custom_model("shop_stand")
+	stand.position = spot
+	stand.rotation.y = -PI / 2
+	return stand
+
+
+## Name and price, chalked on the slate on a stand's front.
+func _stand_tag(spot: Vector3) -> Label3D:
+	var tag := Label3D.new()
+	tag.font_size = 46
+	tag.outline_size = 6
+	tag.pixel_size = 0.002
+	tag.position = spot + Vector3(-0.415, 0.6, 0)
+	tag.rotation.y = -PI / 2
+	_store.add_child(tag)
+	return tag
 
 
 func _refresh_price_tags() -> void:
@@ -1068,7 +1068,7 @@ func _refresh_price_tags() -> void:
 			continue
 		var tag: Label3D = st[2]
 		if id == "shells":
-			tag.text = "Shotgun shells x%d\n%s" % [SHELL_PACK, UIKit.cash(SHELL_COST)]
+			tag.text = "Shells x%d\n%s" % [SHELL_PACK, UIKit.cash(SHELL_COST)]
 			tag.modulate = Color(0.6, 1.0, 0.6) if money >= SHELL_COST and has_shotgun else Color(1.0, 0.95, 0.85)
 			continue
 		var level := int(upgrades.get(id, 0))

@@ -61,8 +61,7 @@ var _go_lamp_mat: StandardMaterial3D
 var _dial_tags: Array[Label3D] = []
 var _screen: Label3D
 var _screen_text := ""
-var _slings: Array[MeshInstance3D] = []
-var _spreader: MeshInstance3D
+var _rigging: Rigging
 var _cab_seat: Marker3D
 var _cab_exit: Marker3D
 var _input := Vector3.ZERO
@@ -162,17 +161,8 @@ func _ready() -> void:
 	_rope_mesh = Build.cylinder_mesh(0.035, 1.0, Color(0.15, 0.13, 0.1))
 	_rope_mesh.top_level = true
 	add_child(_rope_mesh)
-	# chain slings from the hook down to each rigged point
-	for i in 4:
-		var sling := Build.cylinder_mesh(0.03, 1.0, Color(0.42, 0.4, 0.36), 6)
-		sling.top_level = true
-		sling.visible = false
-		add_child(sling)
-		_slings.append(sling)
-	_spreader = Build.box_mesh(Vector3(0.14, 0.14, 1.0), Color(0.95, 0.7, 0.12), 0.5)
-	_spreader.top_level = true
-	_spreader.visible = false
-	add_child(_spreader)
+	_rigging = Rigging.new()
+	add_child(_rigging)
 
 	hook = RigidBody3D.new()
 	hook.name = "Hook"
@@ -854,25 +844,7 @@ func _update_slings() -> void:
 	var pts: Array = []
 	if attached != null and attached.has_method("rig_points_global"):
 		pts = attached.call("rig_points_global")
-	var top := hook.global_position
-	for i in _slings.size():
-		if i < pts.size() and pts.size() > 1:
-			Build.stretch_between(_slings[i], top, pts[i])
-		else:
-			_slings[i].visible = false
-	_spreader.visible = level_assist and pts.size() >= 2
-	if _spreader.visible:
-		# bar hangs under the hook, lined up with the two furthest-apart points
-		var a: Vector3 = pts[0]
-		var b: Vector3 = pts[1]
-		for p in pts:
-			if p.distance_to(a) > b.distance_to(a):
-				b = p
-		var across := Vector3(b.x - a.x, 0, b.z - a.z)
-		var length := clampf(across.length() * 0.7, 0.6, 3.0)
-		var z := across.normalized() if across.length() > 0.01 else Vector3.FORWARD
-		var x := Vector3.UP.cross(z).normalized()
-		_spreader.global_transform = Transform3D(Basis(x, Vector3.UP, z * length), top - Vector3(0, 0.45, 0))
+	_rigging.string_up(hook.global_position, pts, max_slings > 2, level_assist)
 
 
 func _apply_turret() -> void:
