@@ -46,6 +46,7 @@ const PICK_ANIM_TIME := 0.7
 var _t := 0.0
 var _shake := 0.0
 var _last_step := 0
+var _air_t := 0.0
 const DIG_ANIM_TIME := 0.8  # one full shovelful: stab, lever, lift, toss
 const SHOT_COOLDOWN := 0.75
 
@@ -278,6 +279,10 @@ func play_shot() -> void:
 	var muzzle := muzzle_position()
 	Fx.muzzle(get_parent(), muzzle)
 	Sfx.play("bang", muzzle, 2.0, 0.06)
+	# pump another shell in once the kick settles
+	get_tree().create_timer(0.55).timeout.connect(func() -> void:
+		if is_inside_tree():
+			Sfx.play("rack", global_position + Vector3(0, 1.3, 0), -6.0, 0.04))
 
 
 func muzzle_position() -> Vector3:
@@ -310,16 +315,31 @@ func add_splat() -> void:
 
 
 func _footsteps() -> void:
-	# one step per half walk cycle: squelch on mud, clomp on deck
+	# one step per half walk cycle: squelch on mud, boots on deck planks,
+	# sloshing when wading
+	var grounded := is_on_floor_ish()
+	var on_deck: bool = world != null and world.on_deck(global_position)
+	var wading: bool = world != null and world.water_level() > global_position.y + 0.05
+	if not grounded:
+		_air_t += get_process_delta_time()
+	elif _air_t > 0.0:
+		if _air_t > 0.35 and not (is_seated() or is_in_excavator()):
+			if wading:
+				Sfx.play("splash_small", global_position, -6.0, 0.1)
+			else:
+				Sfx.play("land_deck" if on_deck else "land_mud", global_position, -6.0, 0.06)
+		_air_t = 0.0
 	var step := int(floor(_walk_phase / PI))
 	if step != _last_step:
 		_last_step = step
-		if _walk_amount > 0.35 and is_on_floor_ish():
-			var on_deck: bool = world != null and world.on_deck(global_position)
-			if on_deck:
-				Sfx.play("thud", global_position, -20.0, 0.2)
+		if _walk_amount > 0.35 and grounded:
+			var loud := -10.0 + _walk_amount * 2.0
+			if wading:
+				Sfx.play("splash_small", global_position, loud - 6.0, 0.15)
+			elif on_deck:
+				Sfx.play("step_deck", global_position, loud, 0.08)
 			else:
-				Sfx.play("dig", global_position, -18.0, 0.25)
+				Sfx.play("step_mud", global_position, loud, 0.1)
 
 
 func is_on_floor_ish() -> bool:
@@ -565,7 +585,7 @@ func _water_fx(delta: float) -> void:
 			_ripple_t = 0.28 if moving else 1.3
 			Fx.ripple(world, at, 0.75 if moving else 0.45)
 			if moving and randf() < 0.3:
-				Sfx.play("splash", at, -16.0, 0.2)
+				Sfx.play("splash_small", at, -14.0, 0.15)
 	_was_wet = wet
 
 
