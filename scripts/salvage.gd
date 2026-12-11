@@ -433,7 +433,7 @@ func _build_pit() -> void:
 	spoil_mat.uv1_scale = Vector3.ONE * 0.6
 	spoil_mat.albedo_color = Color(0.72, 0.64, 0.56)
 	spoil_mat.roughness = 0.8
-	var heaps := rng.randi_range(2, 3)
+	var heaps := rng.randi_range(3, 5)
 	var start := rng.randf() * TAU
 	for i in heaps:
 		var heap := Node3D.new()
@@ -441,6 +441,12 @@ func _build_pit() -> void:
 		heap.set_meta("gap", rng.randf_range(0.25, 0.7))
 		heap.set_meta("size", rng.randf_range(0.8, 1.35))
 		heap.rotation.y = rng.randf() * TAU
+		var sculpted := Props.custom_model("mud_heap_" + ["a", "b", "c", "d"][rng.randi() % 4])
+		if sculpted != null:
+			heap.add_child(sculpted)
+			_pit.add_child(heap)
+			_spoil.append(heap)
+			continue
 		for b in rng.randi_range(4, 7):
 			var blob := MeshInstance3D.new()
 			var sm := SphereMesh.new()
@@ -517,8 +523,8 @@ func _refresh_pit() -> void:
 		var a: float = heap.get_meta("angle")
 		var gap: float = heap.get_meta("gap")
 		var sz: float = heap.get_meta("size")
-		heap.position = Vector3(cos(a) * (rx + gap + 0.3), 0.0, sin(a) * (rz + gap + 0.3))
-		heap.scale = Vector3(sz * (0.6 + grow * 0.4), sz * grow, sz * (0.6 + grow * 0.4))
+		heap.position = Vector3(cos(a) * (rx + gap + 0.5), 0.0, sin(a) * (rz + gap + 0.5))
+		heap.scale = Vector3(sz * (0.6 + grow * 0.4), sz * (0.6 + dig * 0.5), sz * (0.6 + grow * 0.4))
 
 
 # --- Models -------------------------------------------------------------------------

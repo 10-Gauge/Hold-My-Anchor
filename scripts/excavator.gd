@@ -331,6 +331,12 @@ func _build_ramp() -> void:
 		var rail := Build.box_mesh(Vector3(0.1, 0.25, RAMP_LEN), YELLOW)
 		rail.position = Vector3(sx * (RAMP_HALF_W - 0.05), 0.15, 0)
 		body.add_child(rail)
+	var ramp_model := Props.custom_model("barge_bow_ramp")
+	if ramp_model != null:
+		for c in body.get_children():
+			(c as Node3D).visible = false
+		ramp_model.position.z = -RAMP_LEN * 0.5
+		body.add_child(ramp_model)
 	_ramp.visible = false
 	# solid for people on foot too (the digger itself follows ground_at)
 	_ramp_body = Build.static_collider(Vector3(RAMP_HALF_W * 2.0, 0.14, RAMP_LEN), Vector3.ZERO, "RampFloor")

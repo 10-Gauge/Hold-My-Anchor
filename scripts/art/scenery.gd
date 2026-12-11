@@ -574,6 +574,13 @@ func set_extension(extra: float) -> void:
 	var lamp := Build.sphere_mesh(0.12, Color(1.0, 0.95, 0.8), 8)
 	lamp.position = pole.position + Vector3(0, 0.85, 0)
 	ext.add_child(lamp)
+	# the finished bow section, if there's one for this length
+	var bow := Props.custom_model("barge_bow_%d" % roundi(extra))
+	if bow != null:
+		for c in ext.get_children():
+			if not c is StaticBody3D:
+				(c as Node3D).visible = false
+		ext.add_child(bow)
 
 
 func _rail_run(parent: Node3D, a: Vector3, b: Vector3, color: Color) -> void:
