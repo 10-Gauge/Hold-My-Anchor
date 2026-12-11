@@ -59,6 +59,9 @@ jobs:
       - name: Import and export
         run: |
           ~/godot/godot --headless --path . --import > import.log 2>&1 || true
+          # the first pass doesn't know the models' relief maps are normal maps; mark them and import again
+          sed -i 's/compress\/normal_map=0/compress\/normal_map=1/' models/custom/*_normal.jpg.import
+          ~/godot/godot --headless --path . --import >> import.log 2>&1 || true
           mkdir -p build/windows
           ~/godot/godot --headless --path . --export-release "Windows Desktop" build/windows/HoldMyAnchor.exe 2>&1 | tee export.log
           ls -la build/windows

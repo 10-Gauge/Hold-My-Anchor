@@ -818,6 +818,9 @@ func _add_grime(m: Node3D, count: int) -> void:
 ## The hatchback from the model library, sat on the seabed for thirty years:
 ## mud and rust dulling the paint.
 func _model_car() -> Node3D:
+	var custom := _custom_model("hatchback")
+	if custom != null:
+		return custom
 	var m := Node3D.new()
 	var car := Kit.make("city/car_hatchback.gltf", size.z)
 	if Kit.size_of(car) == Vector3.ONE:
