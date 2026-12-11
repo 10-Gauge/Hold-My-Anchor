@@ -221,7 +221,7 @@ func _physics_process(delta: float) -> void:
 			var base: Vector3 = crane.global_position
 			var flat := Vector3(ring.x - base.x, 0, ring.z - base.z)
 			crane.yaw = atan2(-flat.x, -flat.z)
-			crane.boom_length = clampf(flat.length(), 4.0, 12.0)
+			crane.boom_length = clampf(flat.length(), 4.0, world.crane.boom_max)
 			crane.rope_length = crane.tip_global().y - ring.y - 0.3
 			crane.operator_id = 1
 			_goto("haul")
@@ -581,7 +581,7 @@ func _sail_phase() -> void:
 				for tier in 2:
 					world.money = maxi(world.money, Upgrades.next_cost("barge", int(world.upgrades.get("barge", 0))))
 					world.request_buy("barge")
-				if int(world.upgrades.get("barge", 0)) != 2 or not is_equal_approx(world.crane.boom_max, 20.0):
+				if int(world.upgrades.get("barge", 0)) != 2 or not is_equal_approx(world.crane.boom_max, world.BOOM_BY_BARGE[2]):
 					_finish(false, "bigger barge didn't fit (level %d, boom %.1f)" % [int(world.upgrades.get("barge", 0)), world.crane.boom_max])
 					return
 				var stern_z: float = world.BARGE_SIZE.z * 0.5 + world.deck_extra()

@@ -263,7 +263,7 @@ var scenery: Node3D
 var barge_name := "The Optimist"
 var _deck_extra := 0.0
 ## crane boom reach for each barge level
-const BOOM_BY_BARGE := [12.0, 16.0, 20.0]
+const BOOM_BY_BARGE := [10.0, 13.0, 16.0]
 ## chance that a tide turns up one of the huge pieces, once the deck can take it
 const BIG_CHANCE := 0.35
 ## which salvage spot the barge is moored at (see Sites)

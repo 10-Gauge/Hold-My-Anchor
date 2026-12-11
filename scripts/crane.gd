@@ -21,7 +21,7 @@ const StressShader := preload("res://shaders/stress.gdshader")
 
 const MAST_HEIGHT := 6.0
 const BOOM_MIN := 4.0
-const BOOM_MAX := 12.0  # standard boom; the bigger barge upgrades lengthen it
+const BOOM_MAX := 10.0  # standard boom; the bigger barge upgrades lengthen it
 const ROPE_MIN := 0.8
 const ROPE_MIN_EYE := 1.3  # hooked straight onto a load's eye
 const ROPE_MAX := 18.5  # reaches the bottom at the deepest spots with the tide in
