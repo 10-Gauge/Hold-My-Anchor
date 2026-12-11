@@ -40,8 +40,10 @@ func _ready() -> void:
 		[5.0, Vector3(5.0, 5.0, -33.0), tower + Vector3(0, 13.0, 0)],
 		[7.0, Vector3(12.0, 3.2, 21.0), Vector3(24.0, 1.5, 0.0)],
 		[11.5, Vector3(9.0, 7.5, 26.0), Vector3(30.0, 2.0, -10.0)],
-		[13.0, Vector3(38.0, 12.0, 2.0), Vector3(-15.0, 22.0, 0.0)],
-		[SECONDS, Vector3(42.0, 14.0, 8.0), Vector3(-15.0, 24.0, 0.0)],
+		# credits: from the quay edge, the tower on the right and the
+		# fireworks out over the sea, the shop behind the camera
+		[13.0, Vector3(9.0, 4.5, 18.0), Vector3(-5.0, 22.0, -20.0)],
+		[SECONDS, Vector3(5.0, 7.0, 24.0), Vector3(-8.0, 24.0, -18.0)],
 	]
 	_spawn_townsfolk()
 	_spawn_agnes()

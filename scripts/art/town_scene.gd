@@ -106,7 +106,7 @@ static func _board(root: Node3D, done: Array, funds: Dictionary, landed: Array) 
 		var id: String = p["id"]
 		var at := plaque_pos(i)
 		var finished := done.has(id)
-		var card := Build.box_mesh(Vector3(0.03, 0.85, 1.1), Color(0.93, 0.88, 0.74) if not finished else Color(0.78, 0.9, 0.7))
+		var card := Build.box_mesh(Vector3(0.03, 0.85, 1.1), Color(0.93, 0.88, 0.74) if not finished else Color(0.86, 0.93, 0.76))
 		card.position = at
 		b.add_child(card)
 		var name_l := _label(str(p["name"]).to_upper(), 40, Color(0.2, 0.12, 0.05), 0.0028)
@@ -120,7 +120,7 @@ static func _board(root: Node3D, done: Array, funds: Dictionary, landed: Array) 
 		var needs := str(p["needs"])
 		if not finished and not needs.is_empty() and not landed.has(needs):
 			line += "\nneeds " + Town.landmark_name(needs)
-		var cost_l := _label(line, 34, Color(0.25, 0.4, 0.15) if finished else Color(0.35, 0.2, 0.1), 0.0028)
+		var cost_l := _label(line, 40 if finished else 34, Color(0.12, 0.3, 0.08) if finished else Color(0.35, 0.2, 0.1), 0.0028)
 		cost_l.width = 380
 		cost_l.position = at + Vector3(-0.025, -0.12, 0)
 		cost_l.rotation.y = -PI / 2
@@ -172,10 +172,11 @@ static func _chalkboard(root: Node3D) -> void:
 	l.name = "LogText"
 	l.width = 680
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	l.position = slate.position + Vector3(-0.04, 0, 0)
-	l.rotation = Vector3(0, -PI / 2, 0)
-	l.rotation.x = 0.0
-	root.add_child(l)
+	# left-aligned text starts at the label's own spot, so that goes at the
+	# slate's left edge; hung off the slate so it leans back with it
+	l.position = Vector3(-0.035, 0, -l.width * l.pixel_size * 0.5)
+	l.rotation.y = -PI / 2
+	slate.add_child(l)
 	root.add_child(Build.static_collider(Vector3(0.4, 2.2, 2.0), LOG_POS + Vector3(0.1, 1.1, 0)))
 
 

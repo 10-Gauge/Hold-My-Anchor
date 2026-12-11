@@ -649,43 +649,76 @@ func _animate_cab(delta: float) -> void:
 
 ## What the dashboard shows about the load on the hook: gauge readings
 ## (0..1, past 1 means over the limit), a lamp level (0 fine, 1 needs
-## something doing, 2 can't lift) and a short message for the screen.
+## something doing, 2 can't lift), a short message for the screen and "fix",
+## the same thing in full: what's wrong and what to do about it.
 func lift_status() -> Dictionary:
-	var out := {"load_k": 0.0, "stuck_k": 0.0, "sling_k": 0.0, "level": 0, "text": "NO LOAD\nclip the hook on"}
+	var out := {"load_k": 0.0, "stuck_k": 0.0, "sling_k": 0.0, "level": 0, "text": "NO LOAD\nclip the hook on", "fix": ""}
 	var s := attached
 	if s == null or not s.has_method("required_pull_kg"):
 		return out
+	var consts: Dictionary = s.get_script().get_script_constant_map()
+	var wll: float = consts.get("SLING_WLL_KG", 1400.0)
+	var free_at: float = consts.get("FREE_AT", 0.35)
 	var slings: int = maxi(s.get("rigged").size(), 1)
 	var sling_cap: float = s.call("sling_limit_kg", slings)
 	var limit := minf(capacity_kg, sling_cap)
 	var need: float = s.call("required_pull_kg")
-	var wll: float = s.get_script().get_script_constant_map().get("SLING_WLL_KG", 1400.0)
+	var dry: float = s.get("dry_mass")
+	var buried: bool = s.get("buried")
+	var both_ends: bool = s.call("ends_rigged")
+	var dug: float = s.get("dig")
 	var needed := 1 if is_inf(sling_cap) else maxi(int(ceilf(need / wll)), 1)
+	if not both_ends:
+		needed = maxi(needed, 2)
+	var more := needed - slings
 	out["load_k"] = tension_kg / maxf(limit, 1.0)
 	out["stuck_k"] = need / maxf(limit, 1.0)
-	out["sling_k"] = float(slings) / float(needed) if needed > 0 else 1.0
-	var buried: bool = s.get("buried")
-	var dry: float = s.get("dry_mass")
+	out["sling_k"] = float(slings) / float(needed)
 	if dry > capacity_kg:
-		out["level"] = 2
-		out["text"] = "TOO HEAVY\n%.1f t, crane takes %.1f t" % [dry / 1000.0, capacity_kg / 1000.0]
+		_say(out, 2, "TOO HEAVY\n%.1f t, crane takes %.1f t" % [dry / 1000.0, capacity_kg / 1000.0],
+			"Too heavy for this crane.\nBuy more crane capacity.")
+	elif not both_ends:
+		# hooked at one end it only tips up, so nothing the winch does counts
+		if tension_kg > 1.0:
+			out["load_k"] = 1.2
+		if max_slings < 2:
+			_say(out, 2, "NEEDS 2 SLINGS\nbuy better rigging", "Long loads need a sling at each end.\nBuy the two-leg sling.")
+		elif not s.call("ends_exposed"):
+			_say(out, 2, "OTHER END BURIED\ndig it out and hook it", "It only tips up on one end.\nDig out the other end and hook it.")
+		else:
+			_say(out, 2, "HOOK BOTH ENDS\nwon't lift on one", "It only tips up on one end.\nHook the other end too.")
+	elif buried and not s.call("can_break_free"):
+		out["stuck_k"] = maxf(out["stuck_k"], 1.1)
+		_say(out, 2, "STILL BURIED\n%d%% dug, needs %d%%" % [int(dug * 100.0), int(free_at * 100.0)],
+			"The mud's still got hold of it.\nDig round it to %d%%." % int(free_at * 100.0))
 	elif buried and need > capacity_kg:
-		out["level"] = 2
-		out["text"] = "TOO STUCK\nneeds %.1f t: dig more" % (need / 1000.0)
+		_say(out, 2, "TOO STUCK\nneeds %.1f t: dig more" % (need / 1000.0),
+			"Takes %.1f t to pull free, crane\nmanages %.1f t. Dig more mud away." % [need / 1000.0, capacity_kg / 1000.0])
+	elif not buried and need > limit and dry <= limit:
+		_say(out, 1, "FULL OF MUD\nhold still, let it drain", "Too heavy with the mud inside.\nHold still and let it drain.")
 	elif need > sling_cap and needed > max_slings:
-		out["level"] = 2
-		out["text"] = "NEEDS %d SLINGS\nbuy better rigging" % needed
+		if buried and int(ceilf((need - s.call("suction_kg")) / wll)) <= max_slings:
+			_say(out, 2, "SLINGS TOO WEAK\ndig more: %.1f of %.1f t" % [sling_cap / 1000.0, need / 1000.0],
+				"Slings hold %.1f t, it takes %.1f t.\nDig more or buy better rigging." % [sling_cap / 1000.0, need / 1000.0])
+		else:
+			_say(out, 2, "NEEDS %d SLINGS\nbuy better rigging" % needed, "Takes %d slings, we've got %d.\nBuy better rigging." % [needed, max_slings])
 	elif need > sling_cap:
-		out["level"] = 1
-		out["text"] = "RIG %d MORE SLING%s\n%.1f t on %d" % [needed - slings, "" if needed - slings == 1 else "S", need / 1000.0, slings]
-	elif not s.call("ends_rigged"):
-		out["level"] = 1
-		out["text"] = "HOOK BOTH ENDS\nlong load will slip"
+		if s.call("exposed_count") < needed:
+			_say(out, 2, "NEEDS %d SLINGS\ndig out a hook point" % needed, "Wants %d more sling%s, but the hook\npoints are buried. Dig one out." % [more, "" if more == 1 else "s"])
+		else:
+			_say(out, 2, "RIG %d MORE SLING%s\n%.1f t on %d" % [more, "" if more == 1 else "S", need / 1000.0, slings],
+				"Slings hold %.1f t, it takes %.1f t.\nHook %d more point%s." % [sling_cap / 1000.0, need / 1000.0, more, "" if more == 1 else "s"])
 	elif buried:
 		out["text"] = "READY\nhold R to pull free"
 	else:
 		out["text"] = "LIFTING %.1f t\n%s" % [tension_kg / 1000.0, "mud draining" if float(s.get("slop_kg")) > 1.0 else "steady"]
 	return out
+
+
+func _say(out: Dictionary, level: int, text: String, fix: String) -> void:
+	out["level"] = level
+	out["text"] = text
+	out["fix"] = fix
 
 
 ## Puts the turret and hook where the current yaw/boom/rope say (after a load).

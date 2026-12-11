@@ -121,7 +121,9 @@ func _build_sky_and_light() -> void:
 	sky.sky_material = sky_mat
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.ambient_light_sky_contribution = 0.85
+	# half sky, half warm daylight, so shade reads grey-warm rather than deep blue
+	environment.ambient_light_color = Color(0.86, 0.8, 0.7)
+	environment.ambient_light_sky_contribution = 0.55
 	environment.ambient_light_energy = 1.05
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 

@@ -1529,10 +1529,8 @@ func _server_check_break_free() -> void:
 		s.break_free()
 	elif crane.stalled and Time.get_ticks_msec() - _last_stall_bark_ms > 5000:
 		_last_stall_bark_ms = Time.get_ticks_msec()
-		if crane.sling_limit_kg < crane.capacity_kg:
-			_toast.rpc(_sling_bark(s))
-		else:
-			_toast.rpc(BARKS_STALL.pick_random())
+		var why: String = crane.lift_status()["fix"]
+		_toast.rpc("The %s won't budge. %s" % [s.item_name, why.replace("\n", " ")] if not why.is_empty() else BARKS_STALL.pick_random())
 
 
 func _sling_limit() -> float:
@@ -1543,15 +1541,6 @@ func _sling_limit() -> float:
 		# a long load hooked at one end just tips up: nothing comes off the ground
 		return 0.0
 	return s.sling_limit_kg(s.rigged.size())
-
-
-func _sling_bark(s: SalvageScript) -> String:
-	if not s.ends_rigged():
-		return "She just tips up on end! Hook the other end of the %s before you lift." % s.item_name
-	var need := int(ceilf(s.required_pull_kg() / SalvageScript.SLING_WLL_KG))
-	if need > crane.max_slings:
-		return "The slings are creaking! That %s wants %d slings and we've only got %d. Dig more or buy better rigging." % [s.item_name, need, crane.max_slings]
-	return "The slings are creaking! Rig more points on the %s (%d on, wants %d)." % [s.item_name, s.rigged.size(), need]
 
 
 ## Host only. A long load hung off one end tips up and slides out of the
@@ -4041,7 +4030,7 @@ func _update_hud() -> void:
 			"[A] [D] swing     [W] [S] boom",
 			"[R] raise hook     [F] lower hook",
 			"[X] let go     [E] climb out",
-			"Load %.1f t / %.1f t\nBoom %.1f m    Rope %.1f m" % [crane.tension_kg / 1000.0, minf(crane.capacity_kg, _sling_limit()) / 1000.0, crane.boom_length, crane.rope_length],
+			"Load %.1f t / %.1f t\nBoom %.1f m    Rope %.1f m" % [crane.tension_kg / 1000.0, (crane.capacity_kg if crane.attached == null else minf(crane.capacity_kg, crane.attached.sling_limit_kg(crane.attached.rigged.size()))) / 1000.0, crane.boom_length, crane.rope_length],
 		])
 		var hauling := crane.attached as SalvageScript
 		if hauling != null:
@@ -4049,16 +4038,12 @@ func _update_hud() -> void:
 				hauling.rigged.size(), hauling.points.size(), crane.max_slings, int(hauling.balance() * 100.0)]
 			if hauling.slop_kg > 1.0:
 				rig_line += "    Mud inside %d kg" % int(hauling.slop_kg)
-			if _sling_limit() < crane.capacity_kg:
+			if _sling_limit() < crane.capacity_kg and hauling.ends_rigged():
 				rig_line += "\nSlings hold %.1f t" % (_sling_limit() / 1000.0)
-			if not hauling.ends_rigged():
-				rig_line += "\nHOOK BOTH ENDS"
 			lines.append(rig_line)
-		if crane.stalled:
-			if hauling != null and not hauling.buried and hauling.slop_kg > 1.0:
-				lines.append("WINCH STALLED\nHold her up, let the mud drain")
-			else:
-				lines.append("WINCH STALLED\nToo heavy. Tell 'em to dig!")
+			var fix: String = crane.lift_status()["fix"]
+			if not fix.is_empty():
+				lines.append(("WINCH STALLED\n" if crane.stalled else "WON'T LIFT YET\n") + fix)
 		hud.set_crane("\n".join(lines), crane.stalled, true)
 	else:
 		hud.set_crane("", false)

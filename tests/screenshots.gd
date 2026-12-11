@@ -573,7 +573,7 @@ func _city_only() -> void:
 	world._arrive_at(Sites.DOCK)
 	await _wait(3.5)
 	var dock_shots := [
-		["city_08_board_partway", Vector3(11.4, 3.0, 11.5), Vector3(14.6, 2.3, 11.5)],
+		["city_08_board_partway", Vector3(11.4, 3.9, 11.5), Vector3(14.6, 3.6, 11.5)],
 		["city_09_town_partway", Vector3(4.0, 10.0, -30.0), Vector3(28.0, 2.0, 2.0)],
 	]
 	for sh in dock_shots:
@@ -592,11 +592,11 @@ func _city_only() -> void:
 	await _wait(2.0)
 	var done_shots := [
 		["city_10_town_done", Vector3(4.0, 10.0, -30.0), Vector3(28.0, 2.0, 2.0)],
-		["city_11_board_done", Vector3(11.4, 3.0, 11.5), Vector3(14.6, 2.3, 11.5)],
+		["city_11_board_done", Vector3(11.4, 3.9, 11.5), Vector3(14.6, 3.6, 11.5)],
 		["city_12_bell_tower", Vector3(7.0, 4.0, -12.0), Vector3(16.5, 11.0, -24.5)],
-		["city_13_square_bandstand", Vector3(13.0, 4.5, 2.0), Vector3(24.0, 2.0, -4.0)],
-		["city_14_pub_bank", Vector3(24.0, 4.0, 4.0), Vector3(38.0, 3.0, 15.0)],
-		["city_15_captains_log", Vector3(12.4, 2.8, 6.4), Vector3(14.6, 2.75, 6.4)],
+		["city_13_bandstand", Vector3(12.0, 4.5, -8.0), Vector3(24.0, 2.8, -17.0)],
+		["city_14_square_pub_bank", Vector3(24.0, 5.5, 26.0), Vector3(40.0, 3.2, 13.0)],
+		["city_15_captains_log", Vector3(12.3, 3.6, 6.4), Vector3(14.6, 3.4, 6.4)],
 	]
 	for sh in done_shots:
 		cam.global_position = sh[1]
