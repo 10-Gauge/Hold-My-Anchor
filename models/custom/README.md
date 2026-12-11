@@ -114,3 +114,15 @@ and face +z. Nothing on them moves. They're made for a 0.9 x 0.9 m stand top.
 | shop_drone_3 | Second drone | 0.88 x 0.36 x 0.75 |
 | shop_drone_4 | Drone swarm | 0.82 x 0.58 x 0.71 |
 | shop_shells_1 | Box of shotgun shells | 0.56 x 0.37 x 0.50 |
+
+## Landmark salvage
+
+The five one-off pieces of old Saltmere, loaded by `salvage.gd` as `landmark_<kind>.glb`. All are centred on the origin, lie the way they're found in the mud and fill the salvage box in `KINDS`, with something solid to shackle to at each rigging point. A few barnacles stick out past the box by up to 5 cm.
+
+| File | What it is | Box x, y, z in m | To stand it up in the town |
+|---|---|---|---|
+| `landmark_clock.glb` | Town clock face on its back: enamel dial facing +y, XII towards +x, III towards +z, a quarter to twelve, four keystones with iron eyes, mud on the -x +z side | 2.7 x 0.55 x 2.7 | `rotation = Vector3(0, 0, PI / 2)` faces it to -x with XII at the top |
+| `landmark_statue.glb` | Mayor Gullet face up, head towards +z, plinth at -z with a brass plaque on +y | 1.4 x 1.1 x 3.8 | `rotation = Vector3(-PI / 2, PI / 2, 0)`, underside of the plinth 1.9 below the origin |
+| `landmark_vault.glb` | Bank vault door, wheel on +y, hinge on -x, lettering with its top towards -z | 2.5 x 0.75 x 2.5 | `basis = Basis(Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(0, -1, 0))` faces it to -x, right way up |
+| `landmark_bandstand.glb` | Octagonal bandstand roof, post stubs underneath, lyre weathervane pointing along z | 3.4 x 1.5 x 4.8 | As it is; scale x by 1.41 for an even octagon |
+| `landmark_bell.glb` | Saltmere Bell on its side, crown at -z, mouth at +z. `Clapper` is its own node, pivot (0, 0, -0.74), resting on the low side with a rolled page tied on | 2.1 x 2.1 x 2.6 | `rotation.x = PI / 2` hangs it mouth down; `Clapper.rotation.x = -0.374` hangs the clapper straight |
