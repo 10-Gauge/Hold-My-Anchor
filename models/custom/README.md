@@ -22,6 +22,8 @@ the pieces that move.
 | shotgun | the grip | muzzles -z | 1.14 m long, muzzles at (0, 0.047, -0.84). Lies on round pegs (38 mm) whose tops are at y = -0.039, z = 0.07 under the wrist and y = 0.028, z = -0.57 under the barrels |
 | sea_chest | bottom centre, y = 0 | +z | 1.10 x 0.74 x 0.65 m with the handles; the body is 1.0 x 0.58. Name painted on the front, lid shut |
 | cash_register | bottom centre, y = 0 | +z (keys and price window) | 0.58 x 0.66 x 0.46 m, crank included. For the shop counter |
+| crane_rigging | each piece has its own | | Loose pieces for `scripts/art/rigging.gd`: `Ring` hangs from its top; `Link` repeats every 0.088 m; `ChainEnd` and `WireEnd` sit on the load's ring with the leg going up +y; `Wire` is 1 m along y; `WireTop` hangs down from its eye; `BarTube` is 1 m along z; `BarEnd` has eyes at y = 0.2 and -0.2 |
+| shop_stand | bottom centre, y = 0 | +z (slate) | 0.92 x 0.93 x 0.92 m. Goods stand at y = 0.93; the slate for the name and price is 0.78 x 0.31 m, centred at y = 0.6 |
 | gun_rack | middle of the board, against the wall | +z into the room | Made for the shotgun: turn the gun -90 degrees about y and put it at (-0.25, 0.02, 0.12) in the rack's own space |
 | excavator | ground under the turntable | +z | `House` turns about y; `Boom`, `Stick`, `Bucket` turn about x; nested in that order |
 | drone_orange, _blue, _red, _green | bucket rim | -z | `Rotor0`-`Rotor3` spin about y, `Claw` swings, `Eye` slides, `Light` blinks, `Loot` (inside `Claw`) shows when it's carrying |
