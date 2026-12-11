@@ -121,103 +121,88 @@ static func ship_bell(height: float = 0.9) -> Node3D:
 static func fishing_boat() -> Node3D:
 	var n := Node3D.new()
 	n.name = "FishingBoat"
-	n.add_child(_hull(9.0, 3.2, 1.3, 0.75, HULL_BLUE, ANTIFOUL, 0.7))
-	# deck planks over the whole length
-	var deck_len := 8.0
+	var length := 9.0
+	var beam := 3.2
+	n.add_child(_hull(length, beam, 1.3, 0.75, HULL_BLUE, ANTIFOUL, 0.7))
+	# deck planks over the whole length, a little narrower than the hull
 	for i in 9:
 		var x := -1.25 + i * 0.31
-		var plank := Build.box_mesh(Vector3(0.28, 0.05, deck_len), WOOD)
+		var plank := Build.box_mesh(Vector3(0.28, 0.05, 8.0), WOOD)
 		plank.position = Vector3(x, -0.025, -0.35)
 		n.add_child(plank)
-	# a rubbing strake and a white sheer stripe along each side
-	for sx in [-1, 1]:
-		var stripe := Build.box_mesh(Vector3(0.04, 0.12, 7.2), WHITE)
-		stripe.position = Vector3(sx * 1.6, 0.5, -0.4)
-		n.add_child(stripe)
-	# fish hold hatch on the working deck
+	# a white sheer stripe and a dark rubbing strake along each side, following
+	# the hull as it narrows to the bow
+	for sx in [-1.0, 1.0]:
+		for k in 12:
+			var z0 := -4.1 + k * 0.62
+			var z1 := z0 + 0.62
+			var a := Vector3(sx * (_beam_at(length, beam, z0) + 0.01), 0.5 + 0.18 * pow(maxf(z0 / 4.5, 0.0), 2.0), z0)
+			var b := Vector3(sx * (_beam_at(length, beam, z1) + 0.01), 0.5 + 0.18 * pow(maxf(z1 / 4.5, 0.0), 2.0), z1)
+			var stripe := Build.box_mesh(Vector3(0.12, 1.0, 0.04), WHITE)
+			Build.stretch_between(stripe, a, b)
+			n.add_child(stripe)
+			var strake := Build.box_mesh(Vector3(0.07, 1.0, 0.07), BLACK)
+			Build.stretch_between(strake, a + Vector3(sx * 0.02, 0.16, 0), b + Vector3(sx * 0.02, 0.16, 0))
+			n.add_child(strake)
+		# fenders hanging on short lines over the side
+		for z in [-2.6, -0.4, 1.8]:
+			var side_x := _beam_at(length, beam, z) + 0.13
+			var fender := Build.capsule_mesh(0.12, 0.55, Color(0.9, 0.35, 0.12))
+			fender.position = Vector3(sx * side_x, 0.3, z)
+			n.add_child(fender)
+			var line := Build.cylinder_mesh(0.012, 0.3, Color(0.85, 0.82, 0.7), 4)
+			line.position = Vector3(sx * side_x, 0.72, z)
+			n.add_child(line)
+	# fish hold hatch on the working deck, with a coaming and a lid
 	var hatch := Build.box_mesh(Vector3(1.3, 0.22, 1.2), WOOD_DARK)
 	hatch.position = Vector3(0, 0.11, -1.6)
 	n.add_child(hatch)
 	var lid := Build.box_mesh(Vector3(1.15, 0.05, 1.05), Color(0.62, 0.6, 0.55))
 	lid.position = Vector3(0, 0.24, -1.6)
 	n.add_child(lid)
-	# the wheelhouse, forward of midships, back open to the deck
-	var house := Node3D.new()
-	house.name = "Wheelhouse"
-	house.position = Vector3(0, 0, 1.6)
-	n.add_child(house)
-	var hw := 2.2
-	var hd := 1.9
-	var hh := 2.0
-	var wall := WHITE
 	for sx in [-1, 1]:
-		var side := Build.box_mesh(Vector3(0.08, hh * 0.45, hd), wall)
-		side.position = Vector3(sx * hw * 0.5, hh * 0.225, 0)
-		house.add_child(side)
-		var post := Build.box_mesh(Vector3(0.1, hh, 0.1), wall)
-		post.position = Vector3(sx * hw * 0.5, hh * 0.5, -hd * 0.5)
-		house.add_child(post)
-		var fpost := Build.box_mesh(Vector3(0.1, hh, 0.1), wall)
-		fpost.position = Vector3(sx * hw * 0.5, hh * 0.5, hd * 0.5)
-		house.add_child(fpost)
-		var pane := MeshInstance3D.new()
-		var pb := BoxMesh.new()
-		pb.size = Vector3(0.03, hh * 0.45, hd - 0.2)
-		pane.mesh = pb
-		pane.material_override = Build.glass()
-		pane.position = Vector3(sx * hw * 0.5, hh * 0.7, 0)
-		house.add_child(pane)
-	var front := Build.box_mesh(Vector3(hw, hh * 0.45, 0.08), wall)
-	front.position = Vector3(0, hh * 0.225, hd * 0.5)
-	house.add_child(front)
-	var screen := MeshInstance3D.new()
-	var sb := BoxMesh.new()
-	sb.size = Vector3(hw - 0.2, hh * 0.45, 0.03)
-	screen.mesh = sb
-	screen.material_override = Build.glass()
-	screen.position = Vector3(0, hh * 0.7, hd * 0.5)
-	screen.rotation.x = -0.12
-	house.add_child(screen)
-	var roof := Build.box_mesh(Vector3(hw + 0.3, 0.1, hd + 0.4), HULL_BLUE.darkened(0.2))
-	roof.position = Vector3(0, hh + 0.05, 0.05)
-	house.add_child(roof)
-	var console := Build.box_mesh(Vector3(1.2, 0.9, 0.4), WOOD_DARK)
-	console.position = Vector3(0, 0.45, hd * 0.5 - 0.3)
-	house.add_child(console)
-	var wheel := Props.ships_wheel()
-	wheel.scale = Vector3.ONE * 0.55
-	wheel.position = Vector3(0, 1.05, hd * 0.5 - 0.55)
-	house.add_child(wheel)
-	# mast and lights on the roof, a horn, a lifebuoy on the back post
-	var mast := Build.cylinder_mesh(0.05, 1.6, WHITE, 6)
-	mast.position = Vector3(0, hh + 0.85, -0.3)
-	house.add_child(mast)
-	var lamp := Build.sphere_mesh(0.08, Color(1.0, 0.95, 0.8), 8)
-	lamp.material_override = Build.emissive(Color(1.0, 0.92, 0.7), 1.5)
-	lamp.position = Vector3(0, hh + 1.68, -0.3)
-	house.add_child(lamp)
-	var horn := Build.cylinder_mesh(0.05, 0.3, BRASS, 8, 0.1)
-	horn.rotation.x = PI / 2
-	horn.position = Vector3(0.6, hh + 0.2, 0.6)
-	house.add_child(horn)
-	var buoy := Props.lifebuoy()
-	buoy.scale = Vector3.ONE * 0.7
-	buoy.rotation.y = PI / 2
-	buoy.position = Vector3(hw * 0.5 + 0.06, 1.3, -hd * 0.5)
-	house.add_child(buoy)
-	# bow: a fairlead and a bollard; stern: two bollards and fenders
+		var dog := Build.box_mesh(Vector3(0.06, 0.06, 0.16), STEEL)
+		dog.position = Vector3(sx * 0.6, 0.26, -1.6)
+		n.add_child(dog)
+	n.add_child(_trawler_house(Vector3(0, 0, 1.6)))
+	# bow: a stainless pulpit rail round the stem, the anchor on its roller
+	var rail_col := Color(0.82, 0.84, 0.86)
+	var pulpit: Array[Vector3] = []
+	for k in 7:
+		var z := 2.9 + k * 0.25
+		pulpit.append(Vector3(_beam_at(length, beam, z) - 0.1, 1.55 + 0.18 * pow(z / 4.5, 2.0), z))
+	for k in range(pulpit.size() - 1, -1, -1):
+		var p := pulpit[k]
+		pulpit.append(Vector3(-p.x, p.y, p.z))
+	for i in pulpit.size() - 1:
+		if absf(pulpit[i].z - pulpit[i + 1].z) < 0.01 and absf(pulpit[i].x) < 0.15:
+			continue
+		var bar := Build.cylinder_mesh(0.025, 1.0, rail_col, 6)
+		Build.stretch_between(bar, pulpit[i], pulpit[i + 1])
+		n.add_child(bar)
+	for k in [0, 3, 6]:
+		for sx in [-1.0, 1.0]:
+			var p := pulpit[k]
+			var stan := Build.cylinder_mesh(0.022, 1.0, rail_col, 6)
+			Build.stretch_between(stan, Vector3(sx * p.x, p.y - 0.75, p.z), Vector3(sx * p.x, p.y, p.z))
+			n.add_child(stan)
+	var roller := Build.box_mesh(Vector3(0.22, 0.12, 0.6), STEEL)
+	roller.position = Vector3(0, 0.96, 4.35)
+	n.add_child(roller)
+	var anchor := Props.anchor()
+	if anchor != null:
+		anchor.scale = Vector3.ONE * 0.35
+		anchor.position = Vector3(0, 0.75, 4.55)
+		n.add_child(anchor)
 	var bow_bollard := Build.cylinder_mesh(0.1, 0.3, BLACK, 8)
 	bow_bollard.position = Vector3(0, 0.15, 3.6)
 	n.add_child(bow_bollard)
+	# stern: a bollard each quarter
 	for sx in [-1, 1]:
 		var b := Build.cylinder_mesh(0.1, 0.3, BLACK, 8)
 		b.position = Vector3(sx * 1.1, 0.15, -3.9)
 		n.add_child(b)
-		for z in [-2.5, 0.0, 2.2]:
-			var fender := Build.capsule_mesh(0.13, 0.6, Color(0.9, 0.35, 0.12))
-			fender.position = Vector3(sx * 1.72, 0.15, z)
-			n.add_child(fender)
-	# fish boxes and a net heap on the working deck
+	# fish boxes, a net heap with its floats, a coil of rope and a bait barrel
 	var crate := fish_crate()
 	crate.position = Vector3(-0.9, 0.0, -3.1)
 	crate.rotation.y = 0.2
@@ -234,73 +219,302 @@ static func fishing_boat() -> Node3D:
 		var float_ball := Build.sphere_mesh(0.09, Color(0.95, 0.55, 0.1), 6)
 		float_ball.position = Vector3(0.6 + k * 0.25, 0.3, -0.3 + (k % 2) * 0.2)
 		n.add_child(float_ball)
+	var coil := Build.torus_mesh(0.12, 0.3, Color(0.82, 0.75, 0.55), 12)
+	coil.scale = Vector3(1, 0.5, 1)
+	coil.position = Vector3(1.0, 0.05, -3.2)
+	n.add_child(coil)
+	var barrel := Build.cylinder_mesh(0.25, 0.6, Color(0.2, 0.45, 0.65), 12)
+	barrel.position = Vector3(-1.0, 0.3, -0.5)
+	n.add_child(barrel)
 	return n
 
 
-## A small knuckle-boom crane for the fishing boat, about 6 m of reach. Pose
-## it through its parts: "Slew" turns about y, "Boom" pitches about x (up from
-## level), "Knuckle" folds the outer arm about x, and "Tip" is where the hook
-## hangs. At rest the boom is up and the outer arm folded back down beside it.
+## The fishing boat's wheelhouse, its back open to the working deck: white
+## lower walls with a blue band, framed windows all round (the windscreen
+## raked forward), a console across the front with a small wheel tilted back
+## at hand height, so whoever's driving looks over it and out of the
+## windscreen. Up top, a mast with a radar and steaming light, side lights,
+## a searchlight, a horn and an exhaust stack. "HelmWheel" turns about its
+## local z for the rudder.
+static func _trawler_house(at: Vector3) -> Node3D:
+	var house := Node3D.new()
+	house.name = "Wheelhouse"
+	house.position = at
+	var hw := 2.2
+	var hd := 1.9
+	var hh := 2.05
+	var low := 1.0  # top of the lower walls, the bottom of the windows
+	var band := HULL_BLUE.darkened(0.1)
+	var frame := Color(0.2, 0.22, 0.25)
+	# lower walls: both sides, the front, and the back either side of the door
+	for sx in [-1, 1]:
+		var side := Build.box_mesh(Vector3(0.08, low, hd), WHITE)
+		side.position = Vector3(sx * hw * 0.5, low * 0.5, 0)
+		house.add_child(side)
+		var back := Build.box_mesh(Vector3(0.65, hh, 0.08), WHITE)
+		back.position = Vector3(sx * (hw * 0.5 - 0.325), hh * 0.5, -hd * 0.5)
+		house.add_child(back)
+	var front := Build.box_mesh(Vector3(hw, low, 0.08), WHITE)
+	front.position = Vector3(0, low * 0.5, hd * 0.5)
+	house.add_child(front)
+	var header := Build.box_mesh(Vector3(hw - 1.3, 0.25, 0.08), WHITE)
+	header.position = Vector3(0, hh - 0.125, -hd * 0.5)
+	house.add_child(header)
+	# the blue band round the top of the lower walls
+	for sx in [-1, 1]:
+		var b := Build.box_mesh(Vector3(0.1, 0.12, hd + 0.02), band)
+		b.position = Vector3(sx * hw * 0.5, low - 0.06, 0)
+		house.add_child(b)
+	var fb := Build.box_mesh(Vector3(hw + 0.02, 0.12, 0.1), band)
+	fb.position = Vector3(0, low - 0.06, hd * 0.5)
+	house.add_child(fb)
+	# side windows, two panes a side with frames between
+	var win_h := hh - low - 0.12
+	for sx in [-1, 1]:
+		var pane := MeshInstance3D.new()
+		var pb := BoxMesh.new()
+		pb.size = Vector3(0.03, win_h, hd - 0.12)
+		pane.mesh = pb
+		pane.material_override = Build.glass()
+		pane.position = Vector3(sx * hw * 0.5, low + win_h * 0.5, 0)
+		house.add_child(pane)
+		for z in [-hd * 0.5 + 0.04, 0.0, hd * 0.5 - 0.04]:
+			var post := Build.box_mesh(Vector3(0.1, win_h, 0.08), frame)
+			post.position = Vector3(sx * hw * 0.5, low + win_h * 0.5, z)
+			house.add_child(post)
+	# the windscreen: three panes raked forward, framed
+	var screen := Node3D.new()
+	screen.position = Vector3(0, low, hd * 0.5)
+	screen.rotation.x = 0.16
+	house.add_child(screen)
+	var glass := MeshInstance3D.new()
+	var gb := BoxMesh.new()
+	gb.size = Vector3(hw - 0.08, win_h, 0.03)
+	glass.mesh = gb
+	glass.material_override = Build.glass()
+	glass.position = Vector3(0, win_h * 0.5, 0)
+	screen.add_child(glass)
+	for x in [-hw * 0.5 + 0.04, -hw / 6.0, hw / 6.0, hw * 0.5 - 0.04]:
+		var mullion := Build.box_mesh(Vector3(0.07, win_h, 0.08), frame)
+		mullion.position = Vector3(x, win_h * 0.5, 0)
+		screen.add_child(mullion)
+	var sill := Build.box_mesh(Vector3(hw, 0.07, 0.1), frame)
+	sill.position = Vector3(0, 0.03, 0)
+	screen.add_child(sill)
+	var wiper := Build.box_mesh(Vector3(0.025, 0.5, 0.02), BLACK)
+	wiper.position = Vector3(0.35, 0.3, 0.05)
+	wiper.rotation.z = 0.5
+	screen.add_child(wiper)
+	# the roof, overhanging, with a lip and a rail round it
+	var roof := Build.box_mesh(Vector3(hw + 0.3, 0.1, hd + 0.5), band)
+	roof.position = Vector3(0, hh + 0.05, 0.1)
+	house.add_child(roof)
+	var lip := Build.box_mesh(Vector3(hw + 0.34, 0.05, 0.08), WHITE)
+	lip.position = Vector3(0, hh + 0.02, hd * 0.5 + 0.35)
+	house.add_child(lip)
+	var rail_col := Color(0.82, 0.84, 0.86)
+	for sx in [-1, 1]:
+		var r := Build.cylinder_mesh(0.02, hd + 0.3, rail_col, 6)
+		r.rotation.x = PI / 2
+		r.position = Vector3(sx * (hw * 0.5 + 0.05), hh + 0.4, 0.1)
+		house.add_child(r)
+		for z in [-hd * 0.5 + 0.0, 0.1, hd * 0.5 + 0.2]:
+			var stan := Build.cylinder_mesh(0.018, 0.32, rail_col, 6)
+			stan.position = Vector3(sx * (hw * 0.5 + 0.05), hh + 0.26, z)
+			house.add_child(stan)
+	# mast with a crossbar, a radar scanner and the steaming light
+	var mast := Build.cylinder_mesh(0.05, 1.7, WHITE, 8)
+	mast.position = Vector3(0, hh + 0.95, -0.35)
+	house.add_child(mast)
+	var cross := Build.box_mesh(Vector3(0.9, 0.05, 0.05), WHITE)
+	cross.position = Vector3(0, hh + 1.35, -0.35)
+	house.add_child(cross)
+	var radar_base := Build.cylinder_mesh(0.1, 0.12, WHITE, 10)
+	radar_base.position = Vector3(0, hh + 0.75, -0.35)
+	house.add_child(radar_base)
+	var radar := Build.box_mesh(Vector3(0.9, 0.08, 0.12), WHITE)
+	radar.position = Vector3(0, hh + 0.85, -0.35)
+	radar.rotation.y = 0.6
+	house.add_child(radar)
+	var lamp := Build.sphere_mesh(0.07, Color(1.0, 0.95, 0.8), 8)
+	lamp.material_override = Build.emissive(Color(1.0, 0.92, 0.7), 1.5)
+	lamp.position = Vector3(0, hh + 1.84, -0.35)
+	house.add_child(lamp)
+	var whip := Build.cylinder_mesh(0.01, 1.2, BLACK, 4)
+	whip.position = Vector3(0.4, hh + 1.95, -0.35)
+	house.add_child(whip)
+	# side lights: red to port (+x, facing the bow), green to starboard
+	for sx in [-1, 1]:
+		var box := Build.box_mesh(Vector3(0.12, 0.14, 0.24), BLACK)
+		box.position = Vector3(sx * (hw * 0.5 + 0.08), hh - 0.25, hd * 0.5 - 0.2)
+		house.add_child(box)
+		var col := Color(0.95, 0.15, 0.1) if sx > 0 else Color(0.15, 0.95, 0.3)
+		var lens := Build.box_mesh(Vector3(0.03, 0.09, 0.14), col)
+		lens.material_override = Build.emissive(col, 1.8)
+		lens.position = Vector3(sx * (hw * 0.5 + 0.15), hh - 0.25, hd * 0.5 - 0.17)
+		house.add_child(lens)
+	# a searchlight and the horn on the roof
+	var light := Build.cylinder_mesh(0.1, 0.18, STEEL, 10)
+	light.rotation.x = PI / 2
+	light.position = Vector3(-0.55, hh + 0.22, hd * 0.5 + 0.05)
+	house.add_child(light)
+	var face := Build.cylinder_mesh(0.085, 0.02, Color(1, 0.97, 0.85), 10)
+	face.material_override = Build.emissive(Color(1, 0.95, 0.8), 0.6)
+	face.rotation.x = PI / 2
+	face.position = Vector3(-0.55, hh + 0.22, hd * 0.5 + 0.15)
+	house.add_child(face)
+	var horn := Build.cylinder_mesh(0.05, 0.3, BRASS, 8, 0.1)
+	horn.rotation.x = PI / 2
+	horn.position = Vector3(0.6, hh + 0.2, 0.6)
+	house.add_child(horn)
+	# the exhaust stack up the back corner, black-topped
+	var stack := Build.cylinder_mesh(0.09, hh + 0.7, Color(0.75, 0.2, 0.15), 10)
+	stack.position = Vector3(hw * 0.5 - 0.2, (hh + 0.7) * 0.5, -hd * 0.5 - 0.15)
+	house.add_child(stack)
+	var soot := Build.cylinder_mesh(0.095, 0.2, BLACK, 10)
+	soot.position = Vector3(hw * 0.5 - 0.2, hh + 0.62, -hd * 0.5 - 0.15)
+	house.add_child(soot)
+	var buoy := Props.lifebuoy()
+	buoy.scale = Vector3.ONE * 0.7
+	buoy.rotation.y = PI / 2
+	buoy.position = Vector3(hw * 0.5 + 0.06, 1.3, -hd * 0.5 + 0.35)
+	house.add_child(buoy)
+	# the console across the front: a dark cabinet with a sloping top, two
+	# glowing screens, a compass and the throttle lever
+	var console := Build.box_mesh(Vector3(1.6, 0.85, 0.42), Color(0.24, 0.25, 0.27))
+	console.position = Vector3(0, 0.425, hd * 0.5 - 0.3)
+	house.add_child(console)
+	var top := Build.box_mesh(Vector3(1.6, 0.05, 0.5), Color(0.18, 0.19, 0.2))
+	top.position = Vector3(0, 0.88, hd * 0.5 - 0.32)
+	top.rotation.x = -0.35
+	house.add_child(top)
+	for k in 2:
+		var scr := Build.box_mesh(Vector3(0.34, 0.24, 0.03), BLACK)
+		scr.position = Vector3(-0.55 + k * 1.1, 1.02, hd * 0.5 - 0.2)
+		scr.rotation.x = -0.35
+		house.add_child(scr)
+		var glow := Build.box_mesh(Vector3(0.3, 0.2, 0.01), Color(0.1, 0.5, 0.4))
+		glow.material_override = Build.emissive(Color(0.15, 0.6, 0.45) if k == 0 else Color(0.2, 0.4, 0.8), 0.9)
+		glow.position = Vector3(-0.55 + k * 1.1, 1.02, hd * 0.5 - 0.218)
+		glow.rotation.x = -0.35
+		house.add_child(glow)
+	var compass := Build.dome_mesh(0.09, 0.08, Color(0.2, 0.2, 0.2), 10)
+	compass.position = Vector3(0.0, 0.95, hd * 0.5 - 0.2)
+	house.add_child(compass)
+	var lever := Build.box_mesh(Vector3(0.03, 0.2, 0.03), STEEL)
+	lever.position = Vector3(0.42, 0.98, hd * 0.5 - 0.42)
+	lever.rotation.x = -0.4
+	house.add_child(lever)
+	var knob := Build.sphere_mesh(0.04, Color(0.85, 0.15, 0.1), 8)
+	knob.position = Vector3(0.42, 1.08, hd * 0.5 - 0.46)
+	house.add_child(knob)
+	# the wheel, small, on a shaft out of the console, tilted back to the driver
+	var shaft := Build.cylinder_mesh(0.03, 0.2, STEEL, 8)
+	shaft.rotation.x = PI / 2 - 0.55
+	shaft.position = Vector3(0, 0.95, hd * 0.5 - 0.5)
+	house.add_child(shaft)
+	var wheel := Node3D.new()
+	wheel.name = "HelmWheel"
+	wheel.position = Vector3(0, 0.98, hd * 0.5 - 0.6)
+	wheel.rotation.x = -0.55
+	house.add_child(wheel)
+	var rim := Build.torus_mesh(0.2, 0.24, WOOD, 20)
+	rim.rotation.x = PI / 2
+	wheel.add_child(rim)
+	var hub := Build.cylinder_mesh(0.05, 0.08, BRASS, 10)
+	hub.rotation.x = PI / 2
+	wheel.add_child(hub)
+	for k in 6:
+		var a := TAU * k / 6.0
+		var spoke := Build.box_mesh(Vector3(0.025, 0.3, 0.025), WOOD_DARK)
+		spoke.position = Vector3(cos(a), sin(a), 0) * 0.15
+		spoke.rotation.z = a - PI / 2
+		wheel.add_child(spoke)
+		var handle := Build.cylinder_mesh(0.018, 0.08, WOOD_DARK, 6)
+		handle.position = Vector3(cos(a), sin(a), 0) * 0.29
+		handle.rotation.z = a - PI / 2
+		wheel.add_child(handle)
+	# a bench seat each side of the back, and the bell bracket's spot
+	for sx in [-1, 1]:
+		var bench := Build.box_mesh(Vector3(0.45, 0.08, 0.9), WOOD_LIGHT)
+		bench.position = Vector3(sx * (hw * 0.5 - 0.3), 0.5, -0.25)
+		house.add_child(bench)
+	return house
+
+
+## The fishing boat's stern davit: a fixed yellow post and boom reaching out
+## astern (towards +z here; she mounts it turned round), a winch drum with
+## its cable on the post, the cable running up the boom to a sheave at the
+## end. Nothing slews or folds: the winch hauls up and pays out, so the
+## driver has to put the boat over what's to be lifted. "Tip" is where the
+## hook hangs.
 static func cherry_picker() -> Node3D:
 	var n := Node3D.new()
 	n.name = "CherryPicker"
-	var pedestal := Build.cylinder_mesh(0.32, 0.7, YELLOW.darkened(0.1), 12)
-	pedestal.position = Vector3(0, 0.35, 0)
-	n.add_child(pedestal)
-	var flange := Build.cylinder_mesh(0.42, 0.06, STEEL, 12)
+	var post_h := 2.1
+	var flange := Build.box_mesh(Vector3(0.6, 0.06, 0.6), STEEL)
 	flange.position = Vector3(0, 0.03, 0)
 	n.add_child(flange)
-	var slew := Node3D.new()
-	slew.name = "Slew"
-	slew.position = Vector3(0, 0.7, 0)
-	n.add_child(slew)
-	var turret := Build.box_mesh(Vector3(0.6, 0.45, 0.7), YELLOW)
-	turret.position = Vector3(0, 0.22, -0.05)
-	slew.add_child(turret)
-	var seat := Build.box_mesh(Vector3(0.4, 0.08, 0.35), BLACK)
-	seat.position = Vector3(0.45, 0.2, -0.25)
-	slew.add_child(seat)
-	var levers := Build.box_mesh(Vector3(0.12, 0.3, 0.2), STEEL)
-	levers.position = Vector3(0.45, 0.4, 0.0)
-	slew.add_child(levers)
-	var boom := Node3D.new()
+	var post := Build.box_mesh(Vector3(0.24, post_h, 0.24), YELLOW)
+	post.position = Vector3(0, post_h * 0.5, 0)
+	n.add_child(post)
+	var cap := Build.box_mesh(Vector3(0.3, 0.12, 0.3), YELLOW.darkened(0.15))
+	cap.position = Vector3(0, post_h, 0)
+	n.add_child(cap)
+	# the boom, angled up and out over the stern, with a brace under it
+	var root_pt := Vector3(0, post_h, 0.05)
+	var end_pt := Vector3(0, post_h + 0.45, 1.75)
+	var boom := Build.box_mesh(Vector3(0.22, 1.0, 0.2), YELLOW)
+	Build.stretch_between(boom, root_pt, end_pt)
 	boom.name = "Boom"
-	boom.position = Vector3(0, 0.45, 0.15)
-	boom.rotation.x = -0.9
-	slew.add_child(boom)
-	var arm1 := 3.3
-	var a1 := Build.box_mesh(Vector3(0.24, 0.28, arm1), YELLOW)
-	a1.position = Vector3(0, 0, arm1 * 0.5)
-	boom.add_child(a1)
-	var ram := Build.cylinder_mesh(0.06, 1.5, STEEL, 8)
-	ram.rotation.x = PI / 2 - 0.35
-	ram.position = Vector3(0, -0.28, 0.75)
-	boom.add_child(ram)
-	var pin := Build.cylinder_mesh(0.09, 0.34, STEEL, 8)
-	pin.rotation.z = PI / 2
-	boom.add_child(pin)
-	var knuckle := Node3D.new()
-	knuckle.name = "Knuckle"
-	knuckle.position = Vector3(0, 0, arm1)
-	knuckle.rotation.x = 2.85
-	boom.add_child(knuckle)
-	var kpin := Build.cylinder_mesh(0.08, 0.32, STEEL, 8)
-	kpin.rotation.z = PI / 2
-	knuckle.add_child(kpin)
-	var arm2 := 2.9
-	var a2 := Build.box_mesh(Vector3(0.2, 0.22, arm2), YELLOW.lightened(0.05))
-	a2.position = Vector3(0, 0, arm2 * 0.5)
-	knuckle.add_child(a2)
-	var head := Build.box_mesh(Vector3(0.26, 0.2, 0.2), STEEL)
-	head.position = Vector3(0, 0, arm2)
-	knuckle.add_child(head)
+	n.add_child(boom)
+	var brace := Build.box_mesh(Vector3(0.12, 1.0, 0.12), YELLOW.darkened(0.1))
+	Build.stretch_between(brace, Vector3(0, post_h - 0.85, 0.1), root_pt.lerp(end_pt, 0.62) + Vector3(0, -0.1, 0))
+	n.add_child(brace)
+	# the sheave block at the end, and the hook point under it
+	var block := Build.box_mesh(Vector3(0.16, 0.26, 0.22), STEEL)
+	block.position = end_pt + Vector3(0, -0.12, 0.02)
+	n.add_child(block)
+	var sheave := Build.cylinder_mesh(0.1, 0.06, BLACK, 10)
+	sheave.rotation.z = PI / 2
+	sheave.position = end_pt + Vector3(0, -0.08, 0.02)
+	n.add_child(sheave)
+	# the winch: a drum on the post's inboard side with the cable wound on,
+	# its motor beside it, and the cable running from the drum to the sheave
+	var winch_at := Vector3(0, 0.75, -0.32)
+	var frame_col := STEEL.darkened(0.2)
+	for sx in [-1, 1]:
+		var cheek := Build.box_mesh(Vector3(0.05, 0.42, 0.42), frame_col)
+		cheek.position = winch_at + Vector3(sx * 0.24, 0, 0)
+		n.add_child(cheek)
+	var drum := Build.cylinder_mesh(0.14, 0.42, Color(0.3, 0.3, 0.32), 14)
+	drum.rotation.z = PI / 2
+	drum.position = winch_at
+	n.add_child(drum)
+	var wound := Build.cylinder_mesh(0.165, 0.36, Color(0.55, 0.53, 0.48), 14)
+	wound.rotation.z = PI / 2
+	wound.position = winch_at
+	n.add_child(wound)
+	var motor := Build.cylinder_mesh(0.11, 0.24, Color(0.2, 0.35, 0.6), 12)
+	motor.rotation.z = PI / 2
+	motor.position = winch_at + Vector3(0.39, 0, 0)
+	n.add_child(motor)
+	var cable := Build.cylinder_mesh(0.012, 1.0, Color(0.3, 0.3, 0.3), 4)
+	Build.stretch_between(cable, winch_at + Vector3(0, 0.16, 0), root_pt + Vector3(0, 0.15, -0.05))
+	n.add_child(cable)
+	var run := Build.cylinder_mesh(0.012, 1.0, Color(0.3, 0.3, 0.3), 4)
+	Build.stretch_between(run, root_pt + Vector3(0, 0.15, -0.05), end_pt + Vector3(0, 0.02, 0))
+	n.add_child(run)
+	# warning stripes on the post
+	for k in 3:
+		var stripe := Build.box_mesh(Vector3(0.25, 0.06, 0.25), BLACK)
+		stripe.position = Vector3(0, 1.3 + k * 0.16, 0)
+		stripe.rotation.y = 0.0
+		n.add_child(stripe)
 	var tip := Node3D.new()
 	tip.name = "Tip"
-	tip.position = Vector3(0, -0.12, arm2 + 0.05)
-	knuckle.add_child(tip)
-	var sheave := Build.cylinder_mesh(0.07, 0.06, BLACK, 8)
-	sheave.rotation.z = PI / 2
-	tip.add_child(sheave)
+	tip.position = end_pt + Vector3(0, -0.2, 0.02)
+	n.add_child(tip)
 	return n
 
 

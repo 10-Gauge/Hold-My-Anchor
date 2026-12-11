@@ -4730,6 +4730,11 @@ func _update_boat_visual(delta: float) -> void:
 	crane.list_deg = load_list
 	_tide_water.transform = scenery.rock * Transform3D(Basis(), Vector3(0.0, _water_level, -20.0))
 	_wheel.get_node("Wheel").rotation.z = lerpf(_wheel.get_node("Wheel").rotation.z, rudder * 2.6, 1.0 - exp(-4.0 * delta))
+	# the fishing boat's own little wheel on its console turns too
+	if _small_boat != null:
+		var hw := _small_boat.find_child("HelmWheel", true, false) as Node3D
+		if hw != null:
+			hw.rotation.z = lerpf(hw.rotation.z, rudder * 2.6, 1.0 - exp(-4.0 * delta))
 
 
 ## A round dial gauge: E to F, a red band low down, a needle and a readout.
@@ -5685,7 +5690,7 @@ const VESSELS := {
 		"helm": Vector3(0.0, DECK_Y + 0.02, -1.25), "stash": Vector3(0.0, DECK_Y + 0.02, 0.95),
 		"ladder": Vector3(-0.9, DECK_Y, -0.4)},
 	VESSEL_FISHING: {"name": "fishing boat", "half_x": 1.6, "z0": -4.5, "z1": 4.5, "draft": 0.8, "tank": 220.0, "per_m": 0.08,
-		"bell": Vector3(-1.0, DECK_Y + 1.4, 0.6), "wheel": Vector3(0.0, DECK_Y, 2.0),
+		"bell": Vector3(-1.0, DECK_Y + 1.4, 0.6), "wheel": Vector3(0.0, DECK_Y - 0.17, 1.73),
 		"helm": Vector3(0.0, DECK_Y + 0.02, 1.4), "stash": Vector3(0.9, DECK_Y + 0.02, -0.3),
 		"ladder": Vector3(-1.6, DECK_Y, -1.0)},
 }
