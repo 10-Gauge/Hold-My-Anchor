@@ -484,8 +484,9 @@ func _sail_phase() -> void:
 				if not world.docked():
 					_finish(false, "didn't end up at the dock")
 					return
-				if world._stands.size() != Upgrades.TRACKS.size() + 1:
-					_finish(false, "shop has %d stands for %d upgrades plus shells" % [world._stands.size(), Upgrades.TRACKS.size()])
+				# upgrades, the shells crate, then the Town Projects plaques and the storm season sign
+				if world._stands.size() != Upgrades.TRACKS.size() + 1 + Town.count() + 1:
+					_finish(false, "shop has %d stands for %d upgrades, shells and the town board" % [world._stands.size(), Upgrades.TRACKS.size()])
 					return
 				if world.ramp_down:
 					_finish(false, "ramp should be up after sailing")
