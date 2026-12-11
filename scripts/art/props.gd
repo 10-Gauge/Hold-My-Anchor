@@ -60,6 +60,9 @@ static func lifebuoy() -> Node3D:
 
 
 static func rope_coil() -> Node3D:
+	var custom := custom_model("deck_rope")
+	if custom != null:
+		return custom
 	var n := Node3D.new()
 	for i in 3:
 		var loop := Build.torus_mesh(0.18 - i * 0.02, 0.32 - i * 0.03, ROPE, 14)

@@ -1116,22 +1116,32 @@ func _build_deck_clutter(barge: Node3D) -> void:
 		barge.add_child(b)
 		barge.add_child(Build.static_collider(Vector3(0.64, 0.9, 0.64), b.position + Vector3(0, 0.45, 0)))
 	# crates at the bow corners, clear of the crane's turntable
-	for spot in [Vector3(-4.0, 0, -7.0), Vector3(-3.15, 0, -7.1), Vector3(4.0, 0, -7.0)]:
-		var c := Kit.make("medieval/decoration/props/crate_A_big.gltf", 0.8, Kit.WIDTH)
-		c.position = spot + Vector3(0, DECK_Y + 0.06, 0)
-		c.rotation.y = _rng.randf_range(-0.2, 0.2)
+	var crate_spots := [["a", Vector3(-4.0, 0, -7.0)], ["b", Vector3(-3.15, 0, -7.1)], ["c", Vector3(4.0, 0, -7.0)]]
+	for cs: Array in crate_spots:
+		var c := Props.custom_model("deck_crate_" + cs[0])
+		if c == null:
+			c = Kit.make("medieval/decoration/props/crate_A_big.gltf", 0.8, Kit.WIDTH)
+		c.position = cs[1] + Vector3(0, DECK_Y + 0.06, 0)
+		c.rotation.y = _rng.randf_range(-0.1, 0.1)
 		barge.add_child(c)
 		barge.add_child(Build.static_collider(Vector3(0.8, 0.8, 0.8), c.position + Vector3(0, 0.4, 0)))
-	var top := Kit.make("medieval/decoration/props/crate_B_small.gltf", 0.6, Kit.WIDTH)
+	var top := Props.custom_model("deck_crate_small")
+	if top == null:
+		top = Kit.make("medieval/decoration/props/crate_B_small.gltf", 0.6, Kit.WIDTH)
 	top.position = Vector3(-3.6, DECK_Y + 0.86, -7.05)
 	top.rotation.y = 0.4
 	barge.add_child(top)
-	# rope coils, bucket, shovels
+	# mooring ropes, the deck hose by the bow rail, bucket, shovels
 	for spot in [Vector3(4.0, 0, 6.2), Vector3(-4.2, 0, -5.6), Vector3(1.8, 0, -7.2)]:
-		var coil := Props.rope_coil()
+		var coil: Node3D = Props.custom_model("deck_hose") if is_equal_approx(spot.x, 1.8) else null
+		if coil == null:
+			coil = Props.rope_coil()
 		coil.position = spot + Vector3(0, DECK_Y + 0.06, 0)
+		coil.rotation.y = spot.z
 		barge.add_child(coil)
-	var bucket := Kit.make("medieval/decoration/props/bucket_water.gltf", 0.45, Kit.HEIGHT)
+	var bucket := Props.custom_model("deck_bucket")
+	if bucket == null:
+		bucket = Kit.make("medieval/decoration/props/bucket_water.gltf", 0.45, Kit.HEIGHT)
 	bucket.position = Vector3(3.3, DECK_Y + 0.06, 7.3)
 	barge.add_child(bucket)
 	# spare shovels stood in a rack against the starboard rail
@@ -1140,17 +1150,21 @@ func _build_deck_clutter(barge: Node3D) -> void:
 	rack.position = Vector3(hx - 0.35, DECK_Y, 4.7)
 	rack.rotation.y = -PI / 2
 	barge.add_child(rack)
-	var rack_wood := Color(0.42, 0.3, 0.2)
-	var trough := Build.box_mesh(Vector3(1.0, 0.22, 0.3), rack_wood)
-	trough.position = Vector3(0, 0.11, 0)
-	rack.add_child(trough)
-	var bar := Build.box_mesh(Vector3(1.0, 0.08, 0.08), rack_wood)
-	bar.position = Vector3(0, 0.95, 0.08)
-	rack.add_child(bar)
-	for px in [-0.48, 0.48]:
-		var post := Build.box_mesh(Vector3(0.07, 1.0, 0.07), rack_wood.darkened(0.15))
-		post.position = Vector3(px, 0.5, 0.08)
-		rack.add_child(post)
+	var frame := Props.custom_model("deck_rack")
+	if frame != null:
+		rack.add_child(frame)
+	else:
+		var rack_wood := Color(0.42, 0.3, 0.2)
+		var trough := Build.box_mesh(Vector3(1.0, 0.22, 0.3), rack_wood)
+		trough.position = Vector3(0, 0.11, 0)
+		rack.add_child(trough)
+		var bar := Build.box_mesh(Vector3(1.0, 0.08, 0.08), rack_wood)
+		bar.position = Vector3(0, 0.95, 0.08)
+		rack.add_child(bar)
+		for px in [-0.48, 0.48]:
+			var post := Build.box_mesh(Vector3(0.07, 1.0, 0.07), rack_wood.darkened(0.15))
+			post.position = Vector3(px, 0.5, 0.08)
+			rack.add_child(post)
 	for i in 3:
 		var sh := Props.shovel()
 		sh.position = Vector3(-0.3 + i * 0.3, 0.2, 0.0)
@@ -1158,12 +1172,16 @@ func _build_deck_clutter(barge: Node3D) -> void:
 		rack.add_child(sh)
 	# stern lamp posts
 	for sx in [-1, 1]:
-		var pole := Build.cylinder_mesh(0.05, 2.4, Color(0.2, 0.2, 0.2), 6)
-		pole.position = Vector3(sx * (hx - 0.35), DECK_Y + 1.2, hz - 0.35)
+		var foot := Vector3(sx * (hx - 0.35), DECK_Y, hz - 0.35)
+		var pole := Props.custom_model("deck_lamp")
+		if pole == null:
+			pole = Build.cylinder_mesh(0.05, 2.4, Color(0.2, 0.2, 0.2), 6)
+			pole.position.y = 1.2
+		pole.position += foot
 		barge.add_child(pole)
 		var bulb := Build.sphere_mesh(0.14, Color(1, 0.85, 0.5), 8)
 		bulb.material_override = Build.emissive(Color(1.0, 0.8, 0.45), 4.0)
-		bulb.position = pole.position + Vector3(0, 1.25, 0)
+		bulb.position = foot + Vector3(0, 2.45, 0)
 		barge.add_child(bulb)
 		var light := OmniLight3D.new()
 		light.light_color = Color(1.0, 0.8, 0.5)
