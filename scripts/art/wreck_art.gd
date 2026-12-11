@@ -21,6 +21,20 @@ const BULKHEADS := [-22.5, -10.5, 5.5, 19.0]
 ## hatch openings on deck and tween deck: [x from, x to], all 6 m wide
 const HATCHES := [[-7.0, 2.0], [8.5, 16.0]]
 const HATCH_HALF := 3.0
+## every stair aboard: [from, to, width]. Decks leave a well over each.
+const STAIRS := [
+	[Vector3(-9.4, TT, -3.9), Vector3(-5.0, TW, -3.9), 1.0],  # number 2 hold, up to the tween deck
+	[Vector3(4.4, TW, 3.9), Vector3(-0.6, DECK, 3.9), 1.0],  # and on up to the main deck
+	[Vector3(6.6, TT, -3.9), Vector3(11.0, TW, -3.9), 1.0],  # number 1 hold
+	[Vector3(17.9, TW, 3.9), Vector3(13.5, DECK, 3.9), 1.0],
+	[Vector3(-11.6, 1.6, -2.15), Vector3(-15.6, TW, -2.15), 0.9],  # engine room floor to the platforms
+	[Vector3(-21.8, TW, 3.3), Vector3(-17.6, DECK, 3.3), 0.9],  # platforms up into the deckhouse
+	[Vector3(-10.2, DECK, 4.45), Vector3(-14.6, 10.8, 4.45), 0.9],  # outside, main deck to the boat deck
+	[Vector3(-12.2, 10.8, -4.3), Vector3(-16.4, 13.6, -4.3), 0.9],  # boat deck to the bridge
+	[Vector3(17.6, TW, 1.4), Vector3(19.4, 5.2, 1.4), 1.0],  # tween deck through into the fo'c'sle
+	[Vector3(24.0, 5.2, -1.5), Vector3(22.0, DECK, -1.5), 0.9],  # fo'c'sle companionway
+]
+
 ## the shell hole, port side: x and y (ship space)
 const BREACH := Rect2(-7.5, 1.6, 7.0, 4.6)
 
@@ -68,6 +82,8 @@ static func calloway(root: Node3D) -> void:
 	ship.add_child(body)
 	_hull(ship, body)
 	_decks(ship, body)
+	for st: Array in STAIRS:
+		stair(ship, body, st[0], st[1], float(st[2]))
 	_bulkheads(ship, body)
 	_hold_stairs(ship, body)
 	_engine_room(ship, body)
@@ -158,44 +174,71 @@ static func _name_label(text: String, px: float) -> Label3D:
 # --- Decks ----------------------------------------------------------------------------
 
 ## A deck at `y` from x0 to x1, plated in 1.5 m strips across the hull, leaving
-## the hatches open (if `hatches`) and the odd strip rusted through.
-static func _deck(ship: Node3D, body: StaticBody3D, y: float, x0: float, x1: float, hatches: bool, inset: float, mat: String, rot_seed: int) -> void:
+## the hatches open (if `hatches`), openings over stairs (`cuts`: rects of
+## x, z) and the odd strip rusted through.
+static func _deck(ship: Node3D, body: StaticBody3D, y: float, x0: float, x1: float, hatches: bool, inset: float, mat: String, rot_seed: int, cuts: Array = []) -> void:
 	var x := x0
 	var step := 1.5
 	while x < x1 - 0.01:
 		var xe := minf(x + step, x1)
 		var xm := (x + xe) * 0.5
 		var half := minf(beam(x), beam(xe)) - inset
-		var in_hatch := false
+		if half <= 0.2:
+			x = xe
+			continue
+		# the spans across that stay plated
+		var holes: Array = []
 		if hatches:
 			for h: Array in HATCHES:
 				if xm > float(h[0]) and xm < float(h[1]):
-					in_hatch = true
-		var holed := rot_seed > 0 and absf(sin(xm * 7.13 + rot_seed)) > 0.93
-		if half > 0.2:
-			if in_hatch:
-				for s in [-1.0, 1.0]:
-					var w := half - HATCH_HALF
-					if w > 0.1:
-						AreaArt.block(ship, Vector3(xe - x, 0.12, w), Transform3D(Basis(), Vector3(xm, y - 0.06, s * (HATCH_HALF + w * 0.5))), _mat(mat), body)
-			elif holed:
-				# a rusted-out plate: keep the sides
-				for s in [-1.0, 1.0]:
-					AreaArt.block(ship, Vector3(xe - x, 0.12, half * 0.5), Transform3D(Basis(), Vector3(xm, y - 0.06, s * half * 0.75)), _mat(mat), body)
-			else:
-				AreaArt.block(ship, Vector3(xe - x, 0.12, half * 2.0), Transform3D(Basis(), Vector3(xm, y - 0.06, 0)), _mat(mat), body)
+					holes.append(Vector2(-HATCH_HALF, HATCH_HALF))
+		for c: Rect2 in cuts:
+			if xe > c.position.x and x < c.end.x:
+				holes.append(Vector2(c.position.y, c.end.y))
+		if rot_seed > 0 and absf(sin(xm * 7.13 + rot_seed)) > 0.93:
+			holes.append(Vector2(-half * 0.5, half * 0.5))  # rusted through
+		holes.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
+		var z := -half
+		for hole: Vector2 in holes:
+			if hole.x > z + 0.05:
+				_plate(ship, body, x, xe, z, minf(hole.x, half), y, mat)
+			z = maxf(z, hole.y)
+		if half > z + 0.05:
+			_plate(ship, body, x, xe, z, half, y, mat)
 		x = xe
+
+
+## Wells for every stair that comes up to a deck at height `y`.
+static func _wells(y: float) -> Array:
+	var out: Array = []
+	for st: Array in STAIRS:
+		var b: Vector3 = st[1]
+		var a: Vector3 = st[0]
+		if absf(maxf(a.y, b.y) - y) < 0.05:
+			out.append(_well(a, b, float(st[2])))
+	return out
+
+
+static func _plate(ship: Node3D, body: StaticBody3D, x0: float, x1: float, z0: float, z1: float, y: float, mat: String) -> void:
+	AreaArt.block(ship, Vector3(x1 - x0, 0.12, z1 - z0), Transform3D(Basis(), Vector3((x0 + x1) * 0.5, y - 0.06, (z0 + z1) * 0.5)), _mat(mat), body)
+
+
+## The opening a deck needs over a stair climbing from `a` to `b` (along x).
+static func _well(a: Vector3, b: Vector3, w: float) -> Rect2:
+	var xa := minf(a.x, b.x) - 0.2
+	var xb := maxf(a.x, b.x) + 0.2
+	return Rect2(xa, a.z - w * 0.5 - 0.1, xb - xa, w + 0.2)
 
 
 static func _decks(ship: Node3D, body: StaticBody3D) -> void:
 	# main deck, end to end, hatches open (their covers long gone)
-	_deck(ship, body, DECK, -L * 0.5 + 0.2, 19.0, true, 0.05, "deck", 3)
+	_deck(ship, body, DECK, -L * 0.5 + 0.2, 19.0, true, 0.05, "deck", 3, _wells(DECK))
 	# hold floors and the tween decks: tween decks only round the hatch
 	# opening, so you can see and swim straight down
 	_deck(ship, body, TT, -10.5, 5.5, false, 0.6, "plate", 0)
 	_deck(ship, body, TT, 5.5, 19.0, false, 0.6, "plate", 0)
-	_deck(ship, body, TW, -10.5, 5.5, true, 0.05, "plate", 0)
-	_deck(ship, body, TW, 5.5, 19.0, true, 0.05, "plate", 0)
+	_deck(ship, body, TW, -10.5, 5.5, true, 0.05, "plate", 0, _wells(TW))
+	_deck(ship, body, TW, 5.5, 19.0, true, 0.05, "plate", 0, _wells(TW))
 	# hatch coamings on the main deck
 	for h: Array in HATCHES:
 		var xa: float = h[0]
@@ -221,7 +264,7 @@ static func _bulkheads(ship: Node3D, body: StaticBody3D) -> void:
 			doors.append([TT, 1.6 if i != 0 else 2.0])
 		doors.append([TW, 1.4])
 		if i == 3:
-			doors = [[5.2, 1.4]]
+			doors = [[TW, 1.4]]
 		_bulkhead(ship, body, x, half, doors)
 
 
@@ -293,12 +336,7 @@ static func stair(ship: Node3D, body: StaticBody3D, a: Vector3, b: Vector3, w: f
 ## starboard side, another from the tween deck to the main deck to port.
 static func _hold_stairs(ship: Node3D, body: StaticBody3D) -> void:
 	for h: Array in [[-10.0, 5.0], [6.0, 18.5]]:
-		var xa: float = h[0]
 		var xb: float = h[1]
-		var zs := -(HATCH_HALF + 0.9)
-		var zp := HATCH_HALF + 0.9
-		stair(ship, body, Vector3(xa + 0.6, TT, zs), Vector3(xa + 5.0, TW, zs), 1.0)
-		stair(ship, body, Vector3(xb - 0.6, TW, zp), Vector3(xb - 5.0, DECK, zp), 1.0)
 		# hold ladders up the bulkhead as well, for the look of it
 		var lx := xb - 0.2
 		for s in [-0.25, 0.25]:
@@ -321,8 +359,6 @@ static func _engine_room(ship: Node3D, body: StaticBody3D) -> void:
 		ship.add_child(ArtKit.tube(PackedVector3Array([Vector3(x0 + 0.2, TW + 1.0, s * 2.6), Vector3(x1 - 1.6, TW + 1.0, s * 2.6)]), PackedFloat32Array([0.025, 0.025]), _mat("plate"), 4))
 	AreaArt.block(ship, Vector3(1.4, 0.08, 5.2), Transform3D(Basis(), Vector3(x1 - 0.8, TW - 0.04, 0)), _mat("tread"), body)
 	# stairs: floor to starboard platform, port platform to the main deck
-	stair(ship, body, Vector3(-11.6, floor_y, -1.9), Vector3(-15.6, TW, -1.9), 0.9)
-	stair(ship, body, Vector3(-21.8, TW, 3.6), Vector3(-17.6, DECK, 3.6), 0.9)
 	# the engine: bedplate, three cylinders on columns, crankcase
 	var eng := Node3D.new()
 	eng.position = Vector3(-18.3, floor_y, 0)
@@ -371,9 +407,9 @@ static func _engine_room(ship: Node3D, body: StaticBody3D) -> void:
 ## Doorways at both ends of each tier; stairs up the outside.
 static func _deckhouse(ship: Node3D, body: StaticBody3D) -> void:
 	_room(ship, body, -23.0, -11.0, 3.9, LV[0], LV[1] - LV[0], [[-11.0, 0.0], [-23.0, 1.6], [-17.0, 3.9]], true)
-	_deck(ship, body, LV[1], -24.5, -10.6, false, -0.0, "deck", 5)
+	_deck(ship, body, LV[1], -24.5, -10.6, false, -0.0, "deck", 5, _wells(LV[1]))
 	_room(ship, body, -23.0, -12.0, 3.6, LV[1], LV[2] - LV[1], [[-12.0, -1.0], [-23.0, -1.6], [-18.5, 3.6], [-15.5, -3.6]], false)
-	_deck(ship, body, LV[2], -24.0, -11.4, false, -0.3, "deck", 9)
+	_deck(ship, body, LV[2], -24.0, -11.4, false, -0.3, "deck", 9, _wells(LV[2]))
 	_room(ship, body, -21.0, -14.0, 3.2, LV[2], LV[3] - LV[2], [[-21.0, 0.0], [-17.5, -3.2]], true)
 	AreaArt.block(ship, Vector3(7.6, 0.16, 7.0), Transform3D(Basis(), Vector3(-17.5, LV[3] + 0.08, 0)), _mat("house"), body)
 	# rails round the boat deck and bridge wings
@@ -385,8 +421,6 @@ static func _deckhouse(ship: Node3D, body: StaticBody3D) -> void:
 				var x := -24.0 + k * 1.6
 				ship.add_child(ArtKit.tube(PackedVector3Array([Vector3(x, lv, z), Vector3(x, lv + 1.0, z)]), PackedFloat32Array([0.02, 0.02]), _mat("plate"), 4))
 	# outside stairs: main deck to boat deck to port, boat deck to bridge to starboard
-	stair(ship, body, Vector3(-10.2, DECK, 4.45), Vector3(-14.6, LV[1], 4.45), 0.9)
-	stair(ship, body, Vector3(-12.2, LV[1], -4.3), Vector3(-16.4, LV[2], -4.3), 0.9)
 	# the wheelhouse fittings: wheel, binnacle, telegraph, chart table
 	var wheel := Node3D.new()
 	wheel.position = Vector3(-15.0, LV[2] + 1.2, 0)
@@ -506,16 +540,10 @@ static func _room(ship: Node3D, body: StaticBody3D, x0: float, x1: float, half: 
 ## companionway from the deck; the windlass and the bitts up top.
 static func _forecastle(ship: Node3D, body: StaticBody3D) -> void:
 	var fy := 5.2
-	_deck(ship, body, fy, 19.0, 26.0, false, 0.35, "deck", 0)
+	_deck(ship, body, fy, 19.0, 26.0, false, 0.35, "deck", 0, _wells(fy))
 	# the step up from the tween deck to the fo'c'sle floor
-	stair(ship, body, Vector3(17.6, TW, 1.4), Vector3(19.4, fy, 1.4), 1.0)
 	# main deck over it (with the companionway hatch), raised bulwark
-	_deck(ship, body, DECK, 19.0, 22.0, false, 0.05, "deck", 0)
-	_deck(ship, body, DECK, 24.0, 27.6, false, 0.05, "deck", 0)
-	for s in [-1.0, 1.0]:
-		AreaArt.block(ship, Vector3(2.0, DECK, 0.1), Transform3D(Basis(), Vector3(23.0, DECK * 0.5 + 2.6, s * (beam(23.0) - 0.1))), _mat("plate"))
-	AreaArt.block(ship, Vector3(2.0, 0.12, beam(23.0) * 2.0 - 2.2), Transform3D(Basis(), Vector3(23.0, DECK - 0.06, 0)), _mat("deck"), body)
-	stair(ship, body, Vector3(24.0, fy, -1.5), Vector3(22.0, DECK, -1.5), 0.9)
+	_deck(ship, body, DECK, 19.0, 27.6, false, 0.05, "deck", 0, _wells(DECK))
 	# bunks and a table below
 	for k in 2:
 		for s in [-1.0, 1.0]:

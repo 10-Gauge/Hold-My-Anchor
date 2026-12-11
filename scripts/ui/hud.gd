@@ -512,6 +512,16 @@ func set_left(finds_left: int, big_left: int, low_tide: bool) -> void:
 	])
 
 
+## Out at an island or a dive spot there's no tide to work: the banner names
+## the place instead.
+func set_place(place: String, island: bool) -> void:
+	_tide_title.text = place.to_upper()
+	_tide_time.text = "Go ashore and explore" if island else "Over the side and dive"
+	_tide_time.add_theme_font_size_override("font_size", 20)
+	_tide_bar.value = 100
+	_tide_time.modulate = Color.WHITE
+
+
 func set_tide(state: String, time_left: float, total: float) -> void:
 	match state:
 		"high":

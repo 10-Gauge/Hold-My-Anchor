@@ -32,6 +32,16 @@ static func build(id: int, root: Node3D) -> void:
 		10: WreckArt.calloway(root)
 		11: SeafloorArt.trench(root)
 		12: SeafloorArt.reef(root)
+	# torches, braziers and lamps by the dozen: none of them casts shadows, and
+	# they fade out at a distance
+	for lamp in root.find_children("*", "Light3D", true, false):
+		var l := lamp as Light3D
+		l.set_meta("no_shadow", true)
+		l.shadow_enabled = false
+		l.distance_fade_enabled = true
+		l.distance_fade_begin = 70.0
+		l.distance_fade_length = 20.0
+		l.light_volumetric_fog_energy = 0.0
 
 
 # --- The ground -----------------------------------------------------------------------

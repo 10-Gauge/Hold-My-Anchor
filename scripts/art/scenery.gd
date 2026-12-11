@@ -242,6 +242,8 @@ func _apply_detail() -> void:
 		return
 	var d := Settings.detail_level()
 	for lamp in _site_root.find_children("*", "Light3D", true, false):
+		if lamp.has_meta("no_shadow"):
+			continue
 		(lamp as Light3D).shadow_enabled = int(Settings.get_value("graphics", "shadows")) >= Settings.Shadows.MAX
 	# clutter's dropped past this many times its own size
 	var reach: float = [40.0, 65.0, 110.0, 220.0, 0.0][d]

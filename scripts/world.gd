@@ -5573,7 +5573,10 @@ func _update_hud() -> void:
 	if _shop != null and is_instance_valid(_shop) and money != _shop_money:
 		_shop_money = money
 		_shop.refresh(money, upgrades)
-	hud.set_tide(tide_state, tide_time_left, tide_total)
+	if at_area():
+		hud.set_place(Sites.site_name(site), Sites.kind(site) == "island")
+	else:
+		hud.set_tide(tide_state, tide_time_left, tide_total)
 	hud.set_bag(my_bag_count, bag_capacity(), my_bag_worth)
 	var big := 0
 	for sv in salvage:
