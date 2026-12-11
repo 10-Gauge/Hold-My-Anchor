@@ -105,6 +105,9 @@ func _ready() -> void:
 	_build_gulls()
 	_build_marks()
 	_build_far_shores()
+	var places := SeaPlaces.new()
+	places.scenery = self
+	world_root.add_child(places)
 	if site < 0:
 		build_site(0)
 	Settings.changed.connect(_apply_quality)

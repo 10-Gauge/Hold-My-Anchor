@@ -77,6 +77,18 @@ func _physics_process(delta: float) -> void:
 					_finish(false, "never hit the quay")
 					return
 				_log("stopped by the quay, bow %.1f m off it" % [SceneryScript.QUAY_EDGE - bow_x])
+				_start_island()
+		"island":
+			_hold_course()
+			var isle: Dictionary = SeaPlaces.footprints()[0]
+			var gap: float = world.boat_pos.distance_to(isle["center"]) - float(isle["radius"])
+			if gap < 0.0:
+				_finish(false, "sailed onto %s" % isle["name"])
+			elif _phase_t > 14.0:
+				if _impacts.is_empty():
+					_finish(false, "never hit %s" % isle["name"])
+					return
+				_log("ran up on %s, her middle %.1f m off its edge" % [isle["name"], gap])
 				_start_engine()
 		"engine":
 			_hold_course()
@@ -140,6 +152,12 @@ func _start_buoy() -> void:
 func _start_quay() -> void:
 	_set_off(Sites.sea_pos(Sites.DOCK) + Vector2(-14.0, -8.0), PI / 2.0)
 	_goto("quay")
+
+
+func _start_island() -> void:
+	var isle: Dictionary = SeaPlaces.footprints()[0]
+	_set_off(isle["center"] + Vector2(0.0, -float(isle["radius"]) - 40.0), 0.0)
+	_goto("island")
 
 
 func _start_engine() -> void:

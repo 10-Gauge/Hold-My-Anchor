@@ -12,7 +12,9 @@ const SWIM_DEPTH := 1.25
 const SWIM_SPEED := 2.6
 const LADDER_SPEED := 1.8
 ## seconds of air with your head under
-const BREATH_SECONDS := 15.0
+const BREATH_SECONDS := 40.0  # long enough to reach a wreck's hold and the trench floor
+const DIVE_SPEED := 4.2  # kicking down hard, faster than paddling along the top
+const SURFACE_SPEED := 5.0  # out of air: straight up
 const SEND_RATE := 20.0
 const DIG_REACH := 3.6
 const SIGNALS := ["UP!", "DOWN!", "LEFT!", "RIGHT!", "STOP!", "WIGGLE IT!"]
@@ -25,6 +27,7 @@ var character := -1  # index into Crew.CHARACTERS, -1 until they've picked
 var look: Dictionary = {}  # what they're wearing from the sea chest
 
 var camera: Camera3D
+var _under: Underwater
 var _head: Node3D
 var _pitch := 0.0
 var _send_accum := 0.0
@@ -173,6 +176,8 @@ func _ready() -> void:
 		add_child(_head)
 		_head.add_child(camera)
 		camera.make_current()
+		_under = Underwater.new()
+		camera.add_child(_under)
 		Settings.changed.connect(func() -> void: camera.fov = Settings.fov())
 		_name_label.visible = false
 		_build_view()
@@ -196,6 +201,8 @@ func _build_view() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if _under != null and world != null:
+		_under.follow_eye(world, camera.global_position)
 	_animate(delta)
 	_animate_view(delta)
 	_footsteps()
@@ -782,10 +789,18 @@ func _swim(delta: float, active: bool, _depth: float) -> void:
 	var want := flat * SWIM_SPEED
 	if diving:
 		# head down the way you're facing
-		want = look.normalized() * SWIM_SPEED * maxf(-input_dir.y, 0.6)
+		want = look.normalized() * DIVE_SPEED * maxf(-input_dir.y, 0.6)
 		want.y = minf(want.y, -0.8)
+	elif not _gasping and global_position.y + EYE_HEIGHT < level - 1.0:
+		# under but not kicking down: swim the way you look, so you can follow
+		# a wreck's ramp or a trench wall, and drift gently up when you stop
+		want = look.normalized() * SWIM_SPEED * -input_dir.y + global_basis.x * input_dir.x * SWIM_SPEED
+		if active and Input.is_action_pressed("jump"):
+			want.y = maxf(want.y, 2.5)
+		elif input_dir == Vector2.ZERO:
+			want.y = 0.35
 	var float_y := level - SWIM_DEPTH
-	if not diving:
+	if not diving and global_position.y + EYE_HEIGHT >= level - 1.0:
 		# bob up to tread water at the surface
 		var up := clampf((float_y - global_position.y) * 3.0, -2.0, 3.5)
 		if active and Input.is_action_pressed("jump"):
@@ -805,7 +820,7 @@ func _swim(delta: float, active: bool, _depth: float) -> void:
 		if breath > 0.4:
 			_gasping = false
 	if _gasping:
-		velocity.y = maxf(velocity.y, 3.0)
+		velocity.y = maxf(velocity.y, SURFACE_SPEED)
 
 
 ## Splashes and rings of foam round anyone in the water. Runs on every machine

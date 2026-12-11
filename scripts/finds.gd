@@ -90,19 +90,6 @@ var _t := 0.0
 
 func _process(delta: float) -> void:
 	_t += delta
-	for i in _items.size():
-		var n := _items[i]
-		if n != null and n.visible:
-			var tier := tier_of(i)
-			# now and then the sun catches it; the good stuff twinkles constantly
-			var tw := maxf(0.0, sin(_t * (1.3 + tier) + i * 1.7)) ** (12 - tier * 3)
-			(n.get_child(1) as Node3D).scale = Vector3.ONE * (tw * (1.4 + tier * 0.6) + (0.4 if tier >= 2 else 0.0))
-			if n.get_child_count() > 2:
-				# light beam: breathes in and out, and the holder bobs a touch
-				var beam := n.get_child(2) as Node3D
-				beam.scale = Vector3(1.0 + sin(_t * 3.0 + i) * 0.15, 1.0, 1.0 + sin(_t * 3.0 + i) * 0.15)
-				beam.rotation.y += delta * 0.6
-				(n.get_child(0) as Node3D).position.y = 0.05 + sin(_t * 2.0 + i) * 0.03
 
 
 func tier_of(index: int) -> int:
@@ -188,10 +175,7 @@ func _place(kind_index: int, pos: Vector3, depth: float, rng: RandomNumberGenera
 	holder.scale = Vector3.ONE * 1.5
 	holder.add_child(model(str(KINDS[kind_index][3])))
 	node.add_child(holder)
-	var tier := tier_of_value(int(KINDS[kind_index][1]))
-	node.add_child(_glint(tier))
-	if tier >= 2:
-		node.add_child(_beam(tier))
+	# nothing marks it: rare or not, it's found by looking
 	add_child(node)
 	_items.append(node)
 	_info.append(kind_index)
@@ -316,59 +300,6 @@ func _blocked(p: Vector3) -> bool:
 	if p.x > 4.5 and p.x < 12.5 and absf(p.z) < 2.5:
 		return true
 	return false
-
-
-func _glint(tier: int = 0) -> MeshInstance3D:
-	# a little twinkle above each find so they catch your eye across the mud
-	var col: Color = TIER_COLORS[tier]
-	var g := Build.sphere_mesh(0.035 + tier * 0.012, col, 6)
-	g.material_override = Build.emissive(col, 4.0 + tier * 2.0)
-	g.position.y = 0.16 + tier * 0.04
-	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return g
-
-
-## A tall soft column of light so rare finds can be spotted across the flats.
-func _beam(tier: int) -> Node3D:
-	var col: Color = TIER_COLORS[tier]
-	var root := Node3D.new()
-	var height := 6.0 if tier == 2 else 11.0
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.albedo_color = Color(col.r, col.g, col.b, 0.22 if tier == 2 else 0.32)
-	mat.no_depth_test = false
-	for k in 2:
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.02
-		cm.bottom_radius = 0.16 + k * 0.14
-		cm.height = height
-		cm.radial_segments = 10
-		cm.cap_top = false
-		cm.cap_bottom = false
-		var mi := MeshInstance3D.new()
-		mi.mesh = cm
-		mi.material_override = mat
-		mi.position.y = height * 0.5
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(mi)
-	if tier == 3:
-		var sparks := CPUParticles3D.new()
-		sparks.amount = 14
-		sparks.lifetime = 1.6
-		sparks.mesh = Build.sphere_mesh(0.03, col, 4).mesh
-		sparks.material_override = Build.emissive(col, 5.0)
-		sparks.direction = Vector3.UP
-		sparks.spread = 25.0
-		sparks.gravity = Vector3(0, 0.6, 0)
-		sparks.initial_velocity_min = 0.6
-		sparks.initial_velocity_max = 1.4
-		sparks.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-		sparks.emission_sphere_radius = 0.25
-		root.add_child(sparks)
-	return root
 
 
 ## The little model for one kind of find. Also used for the pile in the finds
