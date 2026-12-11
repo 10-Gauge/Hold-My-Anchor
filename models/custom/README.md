@@ -11,6 +11,7 @@ the pieces that move.
 | ships_safe | centre | door -z | 1.0 x 1.1 x 1.0 |
 | vending | centre | -z | |
 | piano | centre | keys -z | |
+| hatchback | centre of its 1.8 x 1.3 x 4.1 box | bonnet -z | Salvage: the Minnow 1100, rust, weed and barnacles built in, one headlamp smashed, one mirror gone, front tyre flat. One mesh, dark glass, 35,600 triangles |
 | bus | centre | -z, door +x | |
 | trawler_wheelhouse | centre | bow windows -z | hollow; ships_wheel fits at (0, -0.75, -0.5), scale 0.9 |
 | rowboat | keel, y = 0 | bow +z | |
