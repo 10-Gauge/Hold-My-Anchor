@@ -389,7 +389,7 @@ func _near_play_area(p: Vector3, margin: float) -> bool:
 var _custom_barge := false
 var _name_labels: Array[Label3D] = []
 var _barge_name := "The Optimist"
-const HOUSE_NAME_Y := 2.32  # over the wheelhouse's front windows
+const HOUSE_NAME_Y := 2.68  # standing along the front of the wheelhouse roof
 
 
 ## The finished hull (with its tyres, rails and name) and plank deck panels in
@@ -540,39 +540,55 @@ func _build_barge() -> void:
 	_build_bunting(barge)
 	_build_deck_clutter(barge)
 
-	var name_label := Label3D.new()
-	name_label.text = "THE OPTIMIST"
-	name_label.font_size = 110
-	name_label.outline_size = 0
-	name_label.pixel_size = 0.008
-	name_label.position = Vector3(0, 1.1, -hz - 0.33)
-	name_label.rotation.y = PI
-	name_label.modulate = Color(0.95, 0.9, 0.78)
+	var name_label := _name_label(6.6, 0.5)
+	if _custom_barge:
+		# on the blank board across the stern, which leans out with the plates
+		var lean := atan(0.55 / 2.33)
+		name_label.rotation = Vector3(lean, PI, 0)
+		name_label.position = Vector3(0, 1.31, -hz - 0.131) + name_label.basis.z * 0.023
+	else:
+		name_label.rotation.y = PI
+		name_label.position = Vector3(0, 1.1, -hz - 0.33)
+		var port_label := Label3D.new()
+		port_label.text = "SALTMERE HARBOUR"
+		port_label.font_size = 48
+		port_label.outline_size = 0
+		port_label.pixel_size = 0.008
+		port_label.position = Vector3(0, 0.55, -hz - 0.25)
+		port_label.rotation.y = PI
+		port_label.modulate = Color(0.95, 0.9, 0.78)
+		barge.add_child(port_label)
 	barge.add_child(name_label)
-	_name_labels.append(name_label)
-	var port_label := Label3D.new()
-	port_label.text = "SALTMERE HARBOUR"
-	port_label.font_size = 48
-	port_label.outline_size = 0
-	port_label.pixel_size = 0.008
-	port_label.position = Vector3(0, 0.55, -hz - 0.25)
-	port_label.rotation.y = PI
-	port_label.modulate = Color(0.95, 0.9, 0.78)
-	barge.add_child(port_label)
-	# and on a board over the wheelhouse's front windows
-	var board := Label3D.new()
-	board.text = "THE OPTIMIST"
-	board.font_size = 64
-	board.outline_size = 10
-	board.outline_modulate = Color(0.12, 0.2, 0.28)
-	board.pixel_size = 0.005
-	board.width = 600.0
-	board.position = HOUSE_CENTER + Vector3(0, HOUSE_NAME_Y, HOUSE_HALF.y + 0.27)
-	board.modulate = Color(0.98, 0.94, 0.82)
-	board.double_sided = false
+	# and on a board stood up along the front edge of the wheelhouse roof
+	var board := Node3D.new()
+	board.position = HOUSE_CENTER + Vector3(0, HOUSE_NAME_Y, HOUSE_HALF.y + 0.25)
 	barge.add_child(board)
-	_name_labels.append(board)
+	board.add_child(Build.box_mesh(Vector3(3.0, 0.4, 0.04), Color(0.9, 0.85, 0.73)))
+	var face := Build.box_mesh(Vector3(2.92, 0.32, 0.05), Color(0.07, 0.14, 0.22))
+	face.position.z = 0.002
+	board.add_child(face)
+	for x: float in [-1.2, 0.0, 1.2]:
+		var stay := Build.box_mesh(Vector3(0.05, 0.5, 0.03), Color(0.32, 0.31, 0.3))
+		stay.position = Vector3(x, -0.05, -0.034)
+		board.add_child(stay)
+	var house_label := _name_label(2.76, 0.26)
+	house_label.position.z = 0.034
+	board.add_child(house_label)
 	set_barge_name(_barge_name)
+
+
+## Lettering for the barge's name, kept inside a space so wide and so high.
+func _name_label(wide: float, high: float) -> Label3D:
+	var l := Label3D.new()
+	l.font = UIKit.heading_font()
+	l.font_size = 96
+	l.outline_size = 0
+	l.modulate = Color(0.95, 0.9, 0.78)
+	l.double_sided = false
+	l.shaded = true
+	l.set_meta("room", Vector2(wide, high))
+	_name_labels.append(l)
+	return l
 
 
 ## Paints the crew's name for the barge on the stern and the wheelhouse.
@@ -583,9 +599,10 @@ func set_barge_name(barge_name: String) -> void:
 	for l in _name_labels:
 		if is_instance_valid(l):
 			l.text = _barge_name.to_upper()
-			# long names shrink to fit the stern
-			var big := 110 if l == _name_labels[0] else 64
-			l.font_size = int(big * clampf(14.0 / maxf(_barge_name.length(), 1.0), 0.45, 1.0))
+			# as big as there's room for: long names come out smaller
+			var room: Vector2 = l.get_meta("room")
+			var inked := l.font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size)
+			l.pixel_size = minf(room.x / maxf(inked.x, 1.0), room.y / (l.font_size * 0.72))
 
 
 ## Lengthens the barge by `extra` metres with a new bow section (0 takes it
@@ -1038,7 +1055,7 @@ func _build_wheelhouse(barge: Node3D) -> void:
 	house.add_child(flag)
 	_flags.append(flag)
 	var horn := Build.cylinder_mesh(0.06, 0.4, Color(0.75, 0.6, 0.3), 8, 0.15)
-	horn.position = Vector3(0.4, WALL_H + 0.35, hz + 0.2)
+	horn.position = Vector3(0.4, WALL_H + 0.68, hz + 0.2)
 	horn.rotation.x = PI / 2
 	house.add_child(horn)
 	# lifebuoys on the outside
