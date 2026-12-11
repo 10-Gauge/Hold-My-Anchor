@@ -4183,40 +4183,45 @@ static func bearing_deg(dir: Vector2) -> int:
 	return int(round(fposmod(rad_to_deg(atan2(dir.x, -dir.y)), 360.0)))
 
 
-func helm_readout() -> String:
-	var lines := PackedStringArray([
-		"HELM      [A] [D] steer     [W] [S] engine telegraph     [X] drop anchor",
-		"[M] sea chart     [E] let go of the wheel",
-	])
+## What the helm card shows (see HUD.set_helm): kept short, one thing a line.
+func helm_state() -> Dictionary:
 	var heading := bearing_deg(Vector2(sin(_vis_yaw), cos(_vis_yaw)))
 	var knots := absf(boat_speed) * 1.944
 	var telegraph: String = THROTTLE_NAMES[throttle + 1]
 	if fuel <= 0.0 and sailing():
 		telegraph = "TARP SAIL" if throttle > 0 else "BECALMED"
-	lines.append("%s    %.0f knots    heading %03d°    fuel %d / %d L" % [telegraph, knots, heading, int(fuel), int(fuel_max())])
+	var info := PackedStringArray()
+	var fuel_line := "Fuel %d / %d L" % [int(fuel), int(fuel_max())]
 	if sea_amp() > 0.02:
-		lines.append("Sea: %s, %.1f m swell" % [sea_name(), sea_amp() * 2.0])
+		fuel_line += "   ·   %s, %.1f m swell" % [sea_name(), sea_amp() * 2.0]
+	info.append(fuel_line)
+	var state := {
+		"order": telegraph,
+		"speed": "%.0f kn   %03d°" % [knots, heading],
+		"info": info,
+		"keys": "[A][D] steer [W][S] speed [X] anchor [M] chart [F] view [E] leave",
+	}
 	if fuel <= 0.0 and sailing():
-		lines.append("OUT OF FUEL: [W] to keep sailing slowly, or [R] radio the tug (%s)" % UIKit.cash(tow_fee()))
+		state["alert"] = "Out of fuel: [W] sail slowly or [R] call the tug (%s)" % UIKit.cash(tow_fee())
 	if not sailing():
 		var why := sail_block_reason()
-		lines.append(why if not why.is_empty() else "Moored at %s. Ring her up with [W] to cast off." % Sites.site_name(site))
-		return "\n".join(lines)
+		state["course"] = why if not why.is_empty() else "Moored at %s. [W] to cast off." % Sites.site_name(site)
+		return state
 	if moor_t >= 0.0:
-		lines.append("Dropping anchor...")
-		return "\n".join(lines)
+		state["course"] = "Dropping anchor..."
+		return state
 	var target := course_to if course_to >= 0 else Sites.nearest(_vis_pos)
 	var to := Sites.sea_pos(target) - _vis_pos
 	var dist := int(to.length())
 	var rel := wrapi(bearing_deg(to) - heading, -180, 180)
-	var steer := "dead ahead" if absi(rel) < 8 else ("%d° to starboard" % rel if rel > 0 else "%d° to port" % -rel)
-	var mark := "Course" if course_to >= 0 else "Nearest"
-	lines.append("%s: %s, %d m, %s" % [mark, Sites.site_name(target), dist, steer])
+	var steer := "dead ahead" if absi(rel) < 8 else ("%d° stbd" % rel if rel > 0 else "%d° port" % -rel)
+	var mark := "To" if course_to >= 0 else "Nearest:"
+	state["course"] = "%s %s  ·  %d m  ·  %s" % [mark, Sites.site_name(target), dist, steer]
 	if dist <= Sites.ANCHOR_RADIUS:
-		lines.append("Over the anchorage! %s" % ("[X] Drop anchor" if absf(boat_speed) <= ANCHOR_MAX_SPEED else "Slow down [S] to drop anchor"))
-	if _autopilot >= 0:
-		lines.append("Autopilot engaged.")
-	return "\n".join(lines)
+		state["alert"] = "Over the anchorage! " + ("[X] drop anchor" if absf(boat_speed) <= ANCHOR_MAX_SPEED else "Slow down [S] to anchor")
+	elif _autopilot >= 0:
+		state["alert"] = "Autopilot engaged"
+	return state
 
 
 func _salvage_to_dict(s: SalvageScript) -> Dictionary:
@@ -4681,12 +4686,14 @@ func _update_hud() -> void:
 	if me == null:
 		hud.set_hint("")
 		hud.set_crane("", false)
+		hud.set_helm({})
 		hud.set_crane_gauge({})
 		hud.set_danger(0.0)
 		return
 	var my_id := me.peer_id
+	hud.set_helm(helm_state() if helm_id == my_id else {})
 	if helm_id == my_id:
-		hud.set_crane(helm_readout(), false)
+		hud.set_crane("", false)
 	elif crane.operator_id == my_id:
 		# just the sticks down here: everything about the lift is on the gauges
 		hud.set_crane("\n".join(PackedStringArray([
@@ -4745,7 +4752,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	var pos := me.global_position
 	if excavator.operator_id == my_id:
 		var where := "On deck: drive off the bow ramp at low tide." if excavator.on_deck(excavator.position) else "Get the bucket over the salvage and scoop."
-		return "EXCAVATOR   [W] [S] drive   [A] [D] turn   [LMB] scoop   [E] climb out\n" + where
+		return "EXCAVATOR   [W] [S] drive   [A] [D] turn   [LMB] scoop   [F] view   [E] get out\n" + where
 	if excavator.near(pos) and helm_id != my_id and crane.operator_id != my_id:
 		if excavator.operator_id != 0:
 			return "%s's driving the excavator." % Net.player_name(excavator.operator_id)

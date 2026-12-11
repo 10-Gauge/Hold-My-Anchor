@@ -305,6 +305,7 @@ func _setup_input_map() -> void:
 	_bind_key("let_go", KEY_X)
 	_bind_key("winch_up", KEY_R)
 	_bind_key("winch_down", KEY_F)
+	_bind_key("drive_view", KEY_F)  # at the wheel or in the digger: behind-the-boat view
 	_bind_key("pause", KEY_ESCAPE)
 	_bind_key("chart", KEY_M)
 	_bind_key("crew", KEY_C)

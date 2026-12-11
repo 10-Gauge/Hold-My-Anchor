@@ -24,6 +24,13 @@ var _pitch := 0.0
 var _send_accum := 0.0
 var _was_seated := false
 var _was_helm := false
+## F at the wheel or in the digger: a camera up behind the boat (or the digger)
+## looking where she's going. The mouse swings it round.
+var _chase: Camera3D
+var _chase_on := false
+var _chase_yaw0 := 0.0
+const CHASE_HELM := [Vector3(0, 8.5, -18.0), Vector3(0, 3.0, 12.0)]  # eye, aim, in the barge's frame (bow is +z)
+const CHASE_DIGGER := [Vector3(0, 4.2, -8.0), Vector3(0, 1.2, 4.0)]
 var _was_digger := false
 var _was_wet := false
 var _ripple_t := 0.0
@@ -193,6 +200,7 @@ func _process(delta: float) -> void:
 		if _head != null and world != null and world.has_method("horizon_basis"):
 			var lean: Basis = world.horizon_basis()
 			_head.basis = (global_basis.inverse() * lean * global_basis).orthonormalized()
+	_update_chase(delta)
 	if _gun != null:
 		_gun_kick = move_toward(_gun_kick, 0.0, delta * 5.0)
 		_gun.position = _gun.get_meta("rest") + Vector3(0, _gun_kick * 0.05, _gun_kick * 0.14)
@@ -504,6 +512,42 @@ func is_at_helm() -> bool:
 	return world != null and world.helm_id == peer_id
 
 
+func _update_chase(delta: float) -> void:
+	if camera == null:
+		return
+	var digger := is_in_excavator()
+	if not _chase_on or not (digger or is_at_helm()):
+		if _chase != null and _chase.current:
+			camera.make_current()
+		return
+	if _chase == null:
+		_chase = Camera3D.new()
+		_chase.name = "ChaseCamera"
+		_chase.top_level = true
+		add_child(_chase)
+	_chase.fov = camera.fov
+	var frame: Transform3D
+	var spots: Array = CHASE_DIGGER if digger else CHASE_HELM
+	if digger:
+		var ex: Node3D = world.excavator
+		var fwd := ex.global_basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.BACK
+		frame = Transform3D(Basis(Vector3.UP.cross(fwd), Vector3.UP, fwd), ex.global_position)
+	else:
+		# the barge sits still in the scene and the sea leans round her: keep
+		# this eye level with the horizon too, like the first-person one
+		frame = Transform3D(world.horizon_basis(), Vector3.ZERO)
+	var swing := Basis(Vector3.UP, rotation.y - _chase_yaw0)
+	var eye: Vector3 = frame * (swing * (spots[0] as Vector3))
+	var aim: Vector3 = frame * (swing * (spots[1] as Vector3))
+	var first := not _chase.current
+	_chase.global_position = eye if first else _chase.global_position.lerp(eye, minf(1.0, delta * 8.0))
+	_chase.look_at(aim, frame.basis.y)
+	if first:
+		_chase.make_current()
+
+
 func hand_position() -> Vector3:
 	var forward := -global_transform.basis.z
 	return global_position + forward * 1.0 + Vector3(0, 1.1, 0)
@@ -576,6 +620,11 @@ func _physics_process(delta: float) -> void:
 		elif active and not has_gun() and Input.is_action_pressed("dig") and _dig_t <= 0.0:
 			# hold the button to keep shovelling
 			_try_dig()
+	if not (helm or digger):
+		_chase_on = false
+	elif active and Input.is_action_just_pressed("drive_view"):
+		_chase_on = not _chase_on
+		_chase_yaw0 = rotation.y
 	_was_seated = seated
 	_was_helm = helm
 	_was_digger = digger

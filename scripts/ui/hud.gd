@@ -27,6 +27,12 @@ var _hint_panel: PanelContainer
 var _crane_panel: PanelContainer
 const CRANE_FONT := 23
 var _crane_label: RichTextLabel
+var _helm_panel: PanelContainer
+var _helm_order: Label
+var _helm_speed: Label
+var _helm_body: RichTextLabel
+var _helm_keys: RichTextLabel
+const HELM_WIDTH := 350.0
 var _gauge: CraneGaugeScript
 var _danger: ColorRect
 var _danger_k := 0.0
@@ -267,6 +273,40 @@ void fragment() {
 	add_child(_crane_panel)
 	_crane_label = _rich(CRANE_FONT)
 	_crane_panel.add_child(_crane_label)
+
+	# helm card, bottom left: order and speed on top, then where she's headed, then the keys
+	_helm_panel = _pill()
+	_helm_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_helm_panel.grow_horizontal = Control.GROW_DIRECTION_END
+	_helm_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_helm_panel.offset_left = 20.0
+	_helm_panel.offset_right = 20.0
+	_helm_panel.offset_top = -20.0
+	_helm_panel.offset_bottom = -20.0
+	_helm_panel.visible = false
+	add_child(_helm_panel)
+	var helm_box := VBoxContainer.new()
+	helm_box.add_theme_constant_override("separation", 3)
+	helm_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_helm_panel.add_child(helm_box)
+	var helm_top := HBoxContainer.new()
+	helm_top.custom_minimum_size.x = HELM_WIDTH
+	helm_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	helm_box.add_child(helm_top)
+	_helm_order = _label(20, UIKit.ACCENT, true)
+	_helm_order.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	helm_top.add_child(_helm_order)
+	_helm_speed = _label(17, UIKit.TEXT, true)
+	helm_top.add_child(_helm_speed)
+	_helm_body = _rich(15)
+	_helm_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_helm_body.custom_minimum_size.x = HELM_WIDTH
+	helm_box.add_child(_helm_body)
+	_helm_keys = _rich(13)
+	_helm_keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_helm_keys.custom_minimum_size.x = HELM_WIDTH
+	_helm_keys.add_theme_color_override("default_color", UIKit.MUTED)
+	helm_box.add_child(_helm_keys)
 
 	# the crane's instruments, bottom right over the bag
 	_gauge = CraneGaugeScript.new()
@@ -833,6 +873,34 @@ func set_crane(text: String, stalled: bool, on_left := false) -> void:
 	_set_rich(_crane_label, text, CRANE_FONT)
 	_crane_panel.visible = not text.is_empty()
 	_crane_label.add_theme_color_override("default_color", Color(1, 0.55, 0.45) if stalled else UIKit.TEXT)
+
+
+## The helm card (see World.helm_state); an empty one hides it.
+## order, speed: the top line. info: plain lines, shown muted. course: where
+## she's headed. alert: anything that needs doing now. keys: the controls.
+func set_helm(state: Dictionary) -> void:
+	_helm_panel.visible = not state.is_empty()
+	if state.is_empty():
+		return
+	_helm_order.text = str(state.get("order", ""))
+	_helm_speed.text = str(state.get("speed", ""))
+	var lines := PackedStringArray()
+	var course := str(state.get("course", ""))
+	if not course.is_empty():
+		lines.append(course)
+	for l in state.get("info", []):
+		lines.append("[color=#%s]%s[/color]" % [UIKit.MUTED.to_html(), str(l)])
+	var alert := str(state.get("alert", ""))
+	if not alert.is_empty():
+		lines.append("[color=#%s]%s[/color]" % [UIKit.ACCENT.to_html(false), _keycaps(alert)])
+	_helm_body.text = "\n".join(lines)
+	_helm_body.visible = not lines.is_empty()
+	_helm_keys.text = _keycaps(str(state.get("keys", "")))
+
+
+## [KEY] marks as small inline keycaps.
+func _keycaps(text: String) -> String:
+	return _key_re.sub(text, "[outline_size=0][bgcolor=#ffd040][color=#3a1f05][b] $1 [/b][/color][/bgcolor][/outline_size]", true)
 
 
 ## The crane's instrument cluster (see CraneGauge.set_state). pocket: the
