@@ -16,17 +16,18 @@ const LENGTH := 1.34
 const GRIP_L := 0.6
 const GRIP_R := 1.1
 
-## Keys through one swing: [time, tip (or "aim" / "pry"), shaft direction, roll]
-## Camera space: x right, y up, -z ahead. The tip is the end of the blade.
+## Keys through one swing: [time, blade tip (or "aim" / "pry"), where the
+## top hand is, roll of the blade]. Camera space: x right, y up, -z ahead.
+## The top hand stays down by the hip so the arms never come up in your face.
 const KEYS := [
-	[0.0, Vector3(0.32, -0.5, -1.0), Vector3(0.1, 0.28, 0.95), 0.0],
-	[0.18, Vector3(0.22, -0.32, -0.92), Vector3(0.02, 0.86, 0.5), -0.1],
-	[0.3, "aim", Vector3(0.06, 0.66, 0.74), 0.0],
-	[0.44, "pry", Vector3(0.04, 0.34, 0.94), 0.05],
-	[0.6, Vector3(0.08, -0.36, -0.98), Vector3(0.08, 0.36, 0.93), 0.1],
-	[0.72, Vector3(-0.42, -0.2, -0.86), Vector3(0.42, 0.42, 0.8), 1.1],
-	[0.82, Vector3(-0.2, -0.5, -0.9), Vector3(0.25, 0.55, 0.8), 0.6],
-	[1.0, Vector3(0.32, -0.5, -1.0), Vector3(0.1, 0.28, 0.95), 0.0],
+	[0.0, Vector3(0.42, -0.58, -1.1), Vector3(0.3, -0.62, -0.08), 0.0],
+	[0.18, Vector3(0.3, -0.12, -1.0), Vector3(0.26, -0.48, -0.12), -0.1],
+	[0.3, "aim", Vector3(0.2, -0.5, -0.28), 0.0],
+	[0.44, "pry", Vector3(0.22, -0.78, -0.18), 0.05],
+	[0.6, Vector3(0.12, -0.32, -0.98), Vector3(0.2, -0.64, -0.1), 0.1],
+	[0.72, Vector3(-0.45, -0.18, -0.85), Vector3(0.06, -0.56, -0.14), 1.1],
+	[0.82, Vector3(-0.08, -0.45, -1.0), Vector3(0.2, -0.6, -0.1), 0.5],
+	[1.0, Vector3(0.42, -0.58, -1.1), Vector3(0.3, -0.62, -0.08), 0.0],
 ]
 
 ## radius and place of each lump in the clod on the blade
@@ -213,7 +214,7 @@ func animate(delta: float, walk: float, phase: float, sprint: float) -> void:
 func _rest_pose() -> Array:
 	var k0: Array = KEYS[0]
 	var tip: Vector3 = k0[1]
-	var dir: Vector3 = k0[2]
+	var dir: Vector3 = ((k0[2] as Vector3) - tip).normalized()
 	# walking bob and sway, a lazy breath standing still, carried lower at a run
 	var bob := Vector3(cos(_phase) * 0.025, -absf(sin(_phase)) * 0.03, 0.0) * _walk
 	bob += Vector3(0.0, sin(_t * 1.8) * 0.006, 0.0)
@@ -245,7 +246,8 @@ func _swing_pose(k: float) -> Array:
 		else:
 			t = t * t * (3.0 - 2.0 * t)
 		var tip := _key_tip(a).lerp(_key_tip(b), t)
-		var dir := (a[2] as Vector3).slerp((b[2] as Vector3).normalized(), t)
+		var grip := (a[2] as Vector3).lerp(b[2] as Vector3, t)
+		var dir := (grip - tip).normalized()
 		# a little shudder as the blade bites
 		if k > BITE_AT and k < BITE_AT + 0.08:
 			var j := 1.0 - (k - BITE_AT) / 0.08

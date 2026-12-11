@@ -1576,7 +1576,7 @@ func _spoil_spot(p: Node3D, at: Vector3) -> Vector3:
 	back.y = 0.0
 	back = back.normalized() if back.length() > 0.1 else p.global_transform.basis.z
 	var left := Vector3(-back.z, 0.0, back.x)
-	var spot := p.global_position + back * 1.2 + left * 0.6
+	var spot := p.global_position + back * randf_range(1.1, 1.6) + left * randf_range(0.3, 1.1)
 	for s in salvage:
 		if not s.active or not s.buried:
 			continue
@@ -1585,6 +1585,12 @@ func _spoil_spot(p: Node3D, at: Vector3) -> Vector3:
 		if away.length() < reach:
 			spot = s.global_position + away.normalized() * reach
 			spot.y = 0.0
+	# not on anyone's head
+	for id in Net.roster.keys():
+		var other := player_node(id)
+		if other != null and Vector2(other.global_position.x - spot.x, other.global_position.z - spot.z).length() < 0.9:
+			spot += left * 1.2
+			break
 	return spot
 
 
