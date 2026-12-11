@@ -302,6 +302,12 @@ var _pin_xf := Transform3D()
 var _pin_steps := 0
 
 
+## Holds it where it is for a few physics steps, after it's been moved by hand.
+func pin_here() -> void:
+	_pin_xf = global_transform
+	_pin_steps = 4
+
+
 func bury_at(ground_pos: Vector3, yaw: float) -> void:
 	buried = true
 	dig = 0.0
@@ -319,9 +325,8 @@ func bury_at(ground_pos: Vector3, yaw: float) -> void:
 	# a parked piece has been falling in the physics engine, and its last
 	# falling position can get written back over this one on the next step:
 	# hold it here for a few steps until the engine has caught up
-	_pin_xf = global_transform
-	_pin_steps = 4
 	set_active(true)
+	pin_here()
 	refresh_visuals()
 
 

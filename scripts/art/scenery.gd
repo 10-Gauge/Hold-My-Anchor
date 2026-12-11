@@ -1938,7 +1938,7 @@ func set_boat(pos: Vector2, yaw: float, speed: float, _sailing: bool = false, wa
 	if site >= 0:
 		var here := Sites.sea_pos(site)
 		world_root.transform = inv * Transform3D(Basis(), Vector3(here.x, 0.0, here.y))
-		_set_solid_here(pos.distance_to(here) < 1.0)
+		_set_solid_here(not _sailing)
 	if sun != null:
 		sun.basis = rock.basis * Basis(Vector3.UP, -yaw) * _sun_basis
 	if environment != null:
