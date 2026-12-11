@@ -1034,39 +1034,75 @@ func _build_wheelhouse(barge: Node3D) -> void:
 		house.add_child(custom)
 
 
+## Diesel exhaust off the funnel: soft sooty puffs that leave the stack dark
+## and thin out pale and wide as the breeze takes them.
 func _smoke(pos: Vector3) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	p.position = pos
-	p.amount = 18
-	p.lifetime = 4.0
-	p.preprocess = 4.0
-	p.direction = Vector3(0.3, 1, 0.2)
-	p.spread = 12.0
-	p.gravity = Vector3(0.4, 0.5, 0.2)
-	p.initial_velocity_min = 0.6
-	p.initial_velocity_max = 1.0
-	p.scale_amount_min = 0.5
-	p.scale_amount_max = 1.0
+	p.amount = 46
+	p.lifetime = 5.0
+	p.preprocess = 5.0
+	p.direction = Vector3(0.15, 1, 0.1)
+	p.spread = 8.0
+	p.gravity = Vector3(0.7, 0.35, 0.3)  # drifts off downwind as it rises
+	p.initial_velocity_min = 1.0
+	p.initial_velocity_max = 1.6
+	p.damping_min = 0.4
+	p.damping_max = 0.7
+	p.angle_min = 0.0
+	p.angle_max = 360.0
+	p.angular_velocity_min = -20.0
+	p.angular_velocity_max = 20.0
+	p.scale_amount_min = 0.7
+	p.scale_amount_max = 1.1
 	var curve := Curve.new()
-	curve.add_point(Vector2(0, 0.3))
-	curve.add_point(Vector2(1, 1.6))
+	curve.add_point(Vector2(0, 0.35))
+	curve.add_point(Vector2(0.3, 1.2))
+	curve.add_point(Vector2(1, 3.2))
 	p.scale_amount_curve = curve
 	var grad := Gradient.new()
-	grad.set_color(0, Color(0.28, 0.27, 0.27, 0.45))
-	grad.set_color(1, Color(0.62, 0.6, 0.58, 0.0))
+	grad.set_color(0, Color(0.09, 0.09, 0.09, 0.0))
+	grad.add_point(0.06, Color(0.12, 0.115, 0.11, 0.75))
+	grad.add_point(0.35, Color(0.3, 0.29, 0.28, 0.45))
+	grad.set_color(grad.get_point_count() - 1, Color(0.62, 0.61, 0.6, 0.0))
 	p.color_ramp = grad
-	var mesh := SphereMesh.new()
-	mesh.radius = 0.25
-	mesh.height = 0.5
-	mesh.radial_segments = 8
-	mesh.rings = 4
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.9, 0.9)
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.roughness = 1.0
-	mesh.material = m
-	p.mesh = mesh
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.billboard_keep_scale = true
+	m.albedo_texture = _smoke_puff()
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	quad.material = m
+	p.mesh = quad
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return p
+
+
+static var _puff: ImageTexture
+
+## A soft, lumpy round of smoke: cloudy noise fading out to the edge.
+static func _smoke_puff() -> ImageTexture:
+	if _puff != null:
+		return _puff
+	var n := 96
+	var noise := FastNoiseLite.new()
+	noise.seed = 17
+	noise.frequency = 0.045
+	noise.fractal_octaves = 4
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var d := Vector2(x - n * 0.5, y - n * 0.5).length() / (n * 0.5)
+			var cloud := noise.get_noise_2d(x, y) * 0.5 + 0.5
+			var a := clampf((1.0 - smoothstep(0.35, 1.0, d)) * (0.45 + cloud * 0.9) - 0.1, 0.0, 1.0)
+			img.set_pixel(x, y, Color(0.85 + cloud * 0.15, 0.85 + cloud * 0.15, 0.85 + cloud * 0.15, a))
+	img.generate_mipmaps()
+	_puff = ImageTexture.create_from_image(img)
+	return _puff
 
 
 func _build_deck_clutter(barge: Node3D) -> void:
