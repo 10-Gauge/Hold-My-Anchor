@@ -25,7 +25,6 @@ const DECK_Y := 2.0
 const BARGE_SIZE := Vector3(10.0, 2.0, 16.0)
 const CRANE_POS := Vector3(0.0, DECK_Y, -5.0)
 const BELL_POS := Vector3(-1.15, DECK_Y + 1.5, -2.0)
-const SHOP_POS := Vector3(-4.25, DECK_Y + 1.1, 2.6)
 const STASH_POS := Vector3(3.95, DECK_Y + 0.02, -2.5)
 const HEAP_POS := Vector3(0.2, DECK_Y + 0.05, 6.75)
 const STASH_REACH := 2.4
@@ -96,7 +95,6 @@ const SLIP_SECONDS := 2.5  # how long a long load hangs off one end before it sl
 const LEVEL_BONUS := 0.2   # extra pay for setting a load down the right way up
 const CAB_REACH := 2.2
 const BELL_REACH := 2.3
-const SHOP_REACH := 2.3
 const SALVAGE_SLOTS := 3
 const AUTOSAVE_SECONDS := 120.0
 
@@ -261,7 +259,6 @@ var _groan_cd := 0.0
 var _gull_cd := 4.0
 var _heap_ready := false
 var _shop_money := -1
-var _shop_text: Label3D
 var _board_t := 0.0
 
 # client-side smoothing targets
@@ -438,53 +435,6 @@ func _build_bell_and_shop() -> void:
 	bell_label.rotation.y = PI / 2
 	bell_root.add_child(bell_label)
 
-	# chalkboard shop sign on two legs
-	var shop := Node3D.new()
-	shop.name = "ShopBoard"
-	shop.position = SHOP_POS
-	shop.rotation.y = PI / 2
-	add_child(shop)
-	# chalkboard faces the deck (local +z), the frame sits behind it
-	var frame := Build.box_mesh(Vector3(1.75, 1.15, 0.06), Props.WOOD)
-	frame.position = Vector3(0, 0.3, -0.03)
-	shop.add_child(frame)
-	var board := Build.box_mesh(Vector3(1.6, 1.0, 0.04), Color(0.12, 0.18, 0.15))
-	board.position = Vector3(0, 0.3, 0.02)
-	shop.add_child(board)
-	for sx in [-0.75, 0.75]:
-		var leg := Build.box_mesh(Vector3(0.08, 1.2, 0.08), Props.WOOD_DARK)
-		leg.position = Vector3(sx, -0.5, -0.03)
-		shop.add_child(leg)
-	# painted plank sign on top
-	var plank := Build.box_mesh(Vector3(1.3, 0.34, 0.06), Color(0.75, 0.2, 0.12))
-	plank.position = Vector3(0, 1.05, -0.02)
-	shop.add_child(plank)
-	for sx in [-0.5, 0.5]:
-		var chain := Build.box_mesh(Vector3(0.03, 0.18, 0.03), Color(0.3, 0.3, 0.3))
-		chain.position = Vector3(sx, 0.85, -0.02)
-		shop.add_child(chain)
-	var head := Label3D.new()
-	head.text = "SHOP"
-	head.font = UIKit.heading_font()
-	head.font_size = 96
-	head.outline_size = 14
-	head.outline_modulate = Color(0.2, 0.08, 0.03)
-	head.modulate = Color(1.0, 0.86, 0.35)
-	head.pixel_size = 0.0034
-	head.position = Vector3(0, 1.05, 0.015)
-	shop.add_child(head)
-	_shop_text = Label3D.new()
-	_shop_text.font_size = 32
-	_shop_text.outline_size = 0
-	_shop_text.pixel_size = 0.0032
-	_shop_text.modulate = Color(0.95, 0.95, 0.9)
-	_shop_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_shop_text.width = 460.0
-	_shop_text.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_shop_text.position = Vector3(0, 0.3, 0.05)
-	shop.add_child(_shop_text)
-	_refresh_shop_board()
-	add_child(Build.static_collider(Vector3(0.3, 1.6, 1.7), SHOP_POS + Vector3(0, -0.3, 0)))
 
 	# first-aid box on the front of the wheelhouse
 	var kit := Props.medkit()
@@ -658,10 +608,6 @@ func near_stash(pos: Vector3) -> bool:
 	var flat := pos - STASH_POS
 	flat.y = 0
 	return flat.length() < STASH_REACH and pos.y > DECK_Y - 0.3
-
-
-func near_shop(pos: Vector3) -> bool:
-	return pos.distance_to(SHOP_POS) < SHOP_REACH
 
 
 func near_bell(pos: Vector3) -> bool:
@@ -1676,6 +1622,11 @@ func _curio_new(item: String, have: int, total: int, bonus: int, pos: Vector3) -
 		hud.banner("CABINET COMPLETE!", "Every last curio on the flats. You absolute magpies.")
 
 
+func _buyer_fx_pos() -> Vector3:
+	var p := player_node(_sender())
+	return p.global_position + Vector3(0, 1.4, 0) if p != null else Vector3(0, DECK_Y + 1.5, 0)
+
+
 @rpc("any_peer", "call_local", "reliable")
 func request_buy(track_id: String) -> void:
 	if not multiplayer.is_server():
@@ -1689,7 +1640,7 @@ func request_buy(track_id: String) -> void:
 		money -= SHELL_COST
 		shells = mini(shells + SHELL_PACK, SHELLS_MAX)
 		_toast.rpc("%s bought a box of shotgun shells (%d now)." % [Net.player_name(_sender()), shells])
-		_fx.rpc("buy", SHOP_POS + Vector3(0.2, 0.4, 0))
+		_fx.rpc("buy", _buyer_fx_pos())
 		save_now(false)
 		return
 	var level := int(upgrades.get(track_id, 0))
@@ -1707,7 +1658,7 @@ func request_buy(track_id: String) -> void:
 		_refuel("The dockhand")
 	var t := Upgrades.track(track_id)
 	_toast.rpc("%s bought %s! (%s)" % [Net.player_name(_sender()), Upgrades.tier_name(track_id, level + 1), t.get("name", "")])
-	_fx.rpc("buy", SHOP_POS + Vector3(0.2, 0.4, 0))
+	_fx.rpc("buy", _buyer_fx_pos())
 	save_now(false)
 
 
@@ -2281,29 +2232,6 @@ func open_shop() -> void:
 
 
 ## Chalks the next upgrade of each track and its price on the board.
-func _refresh_shop_board() -> void:
-	if _shop_text == null:
-		return
-	var lines := PackedStringArray(["Harbour Supply Co.   [E] to buy", ""])
-	var shown := 0
-	for t in Upgrades.TRACKS:
-		var id: String = t["id"]
-		var level := int(upgrades.get(id, 0))
-		var cost := Upgrades.next_cost(id, level)
-		if cost < 0 or not Upgrades.locked_reason(id, upgrades).is_empty():
-			continue
-		var mark := "*" if money >= cost else " "
-		lines.append("%s %-22s $%d" % [mark, Upgrades.tier_name(id, level + 1), cost])
-		shown += 1
-		if shown >= 8:
-			break
-	if shown == 0:
-		lines.append("Sold out! You've bought the lot.")
-	lines.append("")
-	lines.append("* = you can afford it")
-	_shop_text.text = "\n".join(lines)
-
-
 func shop_open() -> bool:
 	return (_shop != null and is_instance_valid(_shop)) or chart_open() or lobby_open()
 
@@ -3304,7 +3232,6 @@ func _process(delta: float) -> void:
 	_board_t -= delta
 	if _board_t <= 0.0:
 		_board_t = 1.0
-		_refresh_shop_board()
 		_refresh_price_tags()
 	_local_pickups(delta)
 	_update_hud()
@@ -3487,8 +3414,6 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 			return "[E] Buy %s for $%d" % [Upgrades.tier_name(stand, level + 1), cost] if money >= cost else "Need $%d for %s" % [cost, Upgrades.tier_name(stand, level + 1)]
 	if near_lever(me.hand_position()):
 		return "[E] %s the ramp" % ("Raise" if ramp_down else "Lower")
-	if near_shop(pos):
-		return "Price list. The shop itself is at the harbour dock: sail there with the ship's wheel."
 	if at_wheel(me):
 		if helm_id != 0:
 			return "%s has the wheel." % Net.player_name(helm_id)

@@ -70,8 +70,10 @@ func _tab(tab_name: String) -> VBoxContainer:
 
 func _graphics_tab() -> Control:
 	var box := _tab("Graphics")
-	box.add_child(UIKit.row("Window", _option("graphics", "window_mode",
-		["Windowed", "Borderless fullscreen", "Exclusive fullscreen"])))
+	box.add_child(UIKit.row("Display mode", _option("graphics", "window_mode",
+		["Windowed", "Borderless fullscreen", "Fullscreen"])))
+	box.add_child(UIKit.row("Resolution", _resolution_option()))
+	box.add_child(UIKit.row("Menu and text size", _slider("graphics", "ui_scale", 0.75, 1.75, 0.05, "%d%%", 100.0)))
 	box.add_child(UIKit.row("V-Sync", _check("graphics", "vsync")))
 	box.add_child(UIKit.row("Frame rate cap", _option_values("graphics", "max_fps",
 		["Unlimited", "30", "60", "120", "144", "240"], [0, 30, 60, 120, 144, 240])))
@@ -140,6 +142,23 @@ func _option_values(section: String, key: String, items: Array, values: Array) -
 	refresh.call()
 	_refreshers.append(refresh)
 	ob.item_selected.connect(func(i: int) -> void: Settings.set_value(section, key, values[i]))
+	return ob
+
+
+func _resolution_option() -> OptionButton:
+	var ob := OptionButton.new()
+	var values: Array = Settings.resolution_choices()
+	for v in values:
+		if v == "native":
+			var n := Settings.native_size()
+			ob.add_item("Native (%d x %d)" % [n.x, n.y])
+		else:
+			ob.add_item(str(v).replace("x", " x "))
+	var refresh := func() -> void:
+		ob.select(maxi(values.find(str(Settings.get_value("graphics", "resolution"))), 0))
+	refresh.call()
+	_refreshers.append(refresh)
+	ob.item_selected.connect(func(i: int) -> void: Settings.set_value("graphics", "resolution", values[i]))
 	return ob
 
 

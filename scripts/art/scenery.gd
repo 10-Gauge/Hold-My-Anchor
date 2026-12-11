@@ -525,22 +525,15 @@ func set_extension(extra: float) -> void:
 		var bar := Build.box_mesh(Vector3(BARGE_SIZE.x - 0.6, 0.02, 0.05), tread, 0.5)
 		bar.position = Vector3(0, DECK_Y + 0.07, z0 + 0.25 + i * 0.5)
 		ext.add_child(bar)
-	# heavy-lift drop zone: black and yellow hazard border
+	# heavy-lift drop zone: black and yellow hazard border, painted on
 	var zx := 8.8
 	var zz := extra - 0.8
-	var zc := Vector3(0, DECK_Y + 0.08, (z0 + z1) * 0.5)
+	var zc := Vector3(0, DECK_Y + 0.02, (z0 + z1) * 0.5)
 	for side in 4:
 		var length := zx if side < 2 else zz
-		var n := int(round(length / 0.5))
-		for k in n:
-			var col := Color(0.95, 0.75, 0.1) if k % 2 == 0 else Color(0.08, 0.08, 0.08)
-			var sq := Build.box_mesh(Vector3(0.5 if side < 2 else 0.18, 0.012, 0.18 if side < 2 else 0.5), col, 0.7)
-			var along := -length * 0.5 + 0.25 + k * (length / n)
-			if side < 2:
-				sq.position = zc + Vector3(along, 0, (zz * 0.5) * (1 if side == 0 else -1))
-			else:
-				sq.position = zc + Vector3((zx * 0.5) * (1 if side == 2 else -1), 0, along)
-			ext.add_child(sq)
+		var at := zc + (Vector3(0, 0, (zz * 0.5) * (1 if side == 0 else -1)) if side < 2
+			else Vector3((zx * 0.5) * (1 if side == 2 else -1), 0, 0))
+		ext.add_child(_hazard_paint(at, length, 0.18, side >= 2, 0.5))
 	var label := Label3D.new()
 	label.text = "BIG LOADS"
 	label.font_size = 64
@@ -604,6 +597,34 @@ func _rail_run(parent: Node3D, a: Vector3, b: Vector3, color: Color) -> void:
 	parent.add_child(mid)
 
 
+## A strip of black and yellow hazard paint, projected onto whatever planks
+## are under it so it never pokes through or floats above them.
+static func _hazard_paint(at: Vector3, length: float, width: float, along_z: bool, square: float) -> Decal:
+	var n := maxi(int(round(length / square)), 1)
+	var px := 48
+	var img := Image.create(n * px, maxi(int(px * width / (length / n)), 8), false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = n * 31 + int(width * 100.0)
+	for x in img.get_width():
+		var yellow := (x / px) % 2 == 0
+		var base := Color(0.98, 0.78, 0.15) if yellow else Color(0.1, 0.1, 0.1)
+		for y in img.get_height():
+			# a bit of wear so it reads as paint on wood, not plastic
+			var worn := rng.randf() < 0.05
+			var c := base.lerp(Color(0.45, 0.33, 0.2), 0.5) if worn else base
+			img.set_pixel(x, y, Color(c.r, c.g, c.b, 0.0 if rng.randf() < 0.02 else 0.95))
+	img.generate_mipmaps()
+	var d := Decal.new()
+	d.texture_albedo = ImageTexture.create_from_image(img)
+	d.size = Vector3(length, 0.3, width)
+	d.upper_fade = 0.05
+	d.lower_fade = 0.05
+	d.position = at
+	if along_z:
+		d.rotation.y = PI / 2
+	return d
+
+
 func _build_drop_zone(barge: Node3D) -> void:
 	# striped box on the deck; the stern behind it is where the junk heap grows
 	var center := Vector3(0, DECK_Y + 0.07, 2.6)
@@ -615,21 +636,13 @@ func _build_drop_zone(barge: Node3D) -> void:
 	barge.add_child(stripes)
 	for side in 4:
 		var length := sx if side < 2 else sz
-		var n := int(round(length / 0.5))
-		for i in n:
-			var color := Color(0.98, 0.78, 0.15) if i % 2 == 0 else Color(0.12, 0.12, 0.12)
-			var seg := Build.box_mesh(Vector3(length / n, 0.02, 0.3), color, 0.6)
-			var along := -length * 0.5 + (i + 0.5) * length / n
-			match side:
-				0: seg.position = Vector3(along, 0, -sz * 0.5)
-				1: seg.position = Vector3(along, 0, sz * 0.5)
-				2:
-					seg.position = Vector3(-sx * 0.5, 0, along)
-					seg.rotation.y = PI / 2
-				3:
-					seg.position = Vector3(sx * 0.5, 0, along)
-					seg.rotation.y = PI / 2
-			stripes.add_child(seg)
+		var at: Vector3
+		match side:
+			0: at = Vector3(0, 0, -sz * 0.5)
+			1: at = Vector3(0, 0, sz * 0.5)
+			2: at = Vector3(-sx * 0.5, 0, 0)
+			_: at = Vector3(sx * 0.5, 0, 0)
+		stripes.add_child(_hazard_paint(at + Vector3(0, -0.05, 0), length, 0.3, side >= 2, 0.5))
 	var label := Label3D.new()
 	label.text = "DROP SALVAGE HERE"
 	label.font_size = 80
@@ -755,7 +768,13 @@ func _build_wheelhouse(barge: Node3D) -> void:
 			var post := Build.box_mesh(Vector3(0.07, head - sill, 0.07), trim)
 			post.position = p + Vector3(0, (sill + head) * 0.5, 0)
 			house.add_child(post)
-		barge.add_child(Build.static_collider(size_of.call(WALL_H, 0.12), HOUSE_CENTER + mid + Vector3(0, WALL_H * 0.5, 0)))
+		# wall colliders: no overlap into the doorway
+		var solid: Vector3 = size_of.call(WALL_H, 0.12)
+		if along_x:
+			solid.x -= 0.08
+		else:
+			solid.z -= 0.08
+		barge.add_child(Build.static_collider(solid, HOUSE_CENTER + mid + Vector3(0, WALL_H * 0.5, 0)))
 	# door frame and an open door swung back against the wall
 	var door_mid := (HOUSE_DOOR.x + HOUSE_DOOR.y) * 0.5
 	var lintel := Build.box_mesh(Vector3(0.14, WALL_H - 2.0, HOUSE_DOOR.y - HOUSE_DOOR.x + 0.1), white)
@@ -809,7 +828,9 @@ func _build_wheelhouse(barge: Node3D) -> void:
 		var leg := Build.box_mesh(Vector3(0.06, 0.92, 0.06), Color(0.4, 0.3, 0.2))
 		leg.position = table.position + Vector3(lx, -0.47, -0.25)
 		house.add_child(leg)
-	barge.add_child(Build.static_collider(Vector3(hx * 2.0 - 0.3, 0.9, 0.45), HOUSE_CENTER + console.position))
+	# the console's collider stops short of the starboard end so there's room
+	# to turn in through the door
+	barge.add_child(Build.static_collider(Vector3(hx * 2.0 - 1.3, 0.9, 0.45), HOUSE_CENTER + console.position - Vector3(0.5, 0, 0)))
 	var shell_count := house.get_child_count()
 	# warm light inside
 	var lamp := OmniLight3D.new()

@@ -12,7 +12,9 @@ enum Language { SALTY, BLEEPED, CLEAN }
 
 const DEFAULTS := {
 	"graphics": {
-		"window_mode": WindowMode.WINDOWED,
+		"window_mode": WindowMode.FULLSCREEN,
+		"resolution": "native", # or "1920x1080"
+		"ui_scale": 1.0,        # on top of the automatic scaling to the screen
 		"vsync": true,
 		"max_fps": 0,          # 0 = unlimited
 		"render_scale": 1.0,
@@ -40,6 +42,10 @@ const DEFAULTS := {
 		"look": {},            # what you last wore from the sea chest
 	},
 }
+
+## Offered in the resolution list when they fit on the screen.
+const RESOLUTIONS := ["5120x2160", "3840x2160", "3440x1440", "2560x1440", "2560x1080",
+	"1920x1080", "1600x900", "1366x768", "1280x720"]
 
 const AUDIO_BUSES := ["Music", "SFX", "Voice"]
 
@@ -90,6 +96,9 @@ func load_settings() -> void:
 				# ignore junk of the wrong type rather than crashing on it
 				if typeof(v) == typeof(DEFAULTS[section][key]) or (typeof(v) in [TYPE_INT, TYPE_FLOAT] and typeof(DEFAULTS[section][key]) in [TYPE_INT, TYPE_FLOAT]):
 					_values[section][key] = v
+	if not cfg.has_section_key("graphics", "resolution"):
+		# settings from before the display options: start fullscreen like a new install
+		_values["graphics"]["window_mode"] = WindowMode.FULLSCREEN
 
 
 func save_settings() -> void:
@@ -117,21 +126,36 @@ func apply_all() -> void:
 
 func _apply_graphics() -> void:
 	var g: Dictionary = _values["graphics"]
-	if DisplayServer.get_name() != "headless":
+	var res := resolution_size()
+	var screen := native_size()
+	var fill_scale := 1.0
+	if DisplayServer.get_name() != "headless" and not _keep_window():
 		match int(g["window_mode"]):
 			WindowMode.WINDOWED:
 				if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED:
 					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+				var want := res.min(screen)
+				if DisplayServer.window_get_size() != want:
+					DisplayServer.window_set_size(want)
+					var scr := DisplayServer.window_get_current_screen()
+					DisplayServer.window_set_position(DisplayServer.screen_get_position(scr) + (screen - want) / 2)
 			WindowMode.BORDERLESS:
-				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+				if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_FULLSCREEN:
+					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 			WindowMode.FULLSCREEN:
-				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+				if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+		if int(g["window_mode"]) != WindowMode.WINDOWED and screen.y > 0:
+			# fullscreen always runs at the screen's own size; a lower
+			# resolution renders the 3D smaller and stretches it up
+			fill_scale = clampf(float(res.y) / float(screen.y), 0.25, 1.0)
+	get_tree().root.content_scale_factor = clampf(float(g["ui_scale"]), 0.6, 2.0)
 		DisplayServer.window_set_vsync_mode(
 			DisplayServer.VSYNC_ENABLED if g["vsync"] else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = int(g["max_fps"])
 
 	var vp := get_viewport()
-	vp.scaling_3d_scale = clampf(float(g["render_scale"]), 0.5, 1.0)
+	vp.scaling_3d_scale = clampf(float(g["render_scale"]) * fill_scale, 0.25, 1.0)
 	var msaa_levels := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
 	vp.msaa_3d = msaa_levels[clampi(int(g["msaa"]), 0, 3)]
 
@@ -140,6 +164,39 @@ func _apply_graphics() -> void:
 			RenderingServer.directional_shadow_atlas_set_size(2048, true)
 		Shadows.HIGH:
 			RenderingServer.directional_shadow_atlas_set_size(4096, true)
+
+
+## Screen shots and test runs keep the window size they were started with.
+func _keep_window() -> bool:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--shots=") or arg in ["--autotest", "--windowed"]:
+			return true
+	return false
+
+
+func native_size() -> Vector2i:
+	if DisplayServer.get_name() == "headless":
+		return Vector2i(1280, 720)
+	return DisplayServer.screen_get_size(DisplayServer.window_get_current_screen())
+
+
+func resolution_size() -> Vector2i:
+	var r := str(_values["graphics"]["resolution"])
+	var parts := r.split("x")
+	if parts.size() == 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
+		return Vector2i(int(parts[0]), int(parts[1]))
+	return native_size()
+
+
+## "native" first, then every listed size that fits on this screen.
+func resolution_choices() -> Array:
+	var out: Array = ["native"]
+	var screen := native_size()
+	for r in RESOLUTIONS:
+		var p: PackedStringArray = r.split("x")
+		if int(p[0]) <= screen.x and int(p[1]) <= screen.y and Vector2i(int(p[0]), int(p[1])) != screen:
+			out.append(r)
+	return out
 
 
 func _apply_audio() -> void:
