@@ -395,6 +395,7 @@ func _build_cab(steel: Color, dark: Color) -> void:
 ## Seat with joysticks on the armrests, a dashboard of gauges, and the clutter
 ## of someone who's spent far too long up here.
 func _build_cab_interior(cab: Node3D, steel: Color, dark: Color) -> void:
+	var first := cab.get_child_count()
 	# chequer-plate floor with a yellow lip
 	var tread := Build.box_mesh(Vector3(1.36, 0.02, 1.56), Color(0.32, 0.32, 0.34), 0.5)
 	tread.position = Vector3(0, 0.11, 0)
@@ -560,6 +561,31 @@ var _last_rope_len := 5.0
 
 
 ## Joysticks lean with what the crane's doing, gauges follow the load.
+	_use_custom_cab(cab, first, [lamp, go_lamp])
+
+
+## Swaps the built seat, desk, dials and clutter for the modelled cab, keeping
+## the live needles, lamps and the dangling fish.
+func _use_custom_cab(cab: Node3D, first: int, keep: Array) -> void:
+	var model := Props.custom_model("crane_cab")
+	if model == null:
+		return
+	for i in range(first, cab.get_child_count()):
+		var c := cab.get_child(i)
+		if c is GeometryInstance3D and not keep.has(c):
+			(c as GeometryInstance3D).visible = false
+	cab.add_child(model)
+	var sticks: Array[Node3D] = []
+	for n in ["StickL", "StickR"]:
+		var stick := model.find_child(n, true, false) as Node3D
+		if stick != null:
+			sticks.append(stick)
+	if sticks.size() == 2:
+		for old in _sticks:
+			old.visible = false
+		_sticks = sticks
+
+
 func _animate_cab(delta: float) -> void:
 	if _sticks.is_empty():
 		return
