@@ -18,7 +18,24 @@ static func scene(path: String) -> PackedScene:
 		_scenes[path] = res as PackedScene
 		if res == null:
 			push_warning("Missing model: " + path)
+		else:
+			_tame_glow(_scenes[path])
 	return _scenes[path]
+
+
+## Some scanned models come with plain white emission over everything, which
+## blows out to a white blob. Their materials are shared, so once is enough.
+static func _tame_glow(ps: PackedScene) -> void:
+	var inst := ps.instantiate()
+	for mi in inst.find_children("*", "MeshInstance3D", true, false):
+		var mesh := (mi as MeshInstance3D).mesh
+		if mesh == null:
+			continue
+		for i in mesh.get_surface_count():
+			var m := mesh.surface_get_material(i) as BaseMaterial3D
+			if m != null and m.emission_enabled and m.emission_texture == null and m.emission == Color.WHITE:
+				m.emission_enabled = false
+	inst.free()
 
 
 ## The model's bounding box at its own scale.

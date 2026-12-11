@@ -14,6 +14,7 @@ const ROPE_POS := Vector3(14.0, DECK_Y, -24.5)
 const BELL_Y := 12.6
 ## the storm season sign beside the board, and the captain's log chalkboard
 const STORM_SIGN_POS := Vector3(14.6, DECK_Y, 15.2)
+const HAT_TOP := Vector3(-0.15, 4.1, 0.0)
 const LOG_POS := Vector3(14.6, DECK_Y, 6.4)
 
 const WARM := Color(1.0, 0.8, 0.5)
@@ -359,9 +360,12 @@ static func _square(root: Node3D, done: bool) -> void:
 	statue.rotation = Vector3(-PI / 2, PI / 2, 0)
 	statue.position = at + Vector3(0, 2.05, 0)
 	root.add_child(statue)
-	var gull := Build.sphere_mesh(0.18, Color(0.95, 0.95, 0.95), 10)
-	gull.scale = Vector3(1.0, 0.8, 1.5)
-	gull.position = at + Vector3(0.15, 4.45, 0)
+	var gull := Props.gull()
+	gull.position = at + Vector3(HAT_TOP.x, HAT_TOP.y, HAT_TOP.z)
+	gull.rotation.y = 0.6
+	gull.scale = Vector3.ONE * 1.4
+	for wing in ["WingL", "WingR"]:
+		(gull.get_node(wing) as Node3D).scale = Vector3(0.22, 1.0, 1.5)  # folded
 	root.add_child(gull)
 	var plaque := _label("GULLET SQUARE", 64, Color(0.9, 0.85, 0.6), 0.005)
 	plaque.position = at + Vector3(-2.65, 0.4, 0)

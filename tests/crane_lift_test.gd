@@ -391,7 +391,8 @@ func _physics_process(delta: float) -> void:
 						g["radius"] = 0.01
 						var alive_before: int = world.gulls.alive_count()
 						world.request_shoot(origin, (g["pos"] - origin).normalized())
-						if world.gulls.alive_count() != alive_before - 1:
+						# a spread can take a second gull flying through the same patch
+						if world.gulls.alive_count() >= alive_before:
 							_finish(false, "shot missed a sitting gull (%d alive)" % world.gulls.alive_count())
 							return
 						_log("took the shotgun and dropped a gull (%d left)" % world.gulls.alive_count())

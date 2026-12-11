@@ -40,8 +40,14 @@ varying float dug;
 varying vec3 base_n;
 varying vec2 field_uv;
 
+// Whole-number hash. The usual fract(sin()) one rounds differently on either
+// side of a grid line on some cards, which drew hard straight edges on the mud.
 float hash(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+	ivec2 q = ivec2(round(p * 10.0));
+	uint h = uint(q.x) * 374761393u + uint(q.y) * 668265263u;
+	h = (h ^ (h >> 13u)) * 1274126177u;
+	h = (h ^ (h >> 16u)) * 2246822519u;
+	return float((h ^ (h >> 13u)) >> 8u) / 16777216.0;
 }
 
 float noise(vec2 p) {

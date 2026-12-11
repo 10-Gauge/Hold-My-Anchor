@@ -16,6 +16,8 @@ const STONE := Color(0.55, 0.53, 0.5)
 const GRASS := Color(0.36, 0.48, 0.24)
 
 var sun: DirectionalLight3D
+## the floating names of the other spots (off while the ending plays)
+var show_names := true
 var environment: Environment
 var _gulls: Array[Node3D] = []
 var _flags: Array[Node3D] = []
@@ -162,6 +164,9 @@ func _build_sky_and_light() -> void:
 	sun.light_energy = 1.6
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.5
+	# thin round things like the rails came out speckled with their own shadow
+	sun.shadow_bias = 0.12
+	sun.shadow_normal_bias = 3.5
 	sun.directional_shadow_max_distance = 90.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.light_angular_distance = 1.0
@@ -294,41 +299,56 @@ func _build_sea() -> void:
 
 
 func _build_tide_pools() -> void:
-	var pool_mat := StandardMaterial3D.new()
-	pool_mat.albedo_color = Color(0.28, 0.6, 0.68, 0.8)
-	pool_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	pool_mat.roughness = 0.04
-	pool_mat.metallic_specular = 0.8
+	var water := StandardMaterial3D.new()
+	water.vertex_color_use_as_albedo = true
+	water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	water.roughness = 0.06
+	water.metallic_specular = 0.5
+	water.render_priority = 1
+	var wet := StandardMaterial3D.new()
+	wet.vertex_color_use_as_albedo = true
+	wet.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wet.roughness = 0.45
+	var deep := Color(0.1, 0.24, 0.25)
+	var mud := Color(0.2, 0.14, 0.09)
 	for i in 26:
 		var pos := Vector3(_rng.randf_range(-70, 70), 0.025, _rng.randf_range(-55, 50))
 		if _near_play_area(pos, 9.0):
 			continue
-		var outline := PackedVector2Array()
-		var sides := 18
 		var r := _rng.randf_range(1.2, 4.5)
-		for s in sides:
-			var a := TAU * s / sides
-			var rr := r * (0.8 + 0.2 * sin(a * 3.0 + i))
-			outline.append(Vector2(cos(a) * rr * 1.4, sin(a) * rr))
-		var pool := MeshInstance3D.new()
-		pool.mesh = Build.extrude_mesh(outline, 0.01)
-		pool.material_override = pool_mat
-		pool.rotation.x = -PI / 2
-		pool.rotation.z = _rng.randf() * TAU
+		var turn := _rng.randf() * TAU
+		# wet mud soaking out round the edge, then the water, both fading out
+		var soak := _pool_mesh(r, i, [[0.0, Color(mud, 0.85)], [1.0, Color(mud, 0.8)], [1.45, Color(mud, 0.0)]], wet)
+		soak.position = pos - Vector3(0, 0.01, 0)
+		soak.rotation.y = turn
+		_site_root.add_child(soak)
+		var pool := _pool_mesh(r, i, [[0.0, Color(deep, 0.92)], [0.7, Color(deep, 0.85)], [0.96, Color(deep.lightened(0.15), 0.5)], [1.04, Color(deep.lightened(0.15), 0.0)]], water)
 		pool.position = pos
-		pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pool.rotation.y = turn
 		_site_root.add_child(pool)
-		# darker wet mud ring around each pool
-		var ring := MeshInstance3D.new()
-		var scaled := PackedVector2Array()
-		for v in outline:
-			scaled.append(v * 1.25)
-		ring.mesh = Build.extrude_mesh(scaled, 0.005)
-		ring.material_override = Build.mat(Color(0.25, 0.19, 0.13), 0.35)
-		ring.rotation = pool.rotation
-		ring.position = pos - Vector3(0, 0.01, 0)
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_site_root.add_child(ring)
+
+
+## A flat wobbly puddle: rings of [how far out, colour] from the middle.
+func _pool_mesh(r: float, wobble: int, rings: Array, material: Material) -> MeshInstance3D:
+	var sides := 48
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)
+	for k in rings.size() - 1:
+		for side in sides:
+			var quad: Array = []
+			for corner in [[k, side], [k, side + 1], [k + 1, side], [k + 1, side + 1]]:
+				var a := TAU * float(corner[1] % sides) / sides
+				var out: float = r * (0.8 + 0.2 * sin(a * 3.0 + wobble) + 0.05 * sin(a * 7.0 + wobble * 2.0)) * float(rings[corner[0]][0])
+				quad.append([Vector3(cos(a) * out * 1.4, 0.0, sin(a) * out), rings[corner[0]][1]])
+			for v in [0, 2, 3, 0, 3, 1]:
+				st.set_color(quad[v][1])
+				st.add_vertex(quad[v][0])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = material
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 func _near_play_area(p: Vector3, margin: float) -> bool:
@@ -1581,13 +1601,25 @@ func set_boat(pos: Vector2, yaw: float, speed: float, sailing: bool = false, wat
 		var away := pos.distance_to(Sites.sea_pos(site))
 		environment.fog_density = lerpf(_base_fog, 0.0065, smoothstep(140.0, 300.0, away))
 	var moored := speed < 0.01 and site >= 0 and pos.distance_to(Sites.sea_pos(site)) < 1.0
+	var taken: Array[Vector2] = []  # bearing, row
 	for i in _marks.size():
 		var at: Vector2 = Sites.sea_pos(i) + MARK_OFFSET
 		_marks[i].transform = inv * Transform3D(Basis(), Vector3(at.x, 0.0, at.y))
 		var label := _marks[i].get_node("Name") as Label3D
-		label.visible = not (moored and i == site)
+		label.visible = show_names and not (moored and i == site)
 		var d := pos.distance_to(at)
 		label.text = "%s\n%d m" % [Sites.site_name(i), int(d)] if d > 60.0 else Sites.site_name(i)
+		# the name hangs nearer than the mark itself, out of the haze and clear of
+		# the horizon, one row higher for each other name in the same direction
+		var near_d := minf(d, MARK_LABEL_DIST)
+		var pull := (pos - at).normalized() * (d - near_d)
+		var bearing := (at - pos).angle()
+		var row := 0
+		if label.visible:
+			while taken.any(func(t: Vector2) -> bool: return int(t.y) == row and absf(angle_difference(t.x, bearing)) < 0.42):
+				row += 1
+			taken.append(Vector2(bearing, row))
+		label.position = Vector3(pull.x, 8.0 if d < 60.0 else near_d * (0.075 + 0.095 * row) + 3.0, pull.y)
 
 
 ## Patches of foam dropped off the stern corners and the prop wash, left
@@ -1661,6 +1693,8 @@ func _spawn_foam(at: Vector2, drift: Vector2, size: float) -> void:
 
 ## a channel marker sits off each anchorage (to port and a little astern)
 const MARK_OFFSET := Vector2(-34.0, -22.0)
+## how far off the floating site names are drawn
+const MARK_LABEL_DIST := 160.0
 
 
 ## Tall striped marker buoys with a light and the spot's name, one per spot,

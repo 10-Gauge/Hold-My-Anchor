@@ -457,6 +457,7 @@ func _build_bell_and_shop() -> void:
 	bell_label.text = "TIDE BELL"
 	bell_label.font_size = 36
 	bell_label.outline_size = 8
+	bell_label.double_sided = false  # it read backwards through the glass
 	bell_label.pixel_size = 0.0036
 	bell_label.position = Vector3(0.24, 0.62, 0.0)
 	bell_label.rotation.y = PI / 2
@@ -472,6 +473,7 @@ func _build_bell_and_shop() -> void:
 	kit_label.text = UIKit.cash(MEDKIT_COST)
 	kit_label.font_size = 40
 	kit_label.outline_size = 8
+	kit_label.double_sided = false  # it read backwards through the glass
 	kit_label.pixel_size = 0.005
 	kit_label.position = MEDKIT_POS + Vector3(0, 0.27, 0.08)
 	add_child(kit_label)
@@ -497,6 +499,7 @@ func _build_bell_and_shop() -> void:
 	rack_label.text = "GULL CONTROL"
 	rack_label.font_size = 26
 	rack_label.outline_size = 8
+	rack_label.double_sided = false  # it read backwards through the glass
 	rack_label.pixel_size = 0.005
 	rack_label.position = Vector3(0, 0.22, 0.04)
 	rack.add_child(rack_label)
@@ -830,11 +833,13 @@ func _finale_play(stats: Array, names: Array) -> void:
 	if finale_playing():
 		return
 	hud.set_tooltip("")
+	scenery.show_names = false
 	_finale = FinaleScript.new()
 	_finale.world = self
 	_finale.stats = stats
 	_finale.crew = names
 	_finale.finished.connect(func() -> void:
+		scenery.show_names = true
 		var me := local_player()
 		if me != null and me.camera != null:
 			me.camera.make_current()

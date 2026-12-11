@@ -664,7 +664,7 @@ func _walkaround(world: Node, cam: Camera3D) -> void:
 		await _wait(0.25)
 		await _capture("w%02d_crane_seat_%d" % [n, k])
 		n += 1
-	cam.global_position = world.crane.cab_seat_global() + Vector3(2.5, -1.0, 2.5)
+	cam.global_position = world.crane.cab_seat_global() + Vector3(2.5, 0.8, 2.5)
 	cam.look_at(world.crane.cab_seat_global() + Vector3(0, 0.8, 0), Vector3.UP)
 	await _wait(0.25)
 	await _capture("w%02d_crane_cab_outside" % n)
