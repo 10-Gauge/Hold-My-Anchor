@@ -104,6 +104,8 @@ func _boot() -> void:
 	if world == null and title_scene != null:
 		title_scene.intro_finished.connect(_reveal_title)
 		title_scene.play_intro()
+		if "--boot-test" in OS.get_cmdline_user_args():
+			title_scene.skip_intro()
 	var tw := loading.create_tween()
 	tw.tween_property(loading, "modulate:a", 0.0, 0.45)
 	await tw.finished
@@ -118,6 +120,11 @@ func _reveal_title() -> void:
 	title.show_main()
 	var tw := title.create_tween()
 	tw.tween_property(title, "modulate:a", 1.0, 0.8)
+	if "--boot-test" in OS.get_cmdline_user_args():
+		# CI: made it through the loading screen and intro to the menu
+		await tw.finished
+		print("BOOT OK in %.1f s" % (Time.get_ticks_msec() / 1000.0))
+		get_tree().quit()
 
 
 func _handle_cmdline() -> void:

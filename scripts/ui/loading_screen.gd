@@ -142,34 +142,24 @@ func caught_up() -> bool:
 	return _shown >= progress - 0.001
 
 
-## Loads every model and texture the title scene and the voyage use, on worker
-## threads, reporting 0..1 through on_progress. Awaitable.
+## Loads every model and texture the title scene and the voyage use, a few
+## milliseconds' worth each frame, reporting 0..1 through on_progress. Awaitable.
 func preload_assets(on_progress: Callable) -> void:
 	var paths: Array[String] = []
 	for dir in ["res://models/", "res://textures/"]:
 		_collect(dir, paths)
-	for p in paths:
-		ResourceLoader.load_threaded_request(p, "", true)
-	var pending := paths.duplicate()
-	while not pending.is_empty():
-		var total := 0.0
-		var still: Array[String] = []
-		for p in paths:
-			if not pending.has(p):
-				total += 1.0
-				continue
-			var prog := [0.0]
-			var st := ResourceLoader.load_threaded_get_status(p, prog)
-			if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-				total += float(prog[0])
-				still.append(p)
-			else:
-				if st == ResourceLoader.THREAD_LOAD_LOADED:
-					cache.append(ResourceLoader.load_threaded_get(p))
-				total += 1.0
-		pending = still
-		on_progress.call(total / maxf(paths.size(), 1.0))
-		await get_tree().process_frame
+	# on the main thread, a slice per frame: the threaded loader can lock up
+	# or crash with this many models in flight
+	var slice := Time.get_ticks_msec()
+	for i in paths.size():
+		var res := ResourceLoader.load(paths[i])
+		if res != null:
+			cache.append(res)
+		if Time.get_ticks_msec() - slice > 12:
+			on_progress.call(float(i + 1) / paths.size())
+			await get_tree().process_frame
+			slice = Time.get_ticks_msec()
+	on_progress.call(1.0)
 
 
 func _collect(dir: String, out: Array[String]) -> void:

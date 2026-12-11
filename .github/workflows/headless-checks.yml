@@ -150,6 +150,14 @@ jobs:
       - name: Import project
         run: ~/godot/godot --headless --path . --import
 
+      - name: Cold start through the loading screen
+        run: |
+          rm -rf ~/.local/share/godot/app_userdata/*/shader_cache ~/.local/share/godot/app_userdata/*/vulkan
+          xvfb-run -a -s "-screen 0 1600x900x24" \
+            timeout 600 ~/godot/godot --path . --rendering-driver vulkan --resolution 1600x900 -- --boot-test --windowed 2>&1 | tee boot.log
+          grep -q "BOOT OK" boot.log
+          ! grep -E "SCRIPT ERROR|Parse Error" boot.log
+
       - name: Take walkaround screenshots
         run: |
           xvfb-run -a -s "-screen 0 1600x900x24" \
