@@ -129,6 +129,9 @@ var _rings: Array[MeshInstance3D] = []
 var _ring_mat: Material
 var _ring_rigged_mat: Material
 var _drip_t := 0.0
+## wet mud under and round it, inside its box: what you see between the body
+## and the trench once the mud's been cleared off the top
+var _bed: MeshInstance3D
 
 
 func _init() -> void:
@@ -189,7 +192,31 @@ func set_kind(new_kind: String) -> void:
 	_shape.position = Vector3(0, center_y, 0)
 	add_child(_shape)
 	_build_rings()
+	_build_bed()
 	refresh_visuals()
+
+
+func _build_bed() -> void:
+	if _bed != null:
+		_bed.queue_free()
+	_bed = MeshInstance3D.new()
+	_bed.name = "MudBed"
+	var box := BoxMesh.new()
+	# a shallow tray of mud a little inside the box, so it never pokes out past the trench
+	box.size = Vector3(size.x - 0.06, 0.05, size.z - 0.06)
+	_bed.mesh = box
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.2, 0.15, 0.11)
+	var tex := Build.texture("mud", "albedo")
+	if tex != null:
+		m.albedo_texture = tex
+		m.albedo_color = Color(0.45, 0.38, 0.33)
+		m.uv1_triplanar = true
+		m.uv1_scale = Vector3.ONE * 0.6
+	m.roughness = 0.25
+	_bed.material_override = m
+	_bed.position = Vector3(0, center_y - size.y * 0.5 + 0.02, 0)
+	add_child(_bed)
 
 
 ## A shackle ring at each rigging point.
@@ -477,6 +504,8 @@ func break_free() -> void:
 
 
 func refresh_visuals() -> void:
+	if _bed != null:
+		_bed.visible = buried and kind != "whale"
 	for i in _rings.size():
 		# no shackles on a whale until someone's actually slung a strop round it
 		_rings[i].visible = point_exposed(i) and (kind != "whale" or rigged.has(i))
