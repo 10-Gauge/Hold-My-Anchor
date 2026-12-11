@@ -1079,17 +1079,19 @@ func captains_log() -> String:
 
 
 ## Host, at the end of a tide: what the town hands the crew.
-func _town_payouts() -> String:
-	var out := ""
+## What the town paid out this tide, for the report: museum visitors for
+## the curios on show, and the bank's interest.
+func _town_payouts() -> Dictionary:
+	var out := {}
 	if town_done("museum") and curios.size() > 0:
 		var visitors := curios.size() * Town.MUSEUM_PER_CURIO
 		money += visitors
-		out += "\nMuseum visitors paid %s to gawp at your curios." % UIKit.cash(visitors)
+		out["museum"] = visitors
 	if town_done("bank"):
 		var interest := mini(int(money * Town.BANK_RATE), Town.BANK_CAP)
 		if interest > 0:
 			money += interest
-			out += "\nBank of Saltmere interest: %s." % UIKit.cash(interest)
+			out["bank"] = interest
 	return out
 
 
@@ -1121,14 +1123,14 @@ func _town_tooltip(id: String) -> void:
 
 func _town_hint(id: String) -> String:
 	if id == "storm":
-		return ("[E] Turn storm season %s" % ("off" if storm_season else "on")) if saltmere_rung else "Storm season: ring the Saltmere Bell first"
+		return ("[E] Turn storm season %s" % ("off" if storm_season else "on")) if saltmere_rung else "{lock|Storm season} {bell|Ring the Saltmere Bell first}"
 	var p := Town.get_project(id)
 	if town_done(id):
-		return "%s: done!" % p["name"]
+		return "{check|%s}" % p["name"]
 	var owed := Town.remaining(id, town_funds)
 	if owed <= 0:
-		return "%s: paid for, needs %s" % [p["name"], Town.landmark_name(str(p["needs"]))]
-	return "[E] Put %s towards %s" % [UIKit.cash(mini(mini(owed, Town.CHUNK), money)), p["name"]] if money > 0 else "Put money towards %s (the crew's skint)" % p["name"]
+		return "{check|%s} {lock|Needs %s}" % [p["name"], Town.landmark_name(str(p["needs"]))]
+	return "[E] Put money towards %s {coin|%s}" % [p["name"], UIKit.cash(mini(mini(owed, Town.CHUNK), money))] if money > 0 else "{lock|%s} {coin|!$0}" % p["name"]
 
 
 # --- The shop on the dock -------------------------------------------------------------
@@ -1709,19 +1711,16 @@ func _end_tide() -> void:
 	var left := finds.remaining()
 	_clear_finds.rpc()
 	var earned := money - _tide_start_money
-	var report := "TIDE %d REPORT\n\n%s earned\n%d big hauls\n%d small finds stashed" % [
-		tide_number, UIKit.cash(earned), hauls - _tide_start_hauls, _tide_finds]
-	if left > 0:
-		report += "\n(the sea took back %d you missed)" % left
-	report += _town_payouts()
+	var report := {"tide": tide_number, "earned": earned, "hauls": hauls - _tide_start_hauls,
+		"finds": _tide_finds, "lost": left, "forecast": -1}
+	report.merge(_town_payouts())
 	whale_streak = whale_streak + 1 if _whale_this_tide else 0
 	best_whale_streak = maxi(best_whale_streak, whale_streak)
 	_whale_this_tide = false
 	if town_done("office"):
 		var roll := _rng.randf() * (0.5 if storm_season else 1.0)
 		forecast = 2 if roll < 0.15 else (1 if roll < 0.45 else 0)
-		report += "\nThe harbour clock says: %s next tide." % ["fair weather", "rain", "a storm"][forecast]
-	report += "\n\nSpend it at the dock, or ring the bell for another go."
+		report["forecast"] = forecast
 	_tide_report.rpc(report)
 	save_now(false)
 
@@ -1896,9 +1895,9 @@ func _site_tells(list: Dictionary) -> void:
 	_tells_key = ""
 
 
-## At high tide the mud's under a few metres of sea: a rusty slick and a few
-## bubbles on the surface over each buried piece, and floats round the edge of
-## the soft mud, so the crew can see where to settle her.
+## At high tide the mud's under a few metres of sea: floats round the edge of
+## the soft mud show the crew where to settle her. Nothing marks where the
+## pieces are buried; that's for the crew to find.
 func _show_site_tells() -> void:
 	var entries: Array = []
 	if sailing() or scenery.site != site:
@@ -1920,40 +1919,10 @@ func _show_site_tells() -> void:
 		root.name = "SiteTells"
 		scenery.world_root.add_child(root)
 		if not Sites.is_dock(scenery.site):
-			for e in entries:
-				root.add_child(_slick(Vector3(float(e[0]), 0.0, float(e[1])), maxf(float(e[3]), float(e[4])) * 0.5 + 0.8))
 			_edge_floats(root)
 	var depth := water_depth()
 	root.visible = depth > 0.6
 	root.position.y = depth + 0.03
-
-
-func _slick(at: Vector3, radius: float) -> Node3D:
-	var n := Node3D.new()
-	n.position = at
-	var disc := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = radius
-	cyl.bottom_radius = radius
-	cyl.height = 0.01
-	cyl.radial_segments = 14
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.5, 0.28, 0.1, 0.5)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cyl.material = mat
-	disc.mesh = cyl
-	disc.scale = Vector3(1.0, 1.0, 0.7)
-	disc.rotation.y = fmod(at.x * 1.7 + at.z, TAU)
-	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	n.add_child(disc)
-	for k in 4:
-		var bub := Build.sphere_mesh(0.07 + 0.03 * (k % 2), Color(0.92, 0.95, 0.95), 6)
-		var a := k * 1.9 + at.x
-		bub.position = Vector3(cos(a) * radius * 0.35, 0.02, sin(a) * radius * 0.3)
-		bub.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		n.add_child(bub)
-	return n
 
 
 ## Orange floats round the edge of the soft mud, every 8 m or so.
@@ -3944,8 +3913,8 @@ func _wash_aboard() -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _tide_report(text: String) -> void:
-	hud.show_report(text)
+func _tide_report(report: Dictionary) -> void:
+	hud.show_report(report)
 	Sfx.play("fanfare", null, -2.0, 0.0)
 
 
@@ -4884,14 +4853,32 @@ func helm_state() -> Dictionary:
 			"shift": 90.0,
 		},
 	}
+	# the same again as numbers and pictures, for the helm's instruments
+	state["throttle"] = throttle
+	state["knots"] = knots
+	state["heading"] = float(heading)
+	state["fuel"] = fuel
+	state["fuel_max"] = fuel_max()
+	state["swell"] = sea_amp() * 2.0 if sea_amp() > 0.02 else 0.0
 	if fuel <= 0.0 and sailing():
 		state["alert"] = "Out of fuel: [W] sail slowly or [R] call the tug (%s)" % UIKit.cash(tow_fee())
+		state["alert_chip"] = {"icon": "fuel", "bad": true, "text": "Out of fuel   ·   tug " + UIKit.cash(tow_fee())}
 	if not sailing():
 		var why := sail_block_reason()
 		state["course"] = why if not why.is_empty() else "Moored at %s. [W] to cast off." % Sites.site_name(site)
+		state["status"] = Sites.site_name(site)
+		state["status_icon"] = "anchor"
+		if tide_state != "high":
+			state["alert_chip"] = {"icon": "wave", "text": "Tide's out: sail at high tide"}
+		elif crane.attached != null:
+			state["alert_chip"] = {"icon": "hook", "bad": true, "text": "Unhook the crane first"}
+		else:
+			state["alert_chip"] = {"icon": "anchor", "keys": [["W", "Cast off"]]}
 		return state
 	if moor_t >= 0.0:
 		state["course"] = "Dropping anchor..."
+		state["status"] = "Dropping anchor"
+		state["status_icon"] = "anchor"
 		return state
 	var target := course_to if course_to >= 0 else Sites.nearest(_vis_pos)
 	var to := Sites.sea_pos(target) - _vis_pos
@@ -4900,14 +4887,20 @@ func helm_state() -> Dictionary:
 	var steer := "dead ahead" if absi(rel) < 8 else ("%d° stbd" % rel if rel > 0 else "%d° port" % -rel)
 	var mark := "To" if course_to >= 0 else "Nearest:"
 	state["course"] = "%s %s  ·  %d m  ·  %s" % [mark, Sites.site_name(target), dist, steer]
+	state["target"] = {"name": Sites.site_name(target), "dist": dist, "rel": rel, "to": course_to >= 0}
 	var near := Sites.nearest(_vis_pos)
 	var near_local := _vis_pos - Sites.sea_pos(near)
 	if Sites.is_dock(near) and near_local.length() <= Sites.ANCHOR_RADIUS:
 		state["alert"] = "At the quay! " + ("[X] tie up" if absf(boat_speed) <= ANCHOR_MAX_SPEED else "Slow down [S] to tie up")
+		state["alert_chip"] = {"icon": "anchor", "keys": [["X", "Tie up"]]} if absf(boat_speed) <= ANCHOR_MAX_SPEED \
+			else {"icon": "anchor", "text": "At the quay", "keys": [["S", "Slow down"]]}
 	elif not Sites.is_dock(near) and absf(near_local.x) <= SETTLE_AREA.x and absf(near_local.y) <= SETTLE_AREA.y:
 		state["alert"] = "Over the flats! " + ("Ring the tide bell to settle here" if absf(boat_speed) <= ANCHOR_MAX_SPEED else "Slow down [S], then ring the tide bell")
+		state["alert_chip"] = {"icon": "bell", "text": "Ring the bell to settle here"} if absf(boat_speed) <= ANCHOR_MAX_SPEED \
+			else {"icon": "bell", "text": "Over the flats", "keys": [["S", "Slow down"]]}
 	elif _autopilot >= 0:
 		state["alert"] = "Autopilot engaged"
+		state["alert_chip"] = {"icon": "check", "text": "Autopilot"}
 	return state
 
 
@@ -5521,8 +5514,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return ""
 	var pos := me.global_position
 	if excavator.operator_id == my_id:
-		var where := "On deck: drive off the bow ramp at low tide." if excavator.on_deck(excavator.position) else "Get the bucket over the salvage and scoop."
-		return where
+		return "{wave|Down the bow ramp at low tide}" if excavator.on_deck(excavator.position) else ""
 	if excavator.near(pos) and helm_id != my_id and crane.operator_id != my_id:
 		if excavator.operator_id != 0:
 			return "%s's driving the excavator." % Net.player_name(excavator.operator_id)
@@ -5530,7 +5522,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 	if at_ladder(pos):
 		return "[W] or [E] Climb the ladder back aboard"
 	if helm_id != my_id and near_chest(pos):
-		return "[E] Open the sea chest: change sailor, try on what the crew's earned"
+		return "[E] Open the sea chest"
 	if not Net.crew_ready:
 		if multiplayer.is_server():
 			return "The crew's still picking sailors. [C] crew lobby, then Start the voyage."
@@ -5539,65 +5531,65 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return ""
 	if sailing():
 		if helm_id == 0 and at_wheel(me):
-			return "[E] Take the wheel. Nobody's steering!"
-		return "Under way. %s at the wheel. Enjoy the sea air." % (Net.player_name(helm_id) if helm_id != 0 else "Nobody")
+			return "[E] Take the wheel {warn|!Nobody's steering}"
+		return "{people|%s at the wheel}" % (Net.player_name(helm_id) if helm_id != 0 else "Nobody")
 	if docked():
 		var stand := targeted_stand(me)
 		if stand.begins_with("town:"):
 			return _town_hint(stand.substr(5))
 		if stand == "shells":
 			if not has_shotgun:
-				return "Shells, for a shotgun you haven't found yet."
+				return "{lock|Find the shotgun first}"
 			if shells >= SHELLS_MAX:
-				return "You can't carry any more shells (%d)." % shells
-			return "[E] Buy %d shotgun shells for %s (you have %d)" % [SHELL_PACK, UIKit.cash(SHELL_COST), shells] if money >= SHELL_COST else "Need %s for shells" % UIKit.cash(SHELL_COST)
+				return "{shell|%d} {check|Full}" % shells
+			return "[E] Buy %d shells {coin|%s} {shell|%d}" % [SHELL_PACK, UIKit.cash(SHELL_COST), shells] if money >= SHELL_COST else "{lock|Shells} {coin|!%s}" % UIKit.cash(SHELL_COST)
 		if stand == "spare_sling" or stand == "spare_cable":
 			var spare := "spare sling" if stand == "spare_sling" else "spare cable reel"
 			var why := spare_block_reason(stand)
 			if not why.is_empty():
 				return why + "."
 			var price := spare_cost(stand)
-			return "[E] Buy a %s for the rigging bin for %s" % [spare, UIKit.cash(price)] if money >= price else "Need %s for a %s" % [UIKit.cash(price), spare]
+			return "[E] Buy a %s {coin|%s}" % [spare, UIKit.cash(price)] if money >= price else "{lock|%s} {coin|!%s}" % [spare.capitalize(), UIKit.cash(price)]
 		if stand != "":
 			var level := int(upgrades.get(stand, 0))
 			var cost := shop_cost(stand, level)
 			if cost < 0:
-				return "Sold out. You've got the best there is."
-			return "[E] Buy %s for %s" % [Upgrades.tier_name(stand, level + 1), UIKit.cash(cost)] if money >= cost else "Need %s for %s" % [UIKit.cash(cost), Upgrades.tier_name(stand, level + 1)]
+				return "{check|You've got the best there is}"
+			return "[E] Buy %s {coin|%s}" % [Upgrades.tier_name(stand, level + 1), UIKit.cash(cost)] if money >= cost else "{lock|%s} {coin|!%s}" % [Upgrades.tier_name(stand, level + 1), UIKit.cash(cost)]
 	if near_lever(me.hand_position()):
 		return "[E] %s the ramp" % ("Raise" if ramp_down else "Lower")
 	if at_wheel(me):
 		if helm_id != 0:
 			return "%s has the wheel." % Net.player_name(helm_id)
-		return "[E] Take the wheel   ·   moored at %s   ·   [M] sea chart" % Sites.site_name(site)
+		return "[E] Take the wheel   ·   [M] Sea chart {anchor|%s}" % Sites.site_name(site)
 	var hand0 := me.hand_position()
 	if hand0.distance_to(MEDKIT_POS) < MEDKIT_REACH or pos.distance_to(MEDKIT_POS) < MEDKIT_REACH:
 		if int(health.get(my_id, MAX_HEALTH)) >= MAX_HEALTH:
-			return "The first-aid box. You're fit as a fiddle."
-		return "[E] Patch yourself up (%s)" % UIKit.cash(MEDKIT_COST)
+			return "{heart|} {check|Fit as a fiddle}"
+		return "[E] Patch yourself up {coin|%s}" % UIKit.cash(MEDKIT_COST)
 	if near_bin(pos):
 		if crane.cable_out > 0.0 and spare_cables > 0:
 			return "[E] Reeve the spare cable reel onto the crane now"
 		if broken_slings > 0 and spare_slings > 0:
-			return "[E] Fit a spare sling (%d snapped, %d in the bin)" % [broken_slings, spare_slings]
+			return "[E] Fit a spare sling {sling|!%d snapped} {sling|%d spare}" % [broken_slings, spare_slings]
 	if hand0.distance_to(RACK_POS) < RACK_REACH or pos.distance_to(RACK_POS) < RACK_REACH:
 		if not has_shotgun:
-			return "An empty gun rack. Something out in the metal junk might fit it."
+			return "{lock|Empty gun rack} · Something in the metal junk might fit"
 		if gun_holder == my_id:
 			return "[E] Put the shotgun back"
 		if gun_holder == 0:
-			return "[E] Take the rusty shotgun (%d shells)" % shells
+			return "[E] Take the rusty shotgun {shell|%d}" % shells
 		return "%s has the shotgun." % Net.player_name(gun_holder)
 	if me.has_gun():
 		if shells <= 0:
-			return "Out of shells! Buy more at the harbour dock.   ·   Put it back on the rack to dig"
-		return "[Click] Shoot the gulls (%d left)   ·   %d shells   ·   Put it back on the rack to dig" % [gulls.alive_count(), shells]
+			return "{shell|!0} {anchor|More at the harbour} · Rack it to dig"
+		return "[Click] Shoot the gulls {gull|%d} {shell|%d} · Rack it to dig" % [gulls.alive_count(), shells]
 	if whale.active and not whale.leaving and whale._skin_distance(pos) < 4.0:
-		return "THE WHALE!  Walk into it to push it toward the sea (%d pushing)   ·   [E] Splash it with water (%d%% wet)" % [whale.pushers, int(whale.wetness * 100.0)]
+		return "[E] Splash it with water {people|%d pushing} {wave|%d%% wet} · Walk into it to push it to the sea" % [whale.pushers, int(whale.wetness * 100.0)]
 	if pos.distance_to(CURIO_POS) < CURIO_REACH:
-		return "The curio shelves: %d of %d found. Rare finds glow in the mud, and every new kind pays a bonus." % [curios.size(), FindsScript.kind_count()]
+		return "{star|%d / %d curios} · Rare finds glint up close" % [curios.size(), FindsScript.kind_count()]
 	if near_stash(pos) and my_bag_count == 0:
-		return "The finds crate. Walk up to it with a full bag to empty it."
+		return "{crate|Finds crate} · Walk up with a full bag to empty it"
 	if crane.near_lift(pos):
 		if crane.lift_t != crane.lift_target:
 			return "The lift's on its way..."
@@ -5610,8 +5602,8 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		var free_pt := on_hook.nearest_exposed_point(hand, RIG_REACH, false)
 		if free_pt >= 0:
 			if on_hook.rigged.size() >= crane.max_slings:
-				return "A spare hook point. Buy better rigging to use it (%d of %d slings used)." % [on_hook.rigged.size(), crane.max_slings]
-			return "[E] Rig a sling to this point (%d of %d slings used)" % [on_hook.rigged.size(), crane.max_slings]
+				return "{lock|Spare hook point} {sling|!%d / %d} · Better rigging uses it" % [on_hook.rigged.size(), crane.max_slings]
+			return "[E] Rig a sling here {sling|%d / %d}" % [on_hook.rigged.size(), crane.max_slings]
 		if on_hook.rigged.size() > 1 and on_hook.nearest_exposed_point(hand, RIG_REACH, true) >= 0:
 			return "[E] Take this sling off"
 	if near_bell_rope(me.global_position):
@@ -5641,18 +5633,18 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return "[E] Grab the hook and guide it"
 	if near_bin(pos):
 		if broken_slings > 0:
-			return "The rigging bin. %d sling%s snapped and no spares left: buy more at the harbour dock." % [broken_slings, "" if broken_slings == 1 else "s"]
-		return "The rigging bin: %s. Stock it at Harbour Supply Co." % bin_summary()
+			return "{sling|!%d snapped} {lock|No spares} {anchor|Buy at the harbour}" % broken_slings
+		return "{sling|%d} {cable|%d} {crate|%d / %d}" % [spare_slings, spare_cables, bin_load(), bin_capacity()]
 	var grab := targeted_find(me)
 	if grab >= 0:
 		if my_bag_count >= bag_capacity():
-			return "%s. Your bag's full! Empty it at the FINDS crate." % finds.find_name(grab).capitalize()
-		return "[E] Pick up %s (%s)" % [finds.find_name(grab), UIKit.cash(finds.find_value(grab))]
+			return "{bag|!Full} {arrow_r|} {crate|Finds crate}"
+		return "[E] Pick up %s {coin|%s}" % [finds.find_name(grab), UIKit.cash(finds.find_value(grab))]
 	var idx := nearest_buried(pos, 3.6)
 	if idx >= 0:
 		var s := salvage[idx]
 		if not dig_allowed():
-			return "A buried %s. It's underwater until low tide." % s.item_name
+			return "{wave|%s: underwater till low tide}" % s.item_name.capitalize()
 		var slings := mini(crane.max_slings, maxi(s.exposed_count(), 1))
 		var need := s.required_pull_with(slings)
 		var limit := minf(crane.capacity_kg, s.sling_limit_kg(slings))
@@ -5664,7 +5656,7 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return "[Hold click] Dig"
 
 	if my_bag_count >= bag_capacity() and tide_state == "low":
-		return "Bag full! Empty it into the FINDS crate by the ramp."
+		return ""  # the bag-full chip at the bottom says it
 	return ""
 
 
