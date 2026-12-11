@@ -27,6 +27,7 @@ static func model(id: String, tier: int = 1) -> Node3D:
 		"boat": return _book("BOATS FOR SALE", Color(0.15, 0.4, 0.5))
 		"shells": return _shells()
 		"tank": return _jerrycan()
+		"engine": return _propeller()
 		"excavator": return _excavator()
 		"bin": return _bin(tier)
 		"spare_sling": return _spare_sling()
@@ -373,3 +374,33 @@ static func _shells() -> Node3D:
 
 static func _jerrycan() -> Node3D:
 	return Kit.make("res://models/polyhaven/metal_jerrycan/metal_jerrycan.gltf", 0.5, Kit.HEIGHT)
+
+
+## A bronze three-bladed prop on its shaft.
+static func _propeller() -> Node3D:
+	var root := Node3D.new()
+	var bronze := Build.mat(Color(0.72, 0.5, 0.25), 0.35, 0.85)
+	var hub := Build.cylinder_mesh(0.07, 0.14, Color(0.72, 0.5, 0.25), 12)
+	hub.material_override = bronze
+	hub.rotation.x = PI / 2
+	hub.position.y = 0.28
+	root.add_child(hub)
+	var shaft := Build.cylinder_mesh(0.025, 0.35, Color(0.6, 0.6, 0.62), 8)
+	shaft.material_override = Build.mat(Color(0.6, 0.6, 0.62), 0.3, 0.9)
+	shaft.rotation.x = PI / 2
+	shaft.position = Vector3(0, 0.28, -0.22)
+	root.add_child(shaft)
+	for k in 3:
+		var arm := Node3D.new()
+		arm.position.y = 0.28
+		arm.rotation.z = k * TAU / 3.0
+		root.add_child(arm)
+		var blade := Build.box_mesh(Vector3(0.11, 0.2, 0.02), Color(0.72, 0.5, 0.25))
+		blade.material_override = bronze
+		blade.position.y = 0.13
+		blade.rotation = Vector3(0.0, 0.45, 0.15)
+		arm.add_child(blade)
+	var stand := Build.box_mesh(Vector3(0.12, 0.16, 0.12), Color(0.3, 0.22, 0.15))
+	stand.position.y = 0.08
+	root.add_child(stand)
+	return root

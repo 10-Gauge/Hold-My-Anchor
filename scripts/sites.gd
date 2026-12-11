@@ -161,31 +161,69 @@ static func nearest(pos: Vector2) -> int:
 	return best
 
 
-## The solid ground the scenery builds at a spot, in the spot's own space
-## (x across, y = z toward the coast). Keep in step with the builders in
-## scenery.gd: anything not in here is open water the barge can sail over.
+## The solid ground at each spot, in the spot's own space (x across, y = z
+## toward the coast), measured off the shore the scenery actually builds (see
+## scenery.gd _build_far_shores), so nothing stops the boat that you can't see.
+static var _land: Dictionary = {}
+## the box round each spot's land, so far-off spots are skipped quickly
+static var _land_box: Dictionary = {}
+
+
+static func set_land(id: int, rects: Array[Rect2]) -> void:
+	_land[id] = rects
+	if rects.is_empty():
+		_land_box.erase(id)
+		return
+	var box := rects[0]
+	for r in rects:
+		box = box.merge(r)
+	_land_box[id] = box
+
+
+## The land at a spot; a rough guess until the scenery has measured it.
 static func land_rects(id: int) -> Array[Rect2]:
+	if _land.has(id):
+		return _land[id]
 	var out: Array[Rect2] = []
 	match id:
 		1, 2, 3, 5, 6:
-			# a bank, yard or cliff along the shore with hills behind
 			out.append(Rect2(Vector2(-150.0, 66.0), Vector2(304.0, 144.0)))
 		_:
-			# the harbour quay, the town and the fields behind it
 			out.append(Rect2(Vector2(-145.0, 72.0), Vector2(260.0, 98.0)))
 	if is_dock(id):
-		# the long stone quay she ties up beside
 		out.append(Rect2(Vector2(11.2, -30.0), Vector2(40.0, 60.0)))
 	return out
+
+
+## The box round all of a spot's land, in its own space.
+static func land_box(id: int) -> Rect2:
+	if _land_box.has(id):
+		return _land_box[id]
+	return Rect2(LAND_MIN, LAND_MAX - LAND_MIN)
 
 
 ## True if this point (barge centre) would put her hull on the land at spot `id`.
 static func on_land(id: int, pos: Vector2, reach: float = HULL_REACH) -> bool:
 	var local := pos - sea_pos(id)
+	if not land_box(id).grow(reach + 1.0).has_point(local):
+		return false
 	var rects := land_rects(id)
 	for i in rects.size():
 		# the dock's quay is the last one: she ties up right alongside it
-		var grow := 0.5 if is_dock(id) and i == rects.size() - 1 else reach
+		var grow := minf(0.5, reach) if is_dock(id) and i == rects.size() - 1 else reach
 		if rects[i].grow(grow).has_point(local):
 			return true
 	return false
+
+
+## The land at a spot within `radius` of a sea position, as sea-space rects.
+static func land_near(id: int, pos: Vector2, radius: float) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var here := sea_pos(id)
+	var local := pos - here
+	if not land_box(id).grow(radius).has_point(local):
+		return out
+	for r in land_rects(id):
+		if r.grow(radius).has_point(local):
+			out.append(Rect2(r.position + here, r.size))
+	return out

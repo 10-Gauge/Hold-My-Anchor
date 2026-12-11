@@ -100,7 +100,7 @@ const STAND_SPOTS := [
 	Vector3(23.5, DECK_Y, 3.7), Vector3(23.5, DECK_Y, 6.2), Vector3(27.0, DECK_Y, -6.2), Vector3(27.0, DECK_Y, 6.2),
 	Vector3(27.0, DECK_Y, -4.1), Vector3(27.0, DECK_Y, 4.1),
 	Vector3(20.0, DECK_Y, -1.6), Vector3(20.0, DECK_Y, 1.6), Vector3(25.25, DECK_Y, 0.0),
-	Vector3(25.25, DECK_Y, -2.45), Vector3(25.25, DECK_Y, 2.45),
+	Vector3(25.25, DECK_Y, -2.45), Vector3(25.25, DECK_Y, 2.45), Vector3(28.2, DECK_Y, 0.0),
 ]
 ## sold off stands like the upgrades, but you can keep buying them
 const STAND_EXTRAS := ["spare_sling", "spare_cable", "shells"]
@@ -571,6 +571,18 @@ func _build_tide_water() -> void:
 	_tide_water.position = Vector3(0, FLOAT_LEVEL, -20)
 	_tide_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_tide_water)
+	# and the open sea from the edge of that out to the horizon, so far-off
+	# islands and spots sit in water rather than floating over nothing
+	_far_sea = MeshInstance3D.new()
+	_far_sea.name = "FarSea"
+	_far_sea.mesh = _ring_mesh(Rect2(-350.0, -210.0, 700.0, 420.0), 9000.0)
+	var deep := StandardMaterial3D.new()
+	deep.albedo_color = Color(0.05, 0.36, 0.5)
+	deep.roughness = 0.12
+	deep.metallic_specular = 0.7
+	_far_sea.material_override = deep
+	_far_sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_far_sea)
 
 
 func _build_bell_and_shop() -> void:
@@ -4267,6 +4279,9 @@ func start_sail(to: int, who: String) -> void:
 		return
 	course_to = to
 	_autopilot = to
+	_ap_best = INF
+	_ap_stall = 0.0
+	_ap_ghost_t = 0.0
 	if not sailing():
 		_cast_off(who)
 	throttle = THROTTLE_SPEEDS.size() - 2
@@ -4391,6 +4406,7 @@ func _start_mooring(id: int) -> void:
 	_moor_from_yaw = boat_yaw
 	throttle = 0
 	_autopilot = -1
+	_ap_ghost_t = 0.0
 	_toast.rpc("Letting go the anchor at %s..." % Sites.site_name(id))
 	_fx.rpc("anchor", WHEEL_POS)
 
@@ -4439,20 +4455,28 @@ func _boat_step(delta: float) -> void:
 		boat_pos += Vector2(sin(boat_yaw), cos(boat_yaw)) * boat_speed * delta
 		return
 	if _autopilot >= 0:
-		_steer_autopilot()
-	var target: float = THROTTLE_SPEEDS[throttle + 1]
+		_ap_dt = delta
+		if _backing > 0.0:
+			_backing -= delta
+			throttle = -1
+			rudder = 0.0
+		else:
+			_steer_autopilot()
+	var tune := engine_mult()
+	var target: float = THROTTLE_SPEEDS[throttle + 1] * tune
 	if Settings.dev_mode():
 		fuel = fuel_max()
 	if fuel > 0.0:
 		if VESSELS.has(vessel):
 			fuel = maxf(fuel - (absf(boat_speed) * float(VESSELS[vessel]["per_m"]) + 0.002) * delta, 0.0)
 		else:
-			fuel = maxf(fuel - float(FUEL_BURN[throttle + 1]) * delta, 0.0)
+			# a tuned engine burns faster but covers the miles quicker
+			fuel = maxf(fuel - float(FUEL_BURN[throttle + 1]) * tune * delta, 0.0)
 		_check_fuel_warnings()
 	else:
 		target = SAIL_SPEED if throttle > 0 else 0.0  # the tarp sail only goes forwards
 	var speed_was := boat_speed
-	boat_speed = move_toward(boat_speed, target, BOAT_ACCEL * delta)
+	boat_speed = move_toward(boat_speed, target, BOAT_ACCEL * sqrt(tune) * delta)
 	_boat_accel = lerpf(_boat_accel, (boat_speed - speed_was) / maxf(delta, 0.0001), 1.0 - exp(-delta * 3.0))
 	# she answers the helm better with way on, but can still pivot slowly
 	var bite := clampf(absf(boat_speed) / 4.0, 0.35, 1.0) * (-1.0 if boat_speed < -0.2 else 1.0)
@@ -4460,6 +4484,7 @@ func _boat_step(delta: float) -> void:
 	# rather than starting and stopping with the wheel
 	_yaw_rate = lerpf(_yaw_rate, -rudder * TURN_RATE * bite, 1.0 - exp(-delta / YAW_LAG))
 	var heading_was := Vector2(sin(boat_yaw), cos(boat_yaw))
+	var yaw_was := boat_yaw
 	boat_yaw = wrapf(boat_yaw + _yaw_rate * delta, -PI, PI)
 	var ahead := Vector2(sin(boat_yaw), cos(boat_yaw))
 	var abeam := Vector2(ahead.y, -ahead.x)
@@ -4468,20 +4493,54 @@ func _boat_step(delta: float) -> void:
 	_slide = (_slide + heading_was.dot(abeam) * boat_speed) * exp(-delta / SLIDE_SECONDS)
 	var next := boat_pos + (ahead * boat_speed + abeam * _slide) * delta
 	var near := Sites.nearest(next)
-	if Sites.on_land(near, next, hull_reach()) or next.length() > Sites.SEA_RADIUS:
-		var hard := absf(boat_speed) > 2.0
+	if next.length() > Sites.SEA_RADIUS:
+		boat_yaw = yaw_was
 		boat_speed = 0.0
 		_yaw_rate = 0.0
 		_slide = 0.0
 		throttle = 0
 		if Time.get_ticks_msec() - _last_aground_ms > 3000:
 			_last_aground_ms = Time.get_ticks_msec()
-			if next.length() > Sites.SEA_RADIUS:
-				_toast.rpc("That's the edge of the chart. Here be sea monsters. Turn her round!")
-			else:
-				_toast.rpc("AGROUND! %s" % ("Brace!" if hard else "Gently does it."))
-				_fx.rpc("aground", Vector3(0, DECK_Y, 8.0))
+			_toast.rpc("That's the edge of the chart. Here be sea monsters. Turn her round!")
 		return
+	var vel := (next - boat_pos) / maxf(delta, 0.0001)
+	var way_was := boat_speed
+	var struck := Vector3.ZERO
+	var struck_n := Vector2.ZERO
+	# shove her back out of whatever she's run into, and take away the way
+	# she had on into it: she stops dead hitting it square, scrapes along it
+	# hitting it glancing
+	for k in 3:
+		var hit := _hull_push(next, boat_yaw)
+		var push: Vector2 = hit[0]
+		if push == Vector2.ZERO:
+			break
+		next += push
+		var n := push.normalized()
+		var into := vel.dot(n)
+		if into < 0.0:
+			vel -= n * into
+			if struck == Vector3.ZERO:
+				var l: Vector2 = hit[1]
+				struck = Vector3(l.x, DECK_Y, l.y)
+				struck_n = n
+	if struck != Vector3.ZERO:
+		var ahead_now := Vector2(sin(boat_yaw), cos(boat_yaw))
+		boat_speed = vel.dot(ahead_now)
+		_slide = vel.dot(Vector2(ahead_now.y, -ahead_now.x))
+		_yaw_rate *= 0.5
+		var lost := way_was - boat_speed
+		if absf(lost) > 0.4:
+			hull_impact.emit(lost, struck)
+		if absf(lost) > 1.0:
+			throttle = 0
+			if _autopilot >= 0:
+				# the autopilot backs off and has another go
+				_backing = 3.0
+			if Time.get_ticks_msec() - _last_aground_ms > 3000:
+				_last_aground_ms = Time.get_ticks_msec()
+				_toast.rpc("%s %s" % ["CRUNCH!" if _hit_buoy else "AGROUND!", "Brace!" if absf(lost) > 2.0 else "Gently does it."])
+				_fx.rpc("aground", struck)
 	boat_pos = next
 	sail_to = near
 
@@ -4491,27 +4550,51 @@ func _boat_step(delta: float) -> void:
 func _steer_autopilot() -> void:
 	var anchor := Sites.sea_pos(_autopilot)
 	var local := boat_pos - anchor
-	if local.length() <= 25.0:
+	# not getting any closer (wrecks in the way): close in, let go and warp
+	# the last bit in on the chain, or back off and come at it again
+	var dist := local.length()
+	if dist < _ap_best - 2.0:
+		_ap_best = dist
+		_ap_stall = 0.0
+	else:
+		_ap_stall += _ap_dt
+	if _ap_stall > 6.0:
+		_ap_stall = 0.0
+		_ap_best = dist
+		if dist > 90.0:
+			# boxed in among the wrecks: the pilot knows the channel through
+			# them, so for a little while she threads past instead of hitting
+			_ap_ghost_t = 8.0
+		else:
+			dist = 0.0
+	if dist <= 40.0:
 		throttle = 0
 		rudder = 0.0
-		if absf(boat_speed) <= ANCHOR_MAX_SPEED:
+		if absf(boat_speed) <= ANCHOR_MAX_SPEED or dist == 0.0:
 			_start_mooring(_autopilot)
 		return
 	var aim := anchor
 	if local.y > -50.0 and absf(local.x) > 20.0:
 		aim = anchor + Vector2(0.0, -70.0)
+	if _ap_ghost_t > 0.0:
+		_ap_ghost_t -= _ap_dt
 	var blocker := _land_between(boat_pos, aim)
 	if blocker >= 0:
 		aim = _round_land(blocker, boat_pos, aim)
 	var to := aim - boat_pos
 	var want := atan2(to.x, to.y)
 	var err := wrapf(want - boat_yaw, -PI, PI)
-	rudder = clampf(-err * 2.0, -1.0, 1.0)
-	var dist := local.length()
+	rudder = clampf(-err * 2.0 + _dodge_rudder(), -1.0, 1.0)
+	dist = local.length()
 	var full := THROTTLE_SPEEDS.size() - 2
 	throttle = full if dist > 160.0 and absf(err) < 0.8 else (2 if dist > 70.0 else 1)
 	if absf(err) > 1.6:
 		throttle = 1
+	if absf(err) > 2.2 and _dodge_rudder() != 0.0:
+		# pointing the wrong way with wrecks ahead: back her round instead
+		# (going astern the rudder swings her the other way)
+		throttle = -1
+		rudder = clampf(err * 2.0, -1.0, 1.0)
 
 
 ## The first spot whose land lies across the straight line a to b, or -1.
@@ -4528,8 +4611,9 @@ func _land_between(a: Vector2, b: Vector2) -> int:
 ## A corner of that spot's land (with sea room) to steer for on the way to b.
 func _round_land(id: int, from: Vector2, to: Vector2) -> Vector2:
 	var o := Sites.sea_pos(id)
-	var lo := Sites.LAND_MIN - Vector2(55.0, 55.0)
-	var hi := Sites.LAND_MAX + Vector2(55.0, 55.0)
+	var box := Sites.land_box(id)
+	var lo := box.position - Vector2(55.0, 55.0)
+	var hi := box.end + Vector2(55.0, 55.0)
 	var best := to
 	var best_cost := INF
 	for c in [Vector2(lo.x, lo.y), Vector2(hi.x, lo.y), Vector2(lo.x, hi.y), Vector2(hi.x, hi.y)]:
@@ -4743,6 +4827,8 @@ func _update_boat_visual(delta: float) -> void:
 	scenery.set_boat(_vis_pos, _vis_yaw, boat_speed, sailing() and moor_t < 0.0, _water_level, delta)
 	crane.list_deg = load_list
 	_tide_water.transform = scenery.rock * Transform3D(Basis(), Vector3(0.0, _water_level, -20.0))
+	if _far_sea != null:
+		_far_sea.transform = scenery.rock * Transform3D(Basis(), Vector3(0.0, maxf(_water_level, -0.35) - 0.03, -20.0))
 	_wheel.get_node("Wheel").rotation.z = lerpf(_wheel.get_node("Wheel").rotation.z, rudder * 2.6, 1.0 - exp(-4.0 * delta))
 
 
@@ -6108,3 +6194,183 @@ func _build_small_boat(v: int) -> Node3D:
 		var house_col := Vector3(hx * 2.0 - 0.3, 2.1, 0.12)
 		root.add_child(Build.static_collider(house_col, Vector3(0, DECK_Y + 1.05, z1 - 0.2)))
 	return root
+
+
+## How much faster than standard the engine's been tuned to go.
+func engine_mult() -> float:
+	return Upgrades.value("engine", int(upgrades.get("engine", 0))) / 100.0
+
+
+# --- What the hull hits at sea ---------------------------------------------------------
+
+## Host only: the hull hit something under way. How much speed she lost in
+## that instant (m/s, negative going astern) and where on the hull.
+signal hull_impact(speed_lost: float, at_local: Vector3)
+
+## last contact was a buoy rather than land
+var _hit_buoy := false
+## seconds the autopilot's going astern after bumping something
+var _backing := 0.0
+## the autopilot's best distance to where it's going, and how long since it
+## last got closer
+var _ap_best := INF
+var _ap_stall := 0.0
+## seconds the autopilot's threading through wrecks it got boxed in by
+var _ap_ghost_t := 0.0
+var _ap_dt := 0.0
+
+
+## The bow (or stern) end of the hull, for where a blind bump lands.
+func hull_box_z(bow: bool) -> float:
+	var hb: Vector3 = scenery.hull_box()
+	return hb.z if bow else hb.y
+
+
+## What the hull has run into with her middle at `pos` heading `yaw`, and
+## the shove (sea space) that gets her clear of the worst of it, with where on
+## the hull it was (x across, y along her own frame): [push, point]. Land and
+## quays from Sites, the spots' buoys, and wrecks or masts standing up off the
+## bottom past her keel.
+func _hull_push(pos: Vector2, yaw: float) -> Array:
+	_hit_buoy = false
+	var hb: Vector3 = scenery.hull_box()
+	var hx := hb.x
+	var z0 := hb.y
+	var z1 := hb.z
+	var c := cos(yaw)
+	var sn := sin(yaw)
+	var radius := maxf(hx, maxf(-z0, z1)) + 2.0
+	var best := Vector2.ZERO
+	var best_at := Vector2.ZERO
+	# the outline, every metre and a half
+	var ring := PackedVector2Array()
+	var nx := maxi(2, ceili(hx * 2.0 / 1.5))
+	var nz := maxi(2, ceili((z1 - z0) / 1.5))
+	for i in nx + 1:
+		var x := lerpf(-hx, hx, float(i) / nx)
+		ring.append(Vector2(x, z0))
+		ring.append(Vector2(x, z1))
+	for i in range(1, nz):
+		var z := lerpf(z0, z1, float(i) / nz)
+		ring.append(Vector2(-hx, z))
+		ring.append(Vector2(hx, z))
+	var solid: Array[Rect2] = Sites.land_near(Sites.nearest(pos), pos, radius + 1.0)
+	if scenery.site >= 0 and not scenery.obstacles.is_empty() and (_autopilot < 0 or _ap_ghost_t <= 0.0):
+		var here := Sites.sea_pos(scenery.site)
+		var keel := _keel_height()
+		var lift := tide_lift()
+		for o in scenery.obstacles:
+			if float(o[1]) - lift <= keel:
+				continue
+			var r: Rect2 = o[0]
+			r.position += here
+			if r.get_center().distance_to(pos) <= radius + r.size.length() * 0.5:
+				solid.append(r)
+	for r in solid:
+		# her outline inside it: out by the nearest side of it
+		for l in ring:
+			var p := pos + Vector2(l.x * c + l.y * sn, -l.x * sn + l.y * c)
+			if not r.has_point(p):
+				continue
+			var outs := [Vector2(r.position.x - p.x, 0.0), Vector2(r.end.x - p.x, 0.0),
+				Vector2(0.0, r.position.y - p.y), Vector2(0.0, r.end.y - p.y)]
+			var o: Vector2 = outs[0]
+			for v: Vector2 in outs:
+				if v.length() < o.length():
+					o = v
+			if o.length() > best.length():
+				best = o
+				best_at = l
+		# a corner of it inside her: she moves off it by the nearest side of her
+		for corner: Vector2 in [r.position, Vector2(r.end.x, r.position.y), Vector2(r.position.x, r.end.y), r.end]:
+			var shove := _off_point(corner, pos, c, sn, hx, z0, z1)
+			if shove.length() > best.length():
+				best = shove
+				best_at = _to_hull(corner, pos, c, sn)
+	# the spots' marker buoys, a metre across
+	for i in Sites.count():
+		var b: Vector2 = Sites.sea_pos(i) + SceneryScript.MARK_OFFSET
+		if b.distance_to(pos) > radius + 1.0:
+			continue
+		var shove := _off_point(b, pos, c, sn, hx + 0.9, z0 - 0.9, z1 + 0.9)
+		if shove != Vector2.ZERO:
+			_hit_buoy = true
+			if shove.length() > best.length():
+				best = shove
+				var l := _to_hull(b, pos, c, sn)
+				best_at = Vector2(clampf(l.x, -hx, hx), clampf(l.y, z0, z1))
+	return [best, best_at]
+
+
+## How far (sea space) the hull has to move so a point is outside it, or zero.
+static func _off_point(p: Vector2, pos: Vector2, c: float, sn: float, hx: float, z0: float, z1: float) -> Vector2:
+	var l := _to_hull(p, pos, c, sn)
+	if absf(l.x) >= hx or l.y <= z0 or l.y >= z1:
+		return Vector2.ZERO
+	# the move in her own frame that puts that edge of her past the point
+	var moves := [Vector2(l.x - hx, 0.0), Vector2(l.x + hx, 0.0), Vector2(0.0, l.y - z1), Vector2(0.0, l.y - z0)]
+	var m: Vector2 = moves[0]
+	for v: Vector2 in moves:
+		if v.length() < m.length():
+			m = v
+	return Vector2(m.x * c + m.y * sn, -m.x * sn + m.y * c)
+
+
+## How high her keel sits in the scene when she's afloat.
+func _keel_height() -> float:
+	var draft: float = float(VESSELS[vessel]["draft"]) if VESSELS.has(vessel) else FLOAT_LEVEL
+	return FLOAT_LEVEL - draft + 0.1
+
+
+## The rudder to add so the autopilot steers round wrecks and masts in her way.
+func _dodge_rudder() -> float:
+	if scenery.site < 0 or scenery.obstacles.is_empty():
+		return 0.0
+	var hb: Vector3 = scenery.hull_box()
+	var c := cos(boat_yaw)
+	var sn := sin(boat_yaw)
+	var here := Sites.sea_pos(scenery.site)
+	var keel := _keel_height()
+	var lift := tide_lift()
+	var push := 0.0
+	for o in scenery.obstacles:
+		if float(o[1]) - lift <= keel:
+			continue
+		var r: Rect2 = o[0]
+		var l := _to_hull(r.get_center() + here, boat_pos, c, sn)
+		var half := r.size.length() * 0.5
+		if l.y < hb.y or l.y > hb.z + 40.0 or absf(l.x) > hb.x + half + 4.0:
+			continue
+		# nearer and more square-on pushes harder; turn away from its side
+		var side := 1.0 if l.x >= 0.0 else -1.0
+		push += side * (1.0 - clampf((l.y - hb.z) / 40.0, 0.0, 1.0)) * 1.5
+	return push
+
+
+static func _to_hull(p: Vector2, pos: Vector2, c: float, sn: float) -> Vector2:
+	var d := p - pos
+	return Vector2(d.x * c - d.y * sn, d.x * sn + d.y * c)
+
+
+var _far_sea: MeshInstance3D
+
+
+## A flat square `half` metres out each way with a rectangular hole in it.
+static func _ring_mesh(hole: Rect2, half: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)
+	var quads := [
+		Rect2(-half, -half, half * 2.0, hole.position.y + half),
+		Rect2(-half, hole.end.y, half * 2.0, half - hole.end.y),
+		Rect2(-half, hole.position.y, hole.position.x + half, hole.size.y),
+		Rect2(hole.end.x, hole.position.y, half - hole.end.x, hole.size.y),
+	]
+	for q: Rect2 in quads:
+		var a := Vector3(q.position.x, 0, q.position.y)
+		var b := Vector3(q.end.x, 0, q.position.y)
+		var c := Vector3(q.end.x, 0, q.end.y)
+		var d := Vector3(q.position.x, 0, q.end.y)
+		for v in [a, b, c, a, c, d]:
+			st.add_vertex(v)
+	return st.commit()

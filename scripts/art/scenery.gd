@@ -38,7 +38,7 @@ var _site_root: Node3D
 var site := -1
 var _solid_here := true
 var _wake: Array[CPUParticles3D] = []
-var _base_fog := 0.0022
+var _base_fog := 0.0007
 ## everything that belongs to the sea and the spot rather than the barge
 ## (seabed, open sea, the spot's scenery). Moved and turned as the barge sails
 ## so the barge itself can stay put.
@@ -104,6 +104,7 @@ func _ready() -> void:
 	_build_wake()
 	_build_gulls()
 	_build_marks()
+	_build_far_shores()
 	if site < 0:
 		build_site(0)
 	Settings.changed.connect(_apply_quality)
@@ -171,7 +172,7 @@ func _build_sky_and_light() -> void:
 	environment.fog_light_color = Color(0.8, 0.88, 0.98)
 	environment.fog_light_energy = 1.0
 	environment.fog_sun_scatter = 0.35
-	environment.fog_density = 0.0014
+	environment.fog_density = _base_fog
 	environment.fog_aerial_perspective = 0.4
 	environment.fog_sky_affect = 0.25
 
@@ -1981,6 +1982,8 @@ func build_site(id: int) -> void:
 		dig_field.clear_pins()
 	if Sites.is_dock(id):
 		_build_dock()
+		# the town gets its own seed, so it's the same one seen from far off
+		_rng.seed = 20261210 + id * 7919
 		_build_harbour()
 		_make_solid(_dock_root, DECK_Y)
 		_make_solid(_site_root.get_node("Harbour") as Node3D)
@@ -1997,6 +2000,7 @@ func build_site(id: int) -> void:
 	_build_flats_dressing()
 	_build_seabed_junk()
 	_gather_shore()
+	_measure_obstacles()
 	for group in _site_root.get_children():
 		if not group is GeometryInstance3D:
 			_make_solid(group as Node3D)
@@ -2089,10 +2093,7 @@ func set_boat(pos: Vector2, yaw: float, speed: float, _sailing: bool = false, wa
 	_update_wake(delta, pos, yaw, speed, water_y)
 	_update_trail(delta, pos, yaw, absf(speed), inv, water_y)
 	_update_flotsam(delta, pos, inv, water_y)
-	# a sea mist rolls in between spots, which hides the scenery being swapped
-	if environment != null and site >= 0:
-		var away := pos.distance_to(Sites.sea_pos(site))
-		environment.fog_density = lerpf(_base_fog, 0.0065, smoothstep(140.0, 300.0, away))
+	_place_far_shores()
 	var moored := speed < 0.01 and site >= 0 and pos.distance_to(Sites.sea_pos(site)) < 1.0
 	var taken: Array[Vector2] = []  # bearing, row
 	for i in _marks.size():
@@ -3176,3 +3177,146 @@ func _build_store(root: Node3D) -> void:
 	chart.position = Vector3(STORE_DEPTH - 0.17, 2.35, 0)
 	chart.rotation.y = -PI / 2
 	store.add_child(chart)
+
+
+# --- Far-off land, and what the hull can hit ----------------------------------------
+
+## every spot's shore (the land, the town, the hills behind), built once so
+## it can be seen across the sea from anywhere; the one for the spot she's at
+## is hidden while the full spot is built there
+var _far: Array[Node3D] = []
+## the things standing up off the bottom at this spot (wrecks, masts, posts),
+## [Rect2 in the spot's own space, top y]: the hull hits them if they reach
+## up past her keel
+var obstacles: Array = []
+
+
+## The hull outline for collisions: [half beam, stern z, bow z].
+func hull_box() -> Vector3:
+	return Vector3(_hull_hx, _hull_z0, _hull_z1 + _hull_extra)
+
+
+func _build_far_shores() -> void:
+	var keep_root := _site_root
+	for id in Sites.count():
+		_site_root = Node3D.new()
+		_rng.seed = 20261210 + id * 7919
+		var land: Array[Node3D] = []
+		if Sites.is_dock(id):
+			_build_harbour()
+		else:
+			_build_tide_pools()
+			match id:
+				1: _build_bonehulk()
+				2: _build_rustbucket()
+				3: _build_saltmere()
+				5: _build_high_street()
+				6: _build_bell_tower()
+				_: _build_harbour()
+		for group in _site_root.get_children():
+			if group is GeometryInstance3D:
+				continue
+			var all_land: bool = group.has_meta("shore")
+			for c in group.get_children():
+				var n := c as Node3D
+				if n != null and (n.has_meta("shore") or (all_land and not n.has_meta("seabed"))):
+					land.append(n)
+		var far := Node3D.new()
+		far.name = "FarShore%d" % id
+		var rects: Array[Rect2] = []
+		for n in land:
+			var box := _local_box(n, _site_root)
+			if box.size != Vector3.ZERO and box.end.y > 1.0 and not n.has_meta("soft"):
+				rects.append(Rect2(Vector2(box.position.x, box.position.z), Vector2(box.size.x, box.size.z)))
+			var xf := _local_xf(n, _site_root)
+			n.get_parent().remove_child(n)
+			n.transform = xf
+			far.add_child(n)
+		if Sites.is_dock(id):
+			# the quay she ties up beside (the crates and lamps on it only come
+			# with the spot itself)
+			var quay := Build.box_mesh(Vector3(40, 5.0, 60.0), STONE)
+			quay.material_override = Build.mat(STONE, 0.9, 0.0, Build.Pattern.STONE)
+			quay.position = Vector3(QUAY_EDGE + 20.0, DECK_Y - 2.5, 0)
+			far.add_child(quay)
+			rects.append(Rect2(Vector2(QUAY_EDGE, -30.0), Vector2(40.0, 60.0)))
+		_site_root.free()
+		for g in far.find_children("*", "GeometryInstance3D", true, false):
+			(g as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for l in far.find_children("*", "Light3D", true, false):
+			l.queue_free()
+		Sites.set_land(id, _trim_rects(rects))
+		world_root.add_child(far)
+		_far.append(far)
+	_site_root = keep_root
+
+
+## Drops rects that sit wholly inside another one.
+static func _trim_rects(rects: Array[Rect2]) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for i in rects.size():
+		var inside := false
+		for j in rects.size():
+			if i != j and rects[j].encloses(rects[i]) and (not rects[i].encloses(rects[j]) or j < i):
+				inside = true
+				break
+		if not inside:
+			out.append(rects[i])
+	return out
+
+
+## A node's transform relative to an ancestor that may not be in the tree.
+static func _local_xf(n: Node, root: Node) -> Transform3D:
+	var xf := Transform3D()
+	var p := n
+	while p != null and p != root:
+		if p is Node3D:
+			xf = (p as Node3D).transform * xf
+		p = p.get_parent()
+	return xf
+
+
+## The box round everything drawn in a node, in an ancestor's space.
+static func _local_box(n: Node, root: Node) -> AABB:
+	var meshes: Array[Node] = n.find_children("*", "MeshInstance3D", true, false)
+	meshes.append_array(n.find_children("*", "MultiMeshInstance3D", true, false))
+	if n is MeshInstance3D or n is MultiMeshInstance3D:
+		meshes.append(n)
+	var out := AABB()
+	var first := true
+	for m in meshes:
+		var g := m as GeometryInstance3D
+		if g.has_meta("soft") or not g.visible:
+			continue
+		var box := _local_xf(g, root) * g.get_aabb()
+		if box.size == Vector3.ZERO:
+			continue
+		out = box if first else out.merge(box)
+		first = false
+	return out
+
+
+func _place_far_shores() -> void:
+	if site < 0:
+		return
+	var here := Sites.sea_pos(site)
+	for id in _far.size():
+		var d := Sites.sea_pos(id) - here
+		_far[id].visible = id != site
+		_far[id].position = Vector3(d.x, _lift, d.y)
+
+
+## Notes what stands up off the bottom at this spot, for the hull to hit.
+func _measure_obstacles() -> void:
+	obstacles.clear()
+	for group in _site_root.get_children():
+		if group is GeometryInstance3D or group == _shore or group.name in ["SeabedJunk", "Flats"]:
+			continue
+		for c in group.get_children():
+			var n := c as Node3D
+			if n == null or n.has_meta("soft") or n.has_meta("carpet"):
+				continue
+			var box := _local_box(n, _site_root)
+			if box.size == Vector3.ZERO or box.end.y < 1.2 or box.size.x > 30.0 or box.size.z > 30.0:
+				continue
+			obstacles.append([Rect2(Vector2(box.position.x, box.position.z), Vector2(box.size.x, box.size.z)), box.end.y])

@@ -43,6 +43,20 @@ jobs:
           grep -q "PASS:" newstart.log
           ! grep -E "SCRIPT ERROR|Parse Error" newstart.log
 
+      - name: Open sea (land you can see, buoys, quays, wrecks, engine speed)
+        run: |
+          set -o pipefail
+          timeout 360 ~/godot/godot --headless --path . -- --host --with-barge --seatest --name=Tester 2>&1 | tee seatest.log
+          grep -q "PASS:" seatest.log
+          ! grep -E "SCRIPT ERROR|Parse Error" seatest.log
+
+      - name: Deck cargo feels a hard stop
+        run: |
+          set -o pipefail
+          timeout 200 ~/godot/godot --headless --path . -- --host --with-barge --inertiatest --name=Tester 2>&1 | tee inertia.log
+          grep -q "PASS:" inertia.log
+          ! grep -E "SCRIPT ERROR|Parse Error" inertia.log
+
       - name: Crane lift autotest (host only)
         run: |
           set -o pipefail
