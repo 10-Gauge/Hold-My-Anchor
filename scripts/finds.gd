@@ -187,16 +187,25 @@ func add_dug_up(kind_index: int, pos: Vector3) -> void:
 
 
 ## A kind at random, common ones most often, worth `most` at the outside.
+## How much more often each tier turns up than its listed weight says: the
+## junk is everywhere, the good stuff takes many tides to collect.
+const TIER_PLENTY := [40, 12, 2, 1]
+
+
+static func _weight(k: Array) -> int:
+	return int(k[2]) * int(TIER_PLENTY[tier_of_value(int(k[1]))])
+
+
 static func pick_kind(rng: RandomNumberGenerator, most: int = 1000000) -> int:
 	var total := 0
 	for k in KINDS:
 		if int(k[1]) <= most:
-			total += int(k[2])
+			total += _weight(k)
 	var pick := rng.randi() % total
 	for ki in KINDS.size():
 		if int(KINDS[ki][1]) > most:
 			continue
-		pick -= int(KINDS[ki][2])
+		pick -= _weight(KINDS[ki])
 		if pick < 0:
 			return ki
 	return 0
