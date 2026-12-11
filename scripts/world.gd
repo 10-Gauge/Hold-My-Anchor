@@ -251,6 +251,7 @@ var _earned_seen: Array = []  # cosmetics already announced
 var _pick_cooldown := 0.0
 var _waves_player: AudioStreamPlayer
 var _winch_player: AudioStreamPlayer3D
+var _engine_player: AudioStreamPlayer3D
 var _last_rope := 0.0
 var _groan_cd := 0.0
 var _gull_cd := 4.0
@@ -2284,6 +2285,14 @@ func _ambience() -> void:
 	_waves_player = waves
 	waves.play()
 	_winch_player = Sfx.attach_loop("winch", crane, -8.0)
+	# the barge's diesel lives down in the engine room under the crane
+	var engine_room := Node3D.new()
+	engine_room.name = "EngineRoom"
+	engine_room.position = Vector3(0.0, DECK_Y - 0.8, CRANE_POS.z)
+	add_child(engine_room)
+	_engine_player = Sfx.attach_loop("barge_engine", engine_room, -60.0)
+	_engine_player.unit_size = 10.0
+	_engine_player.max_distance = 90.0
 
 
 @rpc("authority", "call_local", "reliable")
@@ -3384,6 +3393,16 @@ func _update_audio(delta: float) -> void:
 			_winch_player.stop()
 		var strain := clampf(crane.tension_kg / maxf(crane.capacity_kg, 1.0), 0.0, 1.0)
 		_winch_player.pitch_scale = lerpf(1.15, 0.75, strain)
+	if _engine_player != null:
+		# idles while under way, opens up with the telegraph
+		var k := clampf(absf(boat_speed) / float(THROTTLE_SPEEDS[THROTTLE_SPEEDS.size() - 1]), 0.0, 1.0)
+		var want := -14.0 + k * 9.0 if sailing() else -60.0
+		_engine_player.volume_db = move_toward(_engine_player.volume_db, want, delta * 30.0)
+		_engine_player.pitch_scale = lerpf(_engine_player.pitch_scale, 0.8 + k * 0.45, 1.0 - exp(-2.0 * delta))
+		if sailing() and not _engine_player.playing:
+			_engine_player.play()
+		elif not sailing() and _engine_player.playing and _engine_player.volume_db <= -59.0:
+			_engine_player.stop()
 	_groan_cd -= delta
 	if crane.stalled and _groan_cd <= 0.0:
 		_groan_cd = 2.2
