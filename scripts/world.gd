@@ -16,6 +16,7 @@ const CrewLobby := preload("res://scripts/ui/character_select.gd")
 const ChartMenu := preload("res://scripts/ui/chart_menu.gd")
 const LedgerMenu := preload("res://scripts/ui/ledger_menu.gd")
 const NameBoat := preload("res://scripts/ui/name_boat.gd")
+const DevPanel := preload("res://scripts/ui/dev_panel.gd")
 const FinaleScript := preload("res://scripts/finale.gd")
 const JunkHeap := preload("res://scripts/art/junk_heap.gd")
 const StashCrate := preload("res://scripts/art/stash_crate.gd")
@@ -1311,6 +1312,8 @@ func _refresh_price_tags() -> void:
 ## What the next tier of an upgrade costs here, after any town discount.
 func shop_cost(track_id: String, level: int) -> int:
 	var cost := Upgrades.next_cost(track_id, level)
+	if cost > 0 and multiplayer.is_server() and Settings.dev_mode():
+		return 0
 	if cost > 0 and town_done("chandlery"):
 		cost = int(roundf(cost * Town.SHOP_DISCOUNT / 10.0)) * 10
 	return cost
@@ -3953,7 +3956,7 @@ func open_shop() -> void:
 ## Chalks the next upgrade of each track and its price on the board.
 func shop_open() -> bool:
 	return (_shop != null and is_instance_valid(_shop)) or chart_open() or lobby_open() or ledger_open() or finale_playing() \
-		or (_name_ui != null and is_instance_valid(_name_ui))
+		or (_name_ui != null and is_instance_valid(_name_ui)) or (_dev_ui != null and is_instance_valid(_dev_ui))
 
 
 func finale_playing() -> bool:
@@ -4440,6 +4443,8 @@ func _boat_step(delta: float) -> void:
 	if _autopilot >= 0:
 		_steer_autopilot()
 	var target: float = THROTTLE_SPEEDS[throttle + 1]
+	if Settings.dev_mode():
+		fuel = fuel_max()
 	if fuel > 0.0:
 		if VESSELS.has(vessel):
 			fuel = maxf(fuel - (absf(boat_speed) * float(VESSELS[vessel]["per_m"]) + 0.002) * delta, 0.0)
@@ -5650,12 +5655,12 @@ const VESSEL_BARGE := 3
 ## and boarding ladder are
 const VESSELS := {
 	VESSEL_DINGHY: {"name": "dinghy", "half_x": 0.9, "z0": -2.1, "z1": 2.1, "draft": 0.35, "tank": 48.0, "per_m": 0.031,
-		"bell": Vector3(0.0, DECK_Y + 0.75, 1.75), "wheel": Vector3(0.0, DECK_Y, -1.95),
-		"helm": Vector3(0.0, DECK_Y + 0.02, -1.45), "stash": Vector3(0.0, DECK_Y + 0.02, 0.95),
+		"bell": Vector3(0.2, DECK_Y + 0.75, 1.45), "wheel": Vector3(0.0, DECK_Y, -1.7),
+		"helm": Vector3(0.0, DECK_Y + 0.02, -1.25), "stash": Vector3(0.0, DECK_Y + 0.02, 0.95),
 		"ladder": Vector3(-0.9, DECK_Y, -0.4)},
 	VESSEL_FISHING: {"name": "fishing boat", "half_x": 1.6, "z0": -4.5, "z1": 4.5, "draft": 0.8, "tank": 220.0, "per_m": 0.08,
-		"bell": Vector3(-1.0, DECK_Y + 1.4, 2.05), "wheel": Vector3(0.5, DECK_Y, 3.5),
-		"helm": Vector3(0.5, DECK_Y + 0.02, 2.9), "stash": Vector3(1.0, DECK_Y + 0.02, 0.6),
+		"bell": Vector3(-1.0, DECK_Y + 1.4, 0.6), "wheel": Vector3(0.0, DECK_Y, 2.0),
+		"helm": Vector3(0.0, DECK_Y + 0.02, 1.4), "stash": Vector3(0.9, DECK_Y + 0.02, -0.3),
 		"ladder": Vector3(-1.6, DECK_Y, -1.0)},
 }
 ## nothing of the barge is aboard while the crew has a smaller boat, apart from these
@@ -5733,6 +5738,104 @@ func hull_reach() -> float:
 	return float(VESSELS[vessel]["z1"]) if VESSELS.has(vessel) else Sites.HULL_REACH
 
 
+# --- Dev mode (playtests) -------------------------------------------------------------
+
+var _dev_ui: Control
+
+
+func open_dev_panel() -> void:
+	if not multiplayer.is_server():
+		hud.toast("Only the host can use the dev panel.")
+		return
+	if not Settings.dev_mode():
+		hud.toast("Turn on dev mode in Settings > Gameplay first.")
+		return
+	if _dev_ui != null and is_instance_valid(_dev_ui):
+		return
+	_dev_ui = DevPanel.new()
+	_dev_ui.world = self
+	_dev_ui.closed.connect(func() -> void:
+		_dev_ui = null
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+	hud.add_child(_dev_ui)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _dev_upgrades_changed() -> void:
+	_upgrades_state.rpc(upgrades)
+	_check_new_spots()
+	fuel = fuel_max()
+	for id in Net.roster.keys():
+		var p := player_node(id)
+		if p != null:
+			p.global_position = spawn_point(id)
+			p.velocity = Vector3.ZERO
+	save_now(false)
+
+
+func dev_set_boat(v: int) -> void:
+	upgrades["boat"] = v
+	_dev_upgrades_changed()
+	_toast.rpc("Dev: now on %s." % ("foot" if v == VESSEL_NONE else "the " + vessel_name()))
+
+
+func dev_set_track(track_id: String, level: int) -> void:
+	if track_id == "barge" and int(upgrades.get("boat", VESSEL_BARGE)) != VESSEL_BARGE:
+		upgrades["boat"] = VESSEL_BARGE
+	upgrades[track_id] = level
+	_dev_upgrades_changed()
+	_toast.rpc("Dev: %s set to %s." % [Upgrades.track(track_id).get("name", track_id), Upgrades.tier_name(track_id, level)])
+
+
+func dev_max_upgrades() -> void:
+	for t in Upgrades.TRACKS:
+		upgrades[str(t["id"])] = Upgrades.max_level(str(t["id"]))
+	_dev_upgrades_changed()
+	_toast.rpc("Dev: every upgrade maxed out.")
+
+
+func dev_reset_upgrades() -> void:
+	var boat := int(upgrades.get("boat", VESSEL_BARGE))
+	upgrades = {"boat": boat}
+	_dev_upgrades_changed()
+	_toast.rpc("Dev: upgrades back to standard issue.")
+
+
+func dev_add_money(amount: int) -> void:
+	money += amount
+	_toast.rpc("Dev: +%s." % UIKit.cash(amount))
+
+
+func dev_refuel() -> void:
+	fuel = fuel_max()
+	_toast.rpc("Dev: tank's full.")
+
+
+func dev_go_to(id: int) -> void:
+	if tide_state != "high":
+		dev_tide("high")
+	sea_anchored = false
+	_arrive_at(id)
+	for pid in Net.roster.keys():
+		var p := player_node(pid)
+		if p != null:
+			p.global_position = spawn_point(pid)
+			p.velocity = Vector3.ZERO
+	_toast.rpc("Dev: jumped to %s." % Sites.site_name(id))
+
+
+func dev_tide(state: String) -> void:
+	if state == "low":
+		if docked():
+			_toast.rpc("Dev: no tide at the dock. Go to a salvage spot first.")
+			return
+		if tide_state == "high":
+			start_draining()
+		tide_time_left = 0.01
+	elif tide_state == "low" or tide_state == "draining":
+		tide_time_left = 0.01
+
+
 func vessel_name() -> String:
 	return "barge" if vessel == VESSEL_BARGE else str(VESSELS.get(vessel, {}).get("name", "boat"))
 
@@ -5796,8 +5899,26 @@ func _apply_vessel() -> void:
 	var bell := get_node_or_null("TideBell") as Node3D
 	if bell != null:
 		bell.position = BELL_POS
-		bell.visible = not none
+		# the dinghy's bell is on a post in her bow, part of the boat
+		bell.visible = not none and vessel != VESSEL_DINGHY
+	var dock_props := get_node_or_null("DockJobs")
+	if none and dock_props == null:
+		dock_props = Node3D.new()
+		dock_props.name = "DockJobs"
+		var cart := Vessels.market_cart()
+		cart.position = MARKET_POS
+		cart.rotation.y = -PI / 2
+		dock_props.add_child(cart)
+		var board := Vessels.odd_jobs_board()
+		board.position = Vector3(SceneryScript.QUAY_EDGE + 3.4, DECK_Y, -3.6)
+		board.rotation.y = -PI / 2
+		dock_props.add_child(board)
+		add_child(dock_props)
+	elif not none and dock_props != null:
+		remove_child(dock_props)
+		dock_props.queue_free()
 	if stash_crate != null:
+		stash_crate.visible = not none
 		stash_crate.position = STASH_POS
 		stash_crate.scale = Vector3.ONE * (0.6 if vessel == VESSEL_DINGHY else 1.0)
 	var stash_col := get_node_or_null("StashCollider") as Node3D
@@ -5862,12 +5983,7 @@ func _build_small_boat(v: int) -> Node3D:
 	var keel: float = FLOAT_LEVEL - float(b["draft"])
 	var root := Node3D.new()
 	root.name = "SmallBoat"
-	var made: Node3D = null
-	if ResourceLoader.exists("res://scripts/art/vessels.gd"):
-		var lib: Script = load("res://scripts/art/vessels.gd")
-		var fn := "dinghy" if v == VESSEL_DINGHY else "fishing_boat"
-		if lib != null and lib.has_method(fn):
-			made = lib.call(fn)
+	var made: Node3D = Vessels.dinghy() if v == VESSEL_DINGHY else Vessels.fishing_boat()
 	var hull_col := Color(0.2, 0.42, 0.6) if v == VESSEL_DINGHY else Color(0.86, 0.84, 0.78)
 	var wood := Color(0.55, 0.4, 0.26)
 	var side_h := 0.45 if v == VESSEL_DINGHY else 0.8

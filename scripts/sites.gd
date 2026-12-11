@@ -73,6 +73,8 @@ static func unlocked(id: int, hauls: int) -> bool:
 
 ## Why the crew can't sail somewhere yet, or "" if they can.
 static func gate_reason(id: int, hauls: int) -> String:
+	if Settings.dev_mode():
+		return ""
 	var site := get_site(id)
 	if hauls < int(site["unlock"]):
 		return "Haul %d big lifts first" % int(site["unlock"])

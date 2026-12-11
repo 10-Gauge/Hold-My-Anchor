@@ -661,6 +661,8 @@ func _physics_process(delta: float) -> void:
 		world.open_crew_lobby()
 	if active and Input.is_action_just_pressed("ledger"):
 		world.open_ledger()
+	if active and Input.is_action_just_pressed("dev_panel"):
+		world.open_dev_panel()
 
 	if active and not knocked:
 		if Input.is_action_just_pressed("interact"):

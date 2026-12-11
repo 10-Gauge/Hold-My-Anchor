@@ -132,6 +132,36 @@ func _physics_process(delta: float) -> void:
 					_finish(false, "sailor fell out when she grounded at %s" % str(me.global_position))
 					return
 				_log("aground on the mud, keel at %.2f" % keel)
-				_finish(true, "on foot -> odd jobs -> dinghy -> Mudlark Bay -> low tide")
+				_goto("dev")
 			elif _phase_t > 30.0:
 				_finish(false, "tide never went out (%s)" % world.tide_state)
+		"dev":
+			# the playtest panel's buttons: every boat, every spot
+			if _phase_t < 0.5:
+				return
+			match _job:
+				0:
+					world.dev_set_boat(world.VESSEL_FISHING)
+				1:
+					world.dev_go_to(1)
+				2:
+					if world.site != 1 or world.vessel != world.VESSEL_FISHING:
+						_finish(false, "dev jump went wrong (site %d, boat %d)" % [world.site, world.vessel])
+						return
+					world.dev_set_track("barge", 2)
+				3:
+					if world.vessel != world.VESSEL_BARGE or int(world.upgrades.get("barge", 0)) != 2:
+						_finish(false, "dev barge size didn't take (boat %d)" % world.vessel)
+						return
+					world.dev_max_upgrades()
+				4:
+					world.dev_set_boat(world.VESSEL_DINGHY)
+					world.dev_go_to(Sites.DOCK)
+				5:
+					if not world.docked() or world.vessel != world.VESSEL_DINGHY:
+						_finish(false, "dev trip home went wrong")
+						return
+					_finish(true, "on foot -> odd jobs -> dinghy -> Mudlark Bay -> low tide; dev panel boats and jumps")
+					return
+			_job += 1
+			_phase_t = 0.0

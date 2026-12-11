@@ -143,6 +143,7 @@ func _gameplay_tab() -> Control:
 		["Salty (full cussing)", "Bleeped (#@!%)", "Clean (family friendly)"])))
 	box.add_child(UIKit.row("Show control hints", _check("gameplay", "show_hints")))
 	box.add_child(UIKit.row("Slack Tide (host: double low tide)", _check("gameplay", "slack_tide")))
+	box.add_child(UIKit.row("Dev mode (host: free shop, all spots, endless fuel, F8 panel)", _check("gameplay", "dev_mode")))
 	return box.get_parent()
 
 

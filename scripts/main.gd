@@ -315,6 +315,7 @@ func _setup_input_map() -> void:
 	_bind_key("chart", KEY_M)
 	_bind_key("crew", KEY_C)
 	_bind_key("ledger", KEY_L)
+	_bind_key("dev_panel", KEY_F8)
 	var keys := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6]
 	for i in keys.size():
 		_bind_key("signal_%d" % (i + 1), keys[i])
