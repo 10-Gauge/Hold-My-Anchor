@@ -520,7 +520,7 @@ func _walkaround(world: Node, cam: Camera3D) -> void:
 	world.throttle = 0
 	var eye: float = world.DECK_Y + 1.6
 	var spots := [
-		["stern_port", Vector3(-3.2, eye, -7.0)], ["stern_stbd", Vector3(3.2, eye, -7.0)],
+		["stern_port", Vector3(-2.4, eye, -6.0)], ["stern_stbd", Vector3(2.4, eye, -6.0)],
 		["crane_side", Vector3(2.5, eye, -3.0)], ["house_door", Vector3(0.2, eye, -0.9)],
 		["mid_port", Vector3(-3.6, eye, 2.0)], ["mid_stbd", Vector3(3.6, eye, 2.0)],
 		["drop_zone", Vector3(0.0, eye, 3.5)], ["bow_port", Vector3(-3.4, eye, 7.2)],

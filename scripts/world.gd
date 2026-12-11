@@ -282,7 +282,7 @@ func _ready() -> void:
 	# crew, and one on the console in front of the helmsman
 	var house_c: Vector3 = SceneryScript.HOUSE_CENTER
 	var house_h: Vector2 = SceneryScript.HOUSE_HALF
-	_fuel_gauges.append(_build_fuel_gauge(Vector3(house_c.x + house_h.x + 0.08, DECK_Y + 1.62, -2.2), PI / 2, 0.32))
+	_fuel_gauges.append(_build_fuel_gauge(Vector3(house_c.x + house_h.x - 0.12, DECK_Y + 3.05, -2.75), PI / 2, 0.34))
 	_fuel_gauges.append(_build_fuel_gauge(Vector3(-2.25, DECK_Y + 1.17, -0.62), PI, 0.15))
 	add_child(_wheel)
 	add_child(Build.static_collider(Vector3(0.34, 1.0, 0.34), WHEEL_POS + Vector3(0, 0.5, 0), "WheelCollider"))
@@ -422,7 +422,7 @@ func _build_bell_and_shop() -> void:
 	bell_label.text = "TIDE BELL"
 	bell_label.font_size = 36
 	bell_label.outline_size = 8
-	bell_label.pixel_size = 0.005
+	bell_label.pixel_size = 0.0036
 	bell_label.position = Vector3(0.24, 0.62, 0.0)
 	bell_label.rotation.y = PI / 2
 	bell_root.add_child(bell_label)
@@ -2930,6 +2930,16 @@ func _build_fuel_gauge(pos: Vector3, yaw: float, r: float) -> Node3D:
 	g.rotation.y = yaw
 	add_child(g)
 	var brass := Build.mat(Color(0.82, 0.62, 0.28), 0.3, 0.9)
+	if r > 0.25:
+		# the big one stands up on the wheelhouse roof on a painted board
+		var board := Build.box_mesh(Vector3(r * 2.7, r * 2.7, 0.06), Color(0.12, 0.25, 0.55))
+		board.material_override = Build.mat(Color(0.12, 0.25, 0.55), 0.7, 0.0, Build.Pattern.WOOD)
+		board.position = Vector3(0, 0, -0.06)
+		g.add_child(board)
+		for sx in [-1.0, 1.0]:
+			var leg := Build.box_mesh(Vector3(0.07, 0.5, 0.07), Color(0.2, 0.2, 0.2))
+			leg.position = Vector3(sx * r * 0.9, -r * 1.35 - 0.2, -0.08)
+			g.add_child(leg)
 	var bezel := Build.cylinder_mesh(r * 1.15, r * 0.25, Color.WHITE, 28)
 	bezel.material_override = brass
 	bezel.rotation.x = PI / 2

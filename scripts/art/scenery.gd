@@ -1001,7 +1001,7 @@ func _build_deck_clutter(barge: Node3D) -> void:
 	# barrels by the stern rail
 	var barrel_spots := [Vector3(-4.1, 0, 7.2), Vector3(-3.45, 0, 7.3), Vector3(-4.0, 0, 6.55), Vector3(4.1, 0, 7.25)]
 	for i in barrel_spots.size():
-		var b := Kit.make(["dungeon/barrel_large.gltf.glb", "medieval/decoration/props/barrel.gltf"][i % 2], 0.95, Kit.HEIGHT)
+		var b := Kit.make(Props.PH + "wine_barrel_01/wine_barrel_01.gltf", 0.95, Kit.HEIGHT)
 		b.position = barrel_spots[i] + Vector3(0, DECK_Y + 0.06, 0)
 		b.rotation.y = _rng.randf() * TAU
 		barge.add_child(b)
@@ -1245,6 +1245,19 @@ func _build_flats_dressing() -> void:
 	_flats_rocks_and_weed(dressing)
 
 
+## The kit rocks come pale grey and catch the sky like plaster; out on the
+## flats they want to be dark, wet and a bit weedy.
+var _stone_mats: Array[Material] = []
+
+func _wet_stone(r: Node3D) -> void:
+	if _stone_mats.is_empty():
+		for c in [Color(0.36, 0.34, 0.31), Color(0.3, 0.29, 0.27), Color(0.4, 0.37, 0.32), Color(0.28, 0.3, 0.26)]:
+			_stone_mats.append(Build.mat(c, 0.55, 0.0, Build.Pattern.STONE))
+	var m := _stone_mats[_rng.randi() % _stone_mats.size()]
+	for mi in r.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_override = m
+
+
 func _flats_rocks_and_weed(dressing: Node3D) -> void:
 	for i in 60:
 		var pos := Vector3(_rng.randf_range(-90, 90), 0, _rng.randf_range(-60, 60))
@@ -1253,6 +1266,7 @@ func _flats_rocks_and_weed(dressing: Node3D) -> void:
 		var r := Kit.make("medieval/decoration/nature/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][_rng.randi() % 5], _rng.randf_range(0.5, 2.6))
 		r.rotation.y = _rng.randf() * TAU
 		r.position = pos + Vector3(0, -0.08, 0)
+		_wet_stone(r)
 		dressing.add_child(r)
 	for i in 70:
 		var pos := Vector3(_rng.randf_range(-70, 70), 0, _rng.randf_range(-50, 50))
@@ -1349,6 +1363,7 @@ func _build_seabed_junk() -> void:
 		var r := Kit.make(rocks[_rng.randi() % rocks.size()], _rng.randf_range(0.3, 1.2))
 		r.position = _seabed_spot(8.0, 96.0, false) + Vector3(0, -0.05, 0)
 		r.rotation.y = _rng.randf() * TAU
+		_wet_stone(r)
 		junk.add_child(r)
 	for i in 210:
 		var clump := Props.seaweed_clump(_rng)
@@ -1950,7 +1965,7 @@ func _build_dock() -> void:
 		c.rotation.y = _rng.randf() * TAU
 		root.add_child(Kit.solid(c))
 	for i in 5:
-		var b := Kit.make("dungeon/barrel_large.gltf.glb" if i % 2 == 0 else "medieval/decoration/props/barrel.gltf", 0.95, Kit.HEIGHT)
+		var b := Kit.make(Props.PH + "wine_barrel_01/wine_barrel_01.gltf", 0.95, Kit.HEIGHT)
 		b.position = Vector3(QUAY_EDGE + 3.2 + (i % 2) * 0.75, DECK_Y, -11.0 - (i / 2) * 0.75)
 		root.add_child(Kit.solid(b))
 	var pile := Kit.make("dungeon/barrel_small_stack.gltf.glb", 1.4, Kit.HEIGHT)
