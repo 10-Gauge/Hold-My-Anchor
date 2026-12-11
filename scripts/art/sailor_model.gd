@@ -576,7 +576,7 @@ func _add_overall_straps(col: Color) -> void:
 	bib_pocket.rotation.x = 0.12
 	_belly.add_child(Build.with_pattern(bib_pocket, Build.Pattern.FABRIC))
 	for sx in [-1, 1]:
-		var x := sx * 0.2
+		var x: float = sx * 0.2
 		var k := sqrt(1.0 - (x / r.x) * (x / r.x)) * 1.03
 		var a0 := asin(0.17 / (r.y * k))
 		var a1 := PI - asin(0.05 / (r.y * k))
