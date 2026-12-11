@@ -23,12 +23,20 @@ func _ready() -> void:
 	box.add_child(UIKit.title("Settings", 32))
 
 	var tabs := TabContainer.new()
-	tabs.custom_minimum_size = Vector2(0, 360)
 	box.add_child(tabs)
-	tabs.add_child(_graphics_tab())
-	tabs.add_child(_audio_tab())
-	tabs.add_child(_controls_tab())
-	tabs.add_child(_gameplay_tab())
+	for page in [_graphics_tab(), _audio_tab(), _controls_tab(), _gameplay_tab()]:
+		var scroll := ScrollContainer.new()
+		scroll.name = page.name
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.follow_focus = true
+		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.add_child(page)
+		tabs.add_child(scroll)
+	# as tall as there's room for, leaving the title and the buttons on screen
+	var fit := func() -> void:
+		tabs.custom_minimum_size.y = clampf(get_viewport_rect().size.y - 210.0, 240.0, 640.0)
+	fit.call()
+	resized.connect(fit)
 
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 12)
@@ -79,6 +87,11 @@ func _graphics_tab() -> Control:
 	box.add_child(UIKit.row("Display mode", _option("graphics", "window_mode",
 		["Windowed", "Borderless fullscreen", "Fullscreen"])))
 	box.add_child(UIKit.row("Resolution", _resolution_option()))
+	var drawing := UIKit.label("", 14, UIKit.MUTED)
+	_refreshers.append(func() -> void: drawing.text = Settings.picture_note())
+	box.add_child(UIKit.row("", drawing))
+	drawing.text = Settings.picture_note()
+	get_window().size_changed.connect(func() -> void: drawing.text = Settings.picture_note())
 	box.add_child(UIKit.row("Menu and text size", _slider("graphics", "ui_scale", 0.75, 1.75, 0.05, "%d%%", 100.0)))
 	box.add_child(UIKit.row("V-Sync", _check("graphics", "vsync")))
 	box.add_child(UIKit.row("Frame rate cap", _option_values("graphics", "max_fps",

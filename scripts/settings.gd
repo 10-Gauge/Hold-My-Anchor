@@ -76,6 +76,7 @@ const SALTY_WORDS := {
 }
 
 var _values: Dictionary = {}
+var _display_changed := false  # someone's picked a display mode or resolution this run
 
 
 func _ready() -> void:
@@ -92,6 +93,8 @@ func set_value(section: String, key: String, value: Variant) -> void:
 	if _values[section][key] == value:
 		return
 	_values[section][key] = value
+	if key in ["window_mode", "resolution"]:
+		_display_changed = true
 	if section == "graphics" and key == "preset" and PRESETS.has(int(value)):
 		for k in PRESETS[int(value)]:
 			_values["graphics"][k] = PRESETS[int(value)][k]
@@ -153,30 +156,25 @@ func _apply_graphics() -> void:
 	var g: Dictionary = _values["graphics"]
 	var res := resolution_size()
 	var screen := native_size()
-	var fill_scale := 1.0
-	if DisplayServer.get_name() != "headless" and not _keep_window():
-		match int(g["window_mode"]):
-			WindowMode.WINDOWED:
-				if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED:
-					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-				var want := res.min(screen)
-				if DisplayServer.window_get_size() != want:
-					DisplayServer.window_set_size(want)
-					var scr := DisplayServer.window_get_current_screen()
-					DisplayServer.window_set_position(DisplayServer.screen_get_position(scr) + (screen - want) / 2)
-			WindowMode.BORDERLESS:
-				if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_FULLSCREEN:
-					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
-			WindowMode.FULLSCREEN:
-				if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
-					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
-		if int(g["window_mode"]) != WindowMode.WINDOWED and screen.y > 0:
-			# fullscreen always runs at the screen's own size; a lower
-			# resolution renders the 3D smaller and stretches it up
-			fill_scale = clampf(float(res.y) / float(screen.y), 0.25, 1.0)
+	var headless := DisplayServer.get_name() == "headless"
+	if not headless:
+		if not _keep_window():
+			_apply_window(int(g["window_mode"]), res, screen)
 		DisplayServer.window_set_vsync_mode(
 			DisplayServer.VSYNC_ENABLED if g["vsync"] else DisplayServer.VSYNC_DISABLED)
-	get_tree().root.content_scale_factor = clampf(float(g["ui_scale"]), 0.6, 2.0)
+	# fullscreen always runs at the screen's own size, so a lower resolution
+	# draws the 3D smaller and stretches it up to fill the picture. One of
+	# another shape keeps its shape, with black bars round it.
+	var fill_scale := 1.0
+	var bars := false
+	if not headless and fills_screen():
+		var pic := picture_size(res, screen)
+		bars = pic != screen
+		fill_scale = clampf(float(res.y) / float(maxi(pic.y, 1)), 0.25, 1.0)
+	var root := get_tree().root
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP if bars else Window.CONTENT_SCALE_ASPECT_EXPAND
+	root.content_scale_size = _ui_canvas(res) if bars else UI_CANVAS
+	root.content_scale_factor = clampf(float(g["ui_scale"]), 0.6, 2.0)
 	Engine.max_fps = int(g["max_fps"])
 
 	var vp := get_viewport()
@@ -215,8 +213,82 @@ func _apply_graphics() -> void:
 			RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_ULTRA)
 
 
-## Screen shots and test runs keep the window size they were started with.
+func _apply_window(mode: int, res: Vector2i, screen: Vector2i) -> void:
+	match mode:
+		WindowMode.WINDOWED:
+			if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED:
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			# no bigger than fits with the title bar showing and clear of the taskbar
+			var room := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+			var frame := DisplayServer.window_get_size_with_decorations() - DisplayServer.window_get_size()
+			var want := res.min(room.size - frame)
+			if DisplayServer.window_get_size() != want:
+				DisplayServer.window_set_size(want)
+				DisplayServer.window_set_position(room.position + (room.size - want - frame) / 2
+					+ DisplayServer.window_get_position() - DisplayServer.window_get_position_with_decorations())
+		WindowMode.BORDERLESS:
+			if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_FULLSCREEN:
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		WindowMode.FULLSCREEN:
+			if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+
+
+func fills_screen() -> bool:
+	return int(_values["graphics"]["window_mode"]) != WindowMode.WINDOWED and not _keep_window()
+
+
+## How much of the screen a fullscreen resolution covers, keeping its shape.
+## Near enough the same shape counts as the same.
+static func picture_size(res: Vector2i, screen: Vector2i) -> Vector2i:
+	if res.x <= 0 or res.y <= 0 or screen.x <= 0 or screen.y <= 0:
+		return screen
+	var shape := float(res.x) / res.y
+	var full := float(screen.x) / screen.y
+	if absf(shape / full - 1.0) < 0.03:
+		return screen
+	if shape < full:
+		return Vector2i(roundi(screen.y * shape), screen.y)
+	return Vector2i(screen.x, roundi(screen.x / shape))
+
+
+## The menus are laid out on a canvas at least this big, stretched to fit.
+const UI_CANVAS := Vector2i(1280, 720)
+
+
+static func _ui_canvas(res: Vector2i) -> Vector2i:
+	var shape := float(res.x) / res.y
+	if shape >= float(UI_CANVAS.x) / UI_CANVAS.y:
+		return Vector2i(roundi(UI_CANVAS.y * shape), UI_CANVAS.y)
+	return Vector2i(UI_CANVAS.x, roundi(UI_CANVAS.x / shape))
+
+
+## What's really being drawn, for the settings screen.
+func picture_note() -> String:
+	var screen := native_size()
+	var win := DisplayServer.window_get_size()
+	var drawn := win
+	var bars := false
+	if fills_screen():
+		drawn = picture_size(resolution_size(), screen)
+		bars = drawn != screen
+		win = screen
+	drawn = Vector2i((Vector2(drawn) * get_viewport().scaling_3d_scale).round())
+	var text := "Drawing %d x %d" % [drawn.x, drawn.y]
+	if not fills_screen():
+		text += " in a %d x %d window" % [win.x, win.y]
+	elif drawn != screen:
+		text += " on a %d x %d screen" % [screen.x, screen.y]
+	if bars:
+		text += ", with black bars to keep its shape"
+	return text
+
+
+## Screen shots and test runs keep the window size they were started with,
+## until a display setting's changed by hand.
 func _keep_window() -> bool:
+	if _display_changed:
+		return false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shots=") or arg in ["--autotest", "--windowed"]:
 			return true
