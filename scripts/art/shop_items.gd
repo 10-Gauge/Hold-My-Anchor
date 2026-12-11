@@ -2,7 +2,13 @@ class_name ShopItems
 ## The stock on display at Harbour Supply Co. One model per upgrade track,
 ## built to sit on top of a display stand (origin at the bottom centre).
 
-static func model(id: String) -> Node3D:
+static func model(id: String, tier: int = 1) -> Node3D:
+	# modelled display pieces, one per tier; fall back to a lower tier's, then
+	# to the built one
+	for t in range(tier, 0, -1):
+		var custom := Props.custom_model("shop_%s_%d" % [id, t])
+		if custom != null:
+			return custom
 	match id:
 		"bag": return _bag()
 		"shovel": return _shovel()

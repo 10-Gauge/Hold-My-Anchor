@@ -731,7 +731,8 @@ func _build_store_stock() -> void:
 		top.position = spot + Vector3(0, 0.93, 0)
 		_store.add_child(top)
 		_store.add_child(Build.static_collider(Vector3(0.8, 0.9, 0.8), spot + Vector3(0, 0.45, 0)))
-		var item := ShopItems.model(id)
+		var item := ShopItems.model(id, _stand_tier(id))
+		item.set_meta("tier", _stand_tier(id))
 		item.position = spot + Vector3(0, 0.96, 0)
 		item.rotation.y = -PI / 2 + 0.3
 		item.name = "Item_" + id
@@ -778,12 +779,28 @@ func _refresh_price_tags() -> void:
 		var level := int(upgrades.get(id, 0))
 		var cost := Upgrades.next_cost(id, level)
 		var name_text := str(Upgrades.track(id)["name"])
+		var old_item: Node3D = st[3]
+		if is_instance_valid(old_item) and int(old_item.get_meta("tier", 1)) != _stand_tier(id):
+			# the stand shows whatever you'd buy next
+			var fresh := ShopItems.model(id, _stand_tier(id))
+			fresh.set_meta("tier", _stand_tier(id))
+			fresh.transform = old_item.transform
+			old_item.get_parent().add_child(fresh)
+			old_item.queue_free()
+			fresh.name = old_item.name
+			st[3] = fresh
 		if cost < 0:
 			tag.text = "%s\nSOLD OUT" % name_text
 			tag.modulate = Color(0.7, 0.7, 0.7)
 		else:
 			tag.text = "%s\n$%d" % [name_text, cost]
 			tag.modulate = Color(0.6, 1.0, 0.6) if money >= cost else Color(1.0, 0.95, 0.85)
+
+
+## Which tier's model goes on a stand: the next one to buy, or the top one
+## once it's sold out.
+func _stand_tier(id: String) -> int:
+	return clampi(int(upgrades.get(id, 0)) + 1, 1, maxi(Upgrades.max_level(id), 1))
 
 
 ## The upgrade track whose stand the sailor is looking at (or standing at).
