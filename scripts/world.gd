@@ -3075,16 +3075,21 @@ func _server_field() -> void:
 	for i in salvage.size():
 		var s := salvage[i]
 		var mark := ""
-		if s.active and s.buried and s.kind != "whale":
+		# only a piece that's really down in the mud shapes it; one hanging in
+		# the air for a moment (being placed, or settling) mustn't
+		if s.active and s.buried and s.kind != "whale" and s.top_y() < 0.3:
 			var at := s.global_position
-			mark = "%s|%.2f|%.2f|%.2f" % [s.kind, at.x, at.y, at.z]
-		if mark == _field_marks[i] and not regen and not s.needs_carve:
+			mark = "%s|%.1f|%.1f|%.1f" % [s.kind, at.x, at.y, at.z]
+		# the mud's only reshaped round a piece when it's newly buried (or the
+		# field's been wiped); it shifting a hair in the physics never heaps
+		# the dug mud back over it
+		if mark != "" and (s.needs_carve or regen):
+			s.needs_carve = false
+			fresh.append(s)
+		if mark == _field_marks[i] and fresh.find(s) < 0:
 			continue
-		s.needs_carve = false
 		_field_marks[i] = mark
 		changed = true
-		if mark != "":
-			fresh.append(s)
 	if changed:
 		f.set_floors(_buried_salvage())
 		for s in fresh:
@@ -3102,7 +3107,7 @@ func _server_field() -> void:
 func _buried_salvage() -> Array[SalvageScript]:
 	var out: Array[SalvageScript] = []
 	for s in salvage:
-		if s.active and s.buried and s.kind != "whale":
+		if s.active and s.buried and s.kind != "whale" and s.top_y() < 0.3:
 			out.append(s)
 	return out
 

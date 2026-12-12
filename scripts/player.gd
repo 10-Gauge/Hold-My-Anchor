@@ -992,9 +992,7 @@ func play_dig(at: Vector3) -> void:
 			Sfx.play("dig", at, 0.0, 0.12))
 	get_tree().create_timer(DIG_ANIM_TIME * ShovelView.TOSS_AT).timeout.connect(func() -> void:
 		if is_inside_tree():
-			Fx.mud(get_parent(), _toss_spot())
-			if randf() < 0.3:
-				Sfx.play("grunt", global_position + Vector3(0, 1.5, 0), -4.0, 0.2, "Voice"))
+			Fx.mud(get_parent(), _toss_spot()))
 
 
 ## The water jet throws up spray where it cuts in.
@@ -1030,8 +1028,6 @@ func _on_clod_tossed() -> void:
 	if not is_inside_tree():
 		return
 	Fx.mud(get_parent(), _view.clod_global() if _view != null else _toss_spot())
-	if randf() < 0.3:
-		Sfx.play("grunt", global_position + Vector3(0, 1.5, 0), -4.0, 0.2, "Voice")
 
 
 ## Over the left shoulder, which is where the host drops the spoil too.

@@ -69,7 +69,7 @@ needs attribution or royalties, but the credits are kept with the game anyway.
 
 | Pack | Author | Used for |
 |---|---|---|
-| [25 CC0 mud sfx](https://opengameart.org/content/25-cc0-mud-sfx) | rubberduck | dig (wet layer), step_mud, land_mud, pop, schlorp |
+| [25 CC0 mud sfx](https://opengameart.org/content/25-cc0-mud-sfx) | rubberduck | step_mud, land_mud, pop, schlorp |
 | [40 CC0 water / splash / slime SFX](https://opengameart.org/content/40-cc0-water-splash-slime-sfx) | rubberduck | splash, splash_small, schlorp, splat |
 | [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck | thud, clunk, peck, cash, ramp_motor |
 | [Solo Seagull Sound Effects](https://opengameart.org/content/solo-seagull-sound-effects) | rango-mango | gull, squawk |
