@@ -347,7 +347,8 @@ func _run() -> void:
 	crane.rope_length = crane.tip_global().y - car.hook_position_global().y - 2.2
 	await _wait(4.5)
 	var look: Vector3 = car.global_position
-	cam.global_position = look + Vector3(7.5, 0.6, 2.5)
+	# the car sits down in its hole, so look from up on the mud, not from under it
+	cam.global_position = look + Vector3(7.5, 2.8, 2.5)
 	cam.look_at(look + Vector3(0, 0.6, 0), Vector3.UP)
 	await _wait(0.2)
 	await _capture("%02d_rig_one_end" % i)
