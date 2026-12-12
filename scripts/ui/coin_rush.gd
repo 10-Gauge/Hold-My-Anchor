@@ -45,9 +45,9 @@ func _ready() -> void:
 	g.add_point(0.35, Color(1, 1, 1, 0.45))
 	_glow_tex.gradient = g
 	# sparkles, trails and halos add light on top of the world
-	var g := _Glow.new()
-	g.rush = self
-	_glow = g
+	var layer := _Glow.new()
+	layer.rush = self
+	_glow = layer
 	_glow.show_behind_parent = true
 	_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
