@@ -60,6 +60,16 @@ func _make_crab() -> Array:
 	var shell: Color = [Color(0.85, 0.3, 0.16), Color(0.78, 0.42, 0.18), Color(0.6, 0.22, 0.2)][_rng.randi() % 3]
 	var s := _rng.randf_range(0.8, 1.35)
 	root.scale = Vector3.ONE * s
+	var made := Props.custom_model("critter_crab")
+	if made != null:
+		ArtKit.tint(made, shell)
+		root.add_child(made)
+		var made_legs: Array = []
+		for side: String in ["L", "R"]:
+			for k in 3:
+				made_legs.append(made.find_child("Leg%s%d" % [side, k], true, false))
+		var made_claws: Array = [made.find_child("ClawL", true, false), made.find_child("ClawR", true, false)]
+		return [root, Vector3.ZERO, _rng.randf_range(0.5, 4.0), made_legs, made_claws, Vector3.ZERO, made.find_child("Shell", true, false)]
 	var body := Build.sphere_mesh(0.13, shell, 10)
 	body.scale = Vector3(1.35, 0.5, 1.0)
 	body.position.y = 0.09
@@ -96,14 +106,25 @@ func _make_star() -> Array:
 	root.scale = Vector3.ONE * _rng.randf_range(0.8, 1.4)
 	add_child(root)
 	var col: Color = [Color(0.95, 0.5, 0.2), Color(0.6, 0.3, 0.6), Color(0.85, 0.3, 0.3), Color(0.95, 0.75, 0.3)][_rng.randi() % 4]
-	var centre := Build.sphere_mesh(0.06, col, 8)
-	centre.scale.y = 0.4
-	root.add_child(centre)
+	var made := Props.custom_model("critter_star_body")
+	if made != null:
+		ArtKit.tint(made, col)
+		root.add_child(made)
+	else:
+		var centre := Build.sphere_mesh(0.06, col, 8)
+		centre.scale.y = 0.4
+		root.add_child(centre)
 	var arms: Array = []
 	for k in 5:
 		var pivot := Node3D.new()
 		pivot.rotation.y = TAU * k / 5.0
 		root.add_child(pivot)
+		arms.append(pivot)
+		var made_arm := Props.custom_model("critter_star_arm")
+		if made_arm != null:
+			ArtKit.tint(made_arm, col)
+			pivot.add_child(made_arm)
+			continue
 		var arm := Build.capsule_mesh(0.035, 0.2, col)
 		arm.rotation.x = PI / 2
 		arm.scale.y = 0.55
@@ -113,7 +134,6 @@ func _make_star() -> Array:
 			var bump := Build.sphere_mesh(0.012, col.lightened(0.35), 4)
 			bump.position = Vector3(0, 0.02, -0.04 - b * 0.05)
 			pivot.add_child(bump)
-		arms.append(pivot)
 	return [root, arms, _rng.randf() * TAU]
 
 
@@ -129,6 +149,11 @@ func _make_snail() -> Array:
 	foot.position = Vector3(0, 0.02, -0.02)
 	root.add_child(foot)
 	var shell_col: Color = [Color(0.55, 0.42, 0.3), Color(0.85, 0.78, 0.65), Color(0.4, 0.35, 0.3)][_rng.randi() % 3]
+	var made := Props.custom_model("critter_snail")
+	if made != null:
+		foot.visible = false
+		root.add_child(made)
+		return [root, root.rotation.y, _rng.randf() * TAU]
 	for k in 3:
 		var whorl := Build.sphere_mesh(0.07 - k * 0.02, shell_col.darkened(k * 0.12), 10)
 		whorl.position = Vector3(0, 0.08 + k * 0.035, 0.02 + k * 0.01)
@@ -149,6 +174,17 @@ func _make_clam() -> Array:
 	root.scale = Vector3.ONE * _rng.randf_range(0.8, 1.5)
 	add_child(root)
 	var col: Color = [Color(0.88, 0.84, 0.76), Color(0.75, 0.62, 0.5), Color(0.5, 0.45, 0.5)][_rng.randi() % 3]
+	var made := Props.custom_model("critter_clam")
+	var made_lid: Node3D = made.find_child("Lid", true, false) if made != null else null
+	if made_lid != null:
+		ArtKit.tint(made, col)
+		root.add_child(made)
+		if _rng.randf() < 0.25:
+			var shine := Build.sphere_mesh(0.022, Color(0.96, 0.94, 0.9), 6)
+			shine.material_override = Build.mat(Color(0.96, 0.94, 0.9), 0.15, 0.3)
+			shine.position = Vector3(0, 0.035, -0.01)
+			root.add_child(shine)
+		return [root, made_lid, 0.0, _rng.randf_range(1.0, 6.0)]
 	var bottom := Build.sphere_mesh(0.09, col, 10)
 	bottom.scale = Vector3(1.0, 0.3, 0.8)
 	bottom.position.y = 0.02
@@ -237,7 +273,7 @@ func _step_crabs(delta: float, sailors: Array[Vector3]) -> void:
 		var cycle := _t * (10.0 + speed * 7.0) + root.position.x * 3.0
 		var legs: Array = c[3]
 		for k in legs.size():
-			var leg: MeshInstance3D = legs[k]
+			var leg: Node3D = legs[k]
 			var sx := 1.0 if leg.position.x > 0.0 else -1.0
 			# alternating tripods: legs 0/2 of one side step with leg 1 of the other
 			var ph := cycle + (PI if (k + (1 if sx > 0.0 else 0)) % 2 == 0 else 0.0)

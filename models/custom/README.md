@@ -40,6 +40,17 @@ the pieces that move.
 | store_building | on the floor, middle of the open front | front and sign face -x, shop runs back along +x | 12 deep, 16 wide (z -8 to 8), walls 4.6 high. Holds the walls, roof, sign, lamp shades and counter (x 10.6); the game keeps its own colliders, lights, till and wall chart |
 | sign_board | middle | faces +z, lettering on both faces | 1 by 1, 6 cm thick, painted near white; `ArtKit.sign_board` stretches it to size and tints it |
 | sign_post | the foot | square | 1 m high, 10 cm square, stretched to height |
+| rig_bin | bottom centre | front -z | 1.4 by 0.62, 0.62 high on its skids, open; the lid is propped back with a slate on its inside, where the chalk tally goes (0, 0.92, 0.35). The coils and reels are put in by `rig_bin.gd` |
+| sling_coil | bottom middle | any | Chain sling in two turns, 0.23 across, hook on top |
+| cable_reel | on the axle | axle along z | Flanges 0.29 across at z ±0.095 |
+| stash_crate | bottom centre | front -z | The finds crate, 1.05 by 0.85, 0.7 high, open; `stash_crate.gd` adds the pile |
+| stash_crate_lid | on the hinge edge | lies along +z | 1.1 by 0.86; turned about x by `stash_crate.gd` |
+| scrap_panel | middle | flat, 1 along x, 0.6 along z | Painted near white; the junk heap tints and stretches it |
+| scrap_pipe | middle | along x | 1 long, radius 0.09; stretched to length and radius |
+| critter_crab | under the shell, on the ground | eyes -z | Moving pieces: `Shell` (y 0.09), `LegL0`-`2` / `LegR0`-`2` hinged at the shell edge, drawn lifted 0.5 rad because the game tips them down 0.5 at rest, `ClawL` / `ClawR` at the shoulders. Pale, tinted per crab |
+| critter_star_arm, critter_star_body | centre of the starfish | arm reaches -z | The game turns five arms round the body and tints them |
+| critter_snail | on the ground | head -z | |
+| critter_clam | middle, on the ground | hinge +z | `Lid` hinges at (0, 0.03, 0.06); pale, tinted per clam |
 | anchor | crown, y = 0 | arms along x | |
 | ships_wheel | foot of the stand | helmsman at +z | `Wheel` spins about its own z |
 | crane_hook | throat of the hook | | rope joins at y = 0.95 |

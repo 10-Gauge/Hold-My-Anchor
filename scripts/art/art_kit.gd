@@ -446,7 +446,7 @@ class _Flicker:
 # --- Signs ----------------------------------------------------------------------------
 
 ## Paints every surface of a finished model `col`, over its own wear and grain.
-static func _tint(node: Node, col: Color) -> void:
+static func tint(node: Node, col: Color) -> void:
 	for mi: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
 		if mi.mesh == null:
 			continue
@@ -476,7 +476,7 @@ static func sign_board(text: String, width: float, height: float, board_col: Col
 		board.visible = false
 		made.scale = Vector3(width, height, 1.0)
 		made.position.y = board.position.y
-		_tint(made, board_col)
+		tint(made, board_col)
 		root.add_child(made)
 	if post_h > 0.0:
 		for sx in [-1.0, 1.0]:

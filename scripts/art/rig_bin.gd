@@ -52,7 +52,8 @@ func _ready() -> void:
 		_tally.transform = Transform3D(Basis(Vector3(-1, 0, 0), Vector3(0, 0, -1), Vector3(0, -1, 0)), Vector3(0, -0.012, -SIZE.z * 0.5))
 		_lid.add_child(_tally)
 	else:
-		_tally.position = Vector3(0, SIZE.y + 0.3, SIZE.z * 0.5 - 0.05)
+		# on the slate inside the model's propped lid
+		_tally.position = Vector3(0, 0.92, 0.35)
 		_tally.rotation.y = PI
 		add_child(_tally)
 	_show()
@@ -188,6 +189,12 @@ func _build_contents(floor_y: float) -> void:
 
 ## A chain sling flaked down in a coil, its hook lying on top.
 func _sling_coil() -> Node3D:
+	var made := Props.custom_model("sling_coil")
+	if made != null:
+		made.position.y = -0.02
+		var holder := Node3D.new()
+		holder.add_child(made)
+		return holder
 	var n := Node3D.new()
 	var chain := Build.mat(CHAIN, 0.45, 0.7)
 	for k in 2:
@@ -205,6 +212,9 @@ func _sling_coil() -> Node3D:
 
 ## A small wooden reel of hoist cable, lying on its side with the axle along z.
 func _cable_reel() -> Node3D:
+	var made := Props.custom_model("cable_reel")
+	if made != null:
+		return made
 	var n := Node3D.new()
 	for sz in [-0.095, 0.095]:
 		var flange := Build.cylinder_mesh(0.145, 0.025, Props.WOOD, 14)

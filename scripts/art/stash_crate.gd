@@ -53,6 +53,13 @@ func _ready() -> void:
 	label2.position = Vector3(0.555, 0.33, 0)
 	label2.rotation.y = PI / 2
 	add_child(label2)
+	# the finished crate in place of all of the above
+	var made := Props.custom_model("stash_crate")
+	if made != null:
+		for c in get_children():
+			if c is MeshInstance3D or c is Label3D:
+				(c as Node3D).visible = false
+		add_child(made)
 	# lid propped open behind it
 	_lid = Node3D.new()
 	_lid.position = Vector3(0, 0.68, 0.43)
@@ -60,6 +67,10 @@ func _ready() -> void:
 	var lid := Build.box_mesh(Vector3(1.1, 0.05, 0.86), wood.darkened(0.1))
 	lid.position = Vector3(0, 0.0, 0.43)
 	_lid.add_child(lid)
+	var made_lid := Props.custom_model("stash_crate_lid")
+	if made_lid != null:
+		lid.visible = false
+		_lid.add_child(made_lid)
 	_lid.rotation.x = -1.9
 
 	# the pile inside: a squashed dome that rises as the crate fills

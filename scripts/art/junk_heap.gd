@@ -196,14 +196,28 @@ func _raise(box: AABB, top: float) -> void:
 func _scrap_panel(rng: RandomNumberGenerator) -> Node3D:
 	var n := Node3D.new()
 	var col: Color = [Color(0.55, 0.28, 0.14), Color(0.25, 0.45, 0.4), Color(0.62, 0.2, 0.14), Color(0.8, 0.78, 0.7)][rng.randi() % 4]
-	var panel := Build.box_mesh(Vector3(rng.randf_range(0.6, 1.1), 0.05, rng.randf_range(0.4, 0.8)), col, 0.7)
+	var size := Vector3(rng.randf_range(0.6, 1.1), 0.05, rng.randf_range(0.4, 0.8))
+	var made := Props.custom_model("scrap_panel")
+	if made != null:
+		made.scale = Vector3(size.x, 1.0, size.z / 0.6)
+		ArtKit.tint(made, col)
+		n.add_child(made)
+		return n
+	var panel := Build.box_mesh(size, col, 0.7)
 	n.add_child(Build.with_pattern(panel, Build.Pattern.PAINTED_METAL))
 	return n
 
 
 func _pipe(rng: RandomNumberGenerator) -> Node3D:
 	var n := Node3D.new()
-	var pipe := Build.cylinder_mesh(rng.randf_range(0.06, 0.12), rng.randf_range(0.8, 1.4), Color(0.55, 0.28, 0.14), 10)
+	var r := rng.randf_range(0.06, 0.12)
+	var length := rng.randf_range(0.8, 1.4)
+	var made := Props.custom_model("scrap_pipe")
+	if made != null:
+		made.scale = Vector3(length, r / 0.09, r / 0.09)
+		n.add_child(made)
+		return n
+	var pipe := Build.cylinder_mesh(r, length, Color(0.55, 0.28, 0.14), 10)
 	pipe.rotation.z = PI / 2
 	n.add_child(Build.with_pattern(pipe, Build.Pattern.RUST))
 	return n
