@@ -553,6 +553,7 @@ func banner(title: String, subtitle: String) -> void:
 	_banner_sub.text = subtitle
 	_banner.visible = true
 	_banner.modulate.a = 1.0
+	_place_banner()
 	_banner.pivot_offset = _banner.size * 0.5
 	_banner.scale = Vector2(2.2, 2.2)
 	var tw := _banner.create_tween()
@@ -561,6 +562,16 @@ func banner(title: String, subtitle: String) -> void:
 	tw.tween_property(_banner, "modulate:a", 0.0, 0.6)
 	tw.tween_callback(func() -> void: _banner.visible = false)
 	_card_steps_aside()
+
+
+## The banner's usual spot, or up over the end-of-tide card if that's showing.
+func _place_banner() -> void:
+	var h := _banner.get_combined_minimum_size().y
+	var home := get_viewport().get_visible_rect().size.y * 0.5 - h * 0.5 - 150.0
+	if _report.visible:
+		var top := get_viewport().get_visible_rect().size.y * 0.5 - maxf(_report.size.y, _report.get_combined_minimum_size().y) * 0.5
+		home = maxf(minf(home, top - h - 28.0), 8.0)
+	_banner.position.y = home
 
 
 ## A find card already on screen when a banner lands would sit right over
@@ -1157,6 +1168,8 @@ func show_report(r: Dictionary) -> void:
 	_report.visible = true
 	_report.modulate.a = 1.0
 	_report_t = 9.0
+	if _banner.visible:
+		_place_banner()
 
 
 func toast(text: String) -> void:
