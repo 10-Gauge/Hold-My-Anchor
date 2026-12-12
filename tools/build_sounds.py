@@ -116,11 +116,9 @@ GU = O + 'gulls/%s.wav'
 
 # --- digging and the flats -------------------------------------------------------
 digs = []
-for j, t in enumerate([16.34, 24.44, 28.70, 32.48, 38.92, 45.04, 49.20, 60.62]):
-    # soft and wet, not the crunch of a spade in gravel: the top's cut off
-    stab = one(B + '1305.ogg', t - 0.03, 0.8, hp=60, lp=2200, fo=0.25)
-    wet = one(MUD % [3, 4, 12, 16, 18, 19, 13, 5][j], 0, None, 0.85)
-    digs.append(mix([(stab, 0, 0), (wet, 0.02, -7)]))
+for t in [16.34, 24.44, 28.70, 32.48, 38.92, 45.04, 49.20, 60.62]:
+    # just the blade going into the mud: no slime layer on top, it read as a gag
+    digs.append(one(B + '1305.ogg', t - 0.03, 0.7, hp=70, lp=3200, fo=0.22))
 emit('dig', digs, loud=-18.0)
 
 steps = [one(B + '0495.ogg', t - 0.02, 0.42, fo=0.12, hp=80, lp=1300) for t in [0.44, 1.18, 2.50, 3.88, 4.54, 6.48, 7.06, 7.84]]

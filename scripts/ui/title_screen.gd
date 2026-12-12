@@ -29,6 +29,9 @@ func _ready() -> void:
 	_build_backdrop()
 	_status = UIKit.label("", 16, Color(1, 0.8, 0.45))
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# one line across the bottom, never squeezed into a column a letter wide
+	_status.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_status.custom_minimum_size = Vector2(900, 0)
 	_status.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_status.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_status.grow_vertical = Control.GROW_DIRECTION_BEGIN

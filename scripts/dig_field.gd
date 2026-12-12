@@ -580,10 +580,9 @@ func set_floors(items: Array) -> void:
 		var inner := box.duplicate()
 		var half: Vector2 = box[2]
 		inner[2] = Vector2(maxf(half.x - EDGE, half.x * 0.5), maxf(half.y - EDGE, half.y * 0.5))
+		# never pushes mud up: a floor only stops the blade going lower
 		for i in _samples_near(inner, 0.0):
-			_floor[i] = maxf(_floor[i], top + 0.02)
-			if _h[i] < _floor[i]:
-				_h[i] = _floor[i]
+			_floor[i] = maxf(_floor[i], minf(top + 0.02, _h[i]))
 
 
 ## A freshly buried piece: fill in whatever hole was there and heap a low

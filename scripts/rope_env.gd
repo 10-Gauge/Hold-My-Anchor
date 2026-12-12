@@ -18,6 +18,10 @@ var cells := Vector2i.ZERO
 var spread := PackedFloat32Array()
 ## set by push_out when the point it was given was touching the box
 var hit := false
+## the barge's hull as a box: half beam, stern z, bow z, deck height. Rope
+## that ends up inside it is pushed back out over the gunwale. x 0 for none.
+var hull := Vector4.ZERO
+const HULL_FOOT := -0.4
 
 
 ## heights, across: how the top of it goes up and down, if it isn't just flat.
@@ -86,3 +90,57 @@ func push_out(p: Vector3, r: float) -> Vector3:
 	else:
 		l.z = (box_half.z + r) * (1.0 if l.z >= 0.0 else -1.0)
 	return box_xf * (l + box_centre)
+
+
+## Moves a point of radius r out of the hull through its nearest face: up
+## onto the deck, or out past the side it's nearest.
+func push_hull(p: Vector3, r: float) -> Vector3:
+	hit = false
+	if hull.x <= 0.0 or p.y > hull.w + r or p.y < HULL_FOOT:
+		return p
+	var dx := hull.x + r - absf(p.x)
+	var d_aft := p.z - (hull.y - r)
+	var d_fwd := hull.z + r - p.z
+	if dx <= 0.0 or d_aft <= 0.0 or d_fwd <= 0.0:
+		return p
+	hit = true
+	var dy := hull.w + r - p.y
+	var least := minf(minf(dy, dx), minf(d_aft, d_fwd))
+	if least == dy:
+		p.y = hull.w + r
+	elif least == dx:
+		p.x = (hull.x + r) * (1.0 if p.x >= 0.0 else -1.0)
+	elif least == d_aft:
+		p.z = hull.y - r
+	else:
+		p.z = hull.z + r
+	return p
+
+
+## Whether a point is over the hull's deck plan.
+func over_hull(p: Vector3) -> bool:
+	return hull.x > 0.0 and absf(p.x) < hull.x and p.z > hull.y and p.z < hull.z
+
+
+## Where a straight run from `a` (up over the deck) down to `b` (below the deck,
+## off the side) would come up against the deck edge: the rope bends there
+## instead. INF if the straight run clears it.
+func gunwale(a: Vector3, b: Vector3) -> Vector3:
+	if hull.x <= 0.0 or a.y <= hull.w or b.y >= hull.w or not over_hull(a) or over_hull(b):
+		return Vector3.INF
+	var dx := b.x - a.x
+	var dz := b.z - a.z
+	var t := 1.0
+	if dx > 0.0001:
+		t = minf(t, (hull.x - a.x) / dx)
+	elif dx < -0.0001:
+		t = minf(t, (-hull.x - a.x) / dx)
+	if dz > 0.0001:
+		t = minf(t, (hull.z - a.z) / dz)
+	elif dz < -0.0001:
+		t = minf(t, (hull.y - a.z) / dz)
+	var e := a.lerp(b, clampf(t, 0.0, 1.0))
+	if e.y >= hull.w:
+		return Vector3.INF
+	e.y = hull.w
+	return e

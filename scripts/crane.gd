@@ -123,6 +123,10 @@ var floor_at: Callable:
 		floor_at = v
 		_env.floor_at = v
 
+## -> Vector4, set by the world: the hull as rope_env.gd's `hull`, or zero
+## when there's no barge under the crane.
+var hull_at: Callable
+
 var _boom_mesh: MeshInstance3D
 var _boom_tip: Node3D
 var _ram: MeshInstance3D
@@ -505,8 +509,21 @@ func hook_top() -> Vector3:
 	return hook.global_position + _rope_dir() * HOOK_TOP
 
 
+## Where the rope last leaves something on its way down to `p`: the boom tip,
+## or the deck edge it's bent over.
+func _rope_from(tip: Vector3, p: Vector3) -> Vector3:
+	var e := _env.gunwale(tip, p)
+	return e if e.is_finite() else tip
+
+
+## How much rope it takes to reach `p`, round the deck edge if it has to.
+func _rope_reach(tip: Vector3, p: Vector3) -> float:
+	var from := _rope_from(tip, p)
+	return from.distance_to(tip) + from.distance_to(p)
+
+
 func _rope_dir() -> Vector3:
-	var d := tip_global() - hook.global_position
+	var d := _rope_from(tip_global(), hook.global_position) - hook.global_position
 	return d.normalized() if d.length() > 0.01 else Vector3.UP
 
 
@@ -1935,13 +1952,15 @@ func _apply_rope(delta: float) -> void:
 		pulls = [point]
 
 	tension_kg = 0.0
-	var d := point - tip
-	var dist := d.length()
+	# hanging off the side from a boom over the deck, it bends over the gunwale
+	var from := _rope_from(tip, point)
+	var d := point - from
+	var dist := d.length() + from.distance_to(tip)
 	if attached != null and not body.freeze and level_assist and pulls.size() >= 2:
 		_hold_level(body)
-	if dist <= rope_length or dist < 0.001:
+	if dist <= rope_length or d.length() < 0.001:
 		return
-	var dir := d / dist
+	var dir := d.normalized()
 	var stretch := minf(dist - rope_length, MAX_STRETCH)
 	var m := body.mass
 
@@ -2017,6 +2036,7 @@ func _settle_hook(apex: Vector3, pulls: Array, tip: Vector3, delta: float) -> Ve
 ## What slack rope and rigging can land on besides the ground: the load.
 func _update_env() -> void:
 	_env.ceiling = global_position.y + 0.8
+	_env.hull = hull_at.call() if hull_at.is_valid() and picker_tip == null else Vector4.ZERO
 	_env.box_on = false
 	if attached == null or not ("size" in attached and "center_y" in attached):
 		return
@@ -2138,7 +2158,7 @@ func _process(delta: float) -> void:
 	var eyes: Array = []
 	var apex := Vector3.INF
 	# rope left over once it's reached the hook
-	var slack := rope_length - tip.distance_to(hook_top())
+	var slack := rope_length - _rope_reach(tip, hook_top())
 	if attached != null and attached.has_method("rig_eyes_global"):
 		pts = attached.call("rig_points_global")
 		eyes = attached.call("rig_eyes_global")

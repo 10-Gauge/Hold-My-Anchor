@@ -102,6 +102,8 @@ func _run() -> void:
 	await _wait(1.0)
 	await _capture("00b_high_tide")
 	cam0.queue_free()
+	await _rope_over_side_shot(world)
+	await _edge_buoys_shot(world)
 
 	_stage(world)
 	await _wait(2.0)
@@ -742,6 +744,45 @@ func _city_only() -> void:
 	get_tree().quit(0)
 
 
+## High water, boom over the starboard deck and the hook let down off the
+## side: the rope should bend over the gunwale, not go through the planks.
+func _rope_over_side_shot(world: Node) -> void:
+	var crane = world.crane
+	crane.yaw = -PI / 2.0
+	crane.boom_length = clampf(4.0 - crane.global_position.x, crane.BOOM_MIN, crane.boom_max)
+	crane._apply_turret()
+	var tip: Vector3 = crane.tip_global()
+	var hung := Vector3(world.BARGE_SIZE.x * 0.5 + 0.6, world.water_level() - 0.6, tip.z)
+	crane.hook.global_position = hung
+	crane.hook.linear_velocity = Vector3.ZERO
+	crane.rope_length = crane._rope_reach(tip, hung) - 0.2
+	var cam := Camera3D.new()
+	cam.fov = 60
+	world.add_child(cam)
+	cam.global_position = Vector3(13, 4.5, tip.z + 9.0)
+	cam.look_at(Vector3(4.5, 2.2, tip.z), Vector3.UP)
+	cam.make_current()
+	await _wait(3.0)
+	var edge: Vector3 = crane._env.gunwale(tip, crane.hook_top())
+	print("screenshot: hook off the side at %s, rope over the edge at %s" % [crane.hook.global_position, edge])
+	await _capture("00c_rope_over_gunwale")
+	cam.queue_free()
+	crane.reset_hook()
+
+
+## High water from up high: the buoys round the edge of the soft mud.
+func _edge_buoys_shot(world: Node) -> void:
+	var cam := Camera3D.new()
+	cam.fov = 60
+	world.add_child(cam)
+	cam.global_position = Vector3(30, 38, 70)
+	cam.look_at(Vector3(0, 0, -12), Vector3.UP)
+	cam.make_current()
+	await _wait(1.0)
+	await _capture("00b_high_tide_buoys")
+	cam.queue_free()
+
+
 ## Just the walkaround, at low tide with the dig site staged.
 func _walk_only() -> void:
 	main.call("_start_host")
@@ -751,6 +792,7 @@ func _walk_only() -> void:
 		print("screenshot: world never started")
 		get_tree().quit(1)
 		return
+	await _edge_buoys_shot(world)
 	_stage(world)
 	await _wait(2.0)
 	var me = world.local_player()
@@ -966,6 +1008,41 @@ const SEA_SHOTS := {
 }
 
 
+## A new crew's dock: the boat on its stand, the quay ladder, the odd jobs board.
+func _dock_start(world: Node, cam: Camera3D) -> void:
+	world.dev_set_boat(0)
+	await _wait(2.0)
+	var stand := Vector3.ZERO
+	for st in world._stands:
+		if st[0] == "boat":
+			stand = world.scenery.world_root.transform * st[1]
+	var shots := [
+		["boat_stand", stand + Vector3(-1.2, 2.0, 1.0), stand + Vector3(0, 1.1, 0)],
+		["quay_ladder", world.QUAY_LADDER + Vector3(-5.0, 1.0, -4.0), world.QUAY_LADDER + Vector3(0, -1.0, 0)],
+		["jobs_board", world.JOBS_BOARD_POS + Vector3(-3.0, 1.7, 0.5), world.JOBS_BOARD_POS + Vector3(0, 1.4, 0)],
+	]
+	for sh in shots:
+		cam.global_position = sh[1]
+		cam.look_at(sh[2], Vector3.UP)
+		await _wait(0.8)
+		await _capture("dock_%s" % sh[0])
+	# out in the dinghy: the same view from the boat as she pulls away
+	world.dev_set_boat(1)
+	await _wait(2.0)
+	var start: Vector2 = world.boat_pos
+	for k in 3:
+		world.start_sail(Sites.DOCK, "Shots")
+		world._autopilot = -1
+		world.boat_speed = 0.0
+		world.boat_yaw = PI
+		world.boat_pos = start + Vector2(-8.0 - k * 15.0, 0.0)
+		await _wait(2.0)
+		cam.global_position = Vector3(0, 3.5, 3.0)
+		cam.look_at(Vector3(-6, 0, -14), Vector3.UP)
+		await _wait(0.5)
+		await _capture("dinghy_out_%d" % k)
+
+
 ## The islands as you sail up to them: from well out, then closer in.
 func _far_islands(world: Node, cam: Camera3D, only: Array = [7, 8, 9]) -> void:
 	for id in only:
@@ -1000,6 +1077,21 @@ func _sea_only(only: String) -> void:
 	cam.far = 3000.0
 	world.add_child(cam)
 	cam.make_current()
+	if only == "harbour":
+		world._arrive_at(0)
+		await _wait(3.0)
+		var lift: float = world.scenery.world_root.global_position.y
+		for sh in [["east", Vector3(120, 6, 30), Vector3(80, 2, 80)], ["west", Vector3(-150, 6, 30), Vector3(-110, 2, 80)]]:
+			cam.global_position = world.scenery.world_root.global_transform * (sh[1] as Vector3)
+			cam.look_at(world.scenery.world_root.global_transform * (sh[2] as Vector3), Vector3.UP)
+			await _wait(0.8)
+			await _capture("harbour_%s" % sh[0])
+		get_tree().quit(0)
+		return
+	if only == "dock":
+		await _dock_start(world, cam)
+		get_tree().quit(0)
+		return
 	if only.begins_with("far"):
 		await _far_islands(world, cam, [int(only.trim_prefix("far"))] if only != "far" else [7, 8, 9])
 		get_tree().quit(0)

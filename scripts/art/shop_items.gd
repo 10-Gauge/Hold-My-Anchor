@@ -24,7 +24,7 @@ static func model(id: String, tier: int = 1) -> Node3D:
 		"drone": return _drone()
 		"rig": return _slings()
 		"barge": return _plans()
-		"boat": return _book("BOATS FOR SALE", Color(0.15, 0.4, 0.5))
+		"boat": return _boat(tier)
 		"shells": return _shells()
 		"tank": return _jerrycan()
 		"engine": return _propeller()
@@ -33,6 +33,55 @@ static func model(id: String, tier: int = 1) -> Node3D:
 		"spare_sling": return _spare_sling()
 		"spare_cable": return _spare_reel()
 	return _book("???", Color(0.4, 0.4, 0.4))
+
+
+## The boat on offer as a builder's model on a little cradle: the dinghy, then
+## the fishing boat, then the barge.
+static func _boat(tier: int) -> Node3D:
+	var m := Node3D.new()
+	var boat: Node3D = null
+	match tier:
+		1: boat = Vessels.dinghy()
+		2: boat = Vessels.fishing_boat()
+		_: boat = Props.custom_model("barge_hull")
+	if boat == null:
+		boat = Vessels.fishing_boat()
+	# shrink it to fit the stand, keel on the cradle
+	var box := _bounds(boat, Transform3D())
+	var size := 0.62 / maxf(box.size.z, box.size.x)
+	var model := Node3D.new()
+	model.add_child(boat)
+	boat.position = -Vector3(box.get_center().x, box.position.y, box.get_center().z)
+	model.scale = Vector3.ONE * size
+	model.position.y = 0.07
+	model.rotation.y = 0.55
+	m.add_child(model)
+	# two chocks under her
+	for z in [-0.16, 0.16]:
+		var chock := Build.box_mesh(Vector3(0.05, 0.07, 0.04), Props.WOOD_DARK)
+		chock.position = Vector3(0, 0.035, 0).rotated(Vector3.UP, 0.55) + Vector3(0, 0, z).rotated(Vector3.UP, 0.55)
+		chock.rotation.y = 0.55
+		chock.scale.x = box.size.x * size * 18.0
+		m.add_child(chock)
+	return m
+
+
+## The box round every mesh under a node, in that node's own space.
+static func _bounds(n: Node, xf: Transform3D) -> AABB:
+	var out := AABB()
+	var first := true
+	var here := xf * (n as Node3D).transform if n is Node3D else xf
+	if n is VisualInstance3D:
+		var b := here * (n as VisualInstance3D).get_aabb()
+		out = b
+		first = false
+	for c in n.get_children():
+		var b := _bounds(c, here)
+		if b.size == Vector3.ZERO:
+			continue
+		out = b if first else out.merge(b)
+		first = false
+	return out
 
 
 ## The deck locker in miniature, with more in it the bigger the one on offer.
