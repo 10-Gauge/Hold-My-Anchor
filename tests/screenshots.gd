@@ -1206,10 +1206,11 @@ func _sea_only(only: String) -> void:
 			n += 1
 		get_tree().quit(0)
 		return
-	if only == "aerial":
-		var box: Rect2 = Sites.land_box(7)
-		var mid: Vector2 = Sites.sea_pos(7) + box.get_center()
-		world.start_sail(7, "Shots")
+	if only.begins_with("aerial"):
+		var aid := int(only.trim_prefix("aerial")) if only != "aerial" else 7
+		var box: Rect2 = Sites.land_box(aid)
+		var mid: Vector2 = Sites.sea_pos(aid) + box.get_center()
+		world.start_sail(aid, "Shots")
 		world._autopilot = -1
 		world.boat_speed = 0.0
 		world.boat_pos = mid + Vector2(0.0, -box.size.y * 0.5 - 350.0)
@@ -1219,7 +1220,7 @@ func _sea_only(only: String) -> void:
 			cam.global_position = v[0]
 			cam.look_at(v[1], Vector3.UP)
 			await _wait(0.8)
-			await _capture("aerial_7_%d" % int(v[0].y))
+			await _capture("aerial_%d_%d" % [aid, int(v[0].y)])
 		get_tree().quit(0)
 		return
 	if only == "openbed":

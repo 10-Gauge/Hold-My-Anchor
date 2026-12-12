@@ -370,6 +370,7 @@ var _sea_underside: MeshInstance3D
 var _open_bed: MeshInstance3D
 var _open_bed_key: Array = []
 const OPEN_BED_HALF := 700.0
+const OPEN_BED_CELL := 20.0
 const OPEN_BED_Y := -5.9
 ## steps the open seabed moves in, a whole number of its texture tiles
 const OPEN_BED_STEP := 10.0
@@ -386,31 +387,31 @@ func sea_underside_material() -> Material:
 	return _sea_underside.material_override if _sea_underside != null else null
 
 
-## A flat square of seabed (+-half round its middle), facing up, with an
-## optional rectangular hole cut out of it.
-static func _bed_mesh(half: float, hole: Rect2) -> ArrayMesh:
-	var quads: Array[Rect2] = []
-	var all := Rect2(-half, -half, half * 2.0, half * 2.0)
-	var h := hole.intersection(all) if hole.size != Vector2.ZERO else Rect2()
-	if h.size.x <= 0.0 or h.size.y <= 0.0:
-		quads.append(all)
-	else:
-		quads.append(Rect2(-half, -half, half * 2.0, h.position.y + half))
-		quads.append(Rect2(-half, h.end.y, half * 2.0, half - h.end.y))
-		quads.append(Rect2(-half, h.position.y, h.position.x + half, h.size.y))
-		quads.append(Rect2(h.end.x, h.position.y, half - h.end.x, h.size.y))
+## A flat square of seabed (+-half round its middle), facing up, in cells of
+## OPEN_BED_CELL, leaving out every cell that touches one of the holes.
+static func _bed_mesh(half: float, holes: Array[Rect2]) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_normal(Vector3.UP)
-	for q in quads:
-		if q.size.x <= 0.0 or q.size.y <= 0.0:
-			continue
-		var a := Vector3(q.position.x, 0.0, q.position.y)
-		var b := Vector3(q.end.x, 0.0, q.position.y)
-		var c := Vector3(q.end.x, 0.0, q.end.y)
-		var d := Vector3(q.position.x, 0.0, q.end.y)
-		for v in [a, b, c, a, c, d]:
-			st.add_vertex(v)
+	# cell by cell (not joined into runs), so every edge meets its
+	# neighbour's corners exactly and no hairline cracks open up between rows
+	var n := int(half * 2.0 / OPEN_BED_CELL)
+	for j in n:
+		var z0 := -half + j * OPEN_BED_CELL
+		var z1 := z0 + OPEN_BED_CELL
+		for i in n:
+			var x0 := -half + i * OPEN_BED_CELL
+			var x1 := x0 + OPEN_BED_CELL
+			var cell := Rect2(x0, z0, OPEN_BED_CELL, OPEN_BED_CELL)
+			var keep := true
+			for h in holes:
+				if h.intersects(cell):
+					keep = false
+					break
+			if keep:
+				for v in [Vector3(x0, 0, z0), Vector3(x1, 0, z0), Vector3(x1, 0, z1), Vector3(x0, 0, z0), Vector3(x1, 0, z1), Vector3(x0, 0, z1)]:
+					st.add_vertex(v)
+	st.index()
 	return st.commit()
 
 
@@ -461,15 +462,15 @@ func set_mud_param(param: String, value: Variant) -> void:
 
 ## One look for every sheet of sea (the tide over the flats, the open sea off
 ## the shelf, the far sea), so no edge between them shows from up high.
-## Clear enough to see the bottom and what stands on it a few metres down;
-## only the deep holes and the deep sea go dark.
+## Clear enough to see the bottom and what stands on it a few metres down,
+## going a dark deep blue where the bottom's far below.
 func sea_look(m: ShaderMaterial) -> void:
-	m.set_shader_parameter("shallow_color", Color(0.22, 0.78, 0.74))
-	m.set_shader_parameter("deep_color", Color(0.04, 0.4, 0.6))
+	m.set_shader_parameter("shallow_color", Color(0.22, 0.7, 0.68))
+	m.set_shader_parameter("deep_color", Color(0.02, 0.18, 0.34))
 	m.set_shader_parameter("sparkle", 1.8)
 	m.set_shader_parameter("wave_height", 0.06)
-	m.set_shader_parameter("depth_fade", 14.0)
-	m.set_shader_parameter("clarity", 0.92)
+	m.set_shader_parameter("depth_fade", 10.0)
+	m.set_shader_parameter("clarity", 0.88)
 	m.set_shader_parameter("tint", 0.5)
 
 
@@ -495,7 +496,7 @@ func _build_sea() -> void:
 	# slides past instead of seeming to ride along with her
 	_open_bed = MeshInstance3D.new()
 	_open_bed.name = "OpenBed"
-	_open_bed.mesh = _bed_mesh(OPEN_BED_HALF, Rect2())
+	_open_bed.mesh = _bed_mesh(OPEN_BED_HALF, [] as Array[Rect2])
 	_open_bed.material_override = AreaArt.tex_mat("sand", Color(0.42, 0.42, 0.34), 0.3)
 	_open_bed.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_open_bed.position.y = OPEN_BED_Y
@@ -2310,19 +2311,23 @@ func set_boat(pos: Vector2, yaw: float, speed: float, _sailing: bool = false, wa
 		if _open_bed != null:
 			var under := world_root.transform.affine_inverse() * Vector3.ZERO
 			_open_bed.position = Vector3(snappedf(under.x, OPEN_BED_STEP), OPEN_BED_Y, snappedf(under.z, OPEN_BED_STEP))
-			# off an island or dive spot it runs right up to that spot's own
-			# ground, with a hole where the spot's terrain (and its deeps) are
-			var hole := Rect2()
-			if not _flats_on and AreaArt.TERRAIN.has(site):
-				# clear of the skirt round the spot's ground until it has eased
-				# out to the open bed's level (all of it, round the trench)
-				var box: Rect2 = AreaArt.TERRAIN[site][0]
-				box = box.grow(1400.0 if site == AreaArt.DEEP_SKIRT else AreaArt.SKIRT_EASE)
-				hole = Rect2(box.position - Vector2(_open_bed.position.x, _open_bed.position.z), box.size)
-			var key := [site, _flats_on, hole]
+			# it runs right up to any island or dive spot's own ground, with a hole
+			# where that ground (and its skirt, easing out to meet it) lies
+			var holes: Array[Rect2] = []
+			var bed_at := Vector2(_open_bed.position.x, _open_bed.position.z)
+			for id: int in AreaArt.TERRAIN.keys():
+				var shown := (id == site and not _flats_on) or (id != site and id < _far.size() and Sites.kind(id) == "island")
+				if not shown:
+					continue
+				var box: Rect2 = AreaArt.TERRAIN[id][0]
+				box = box.grow(1400.0 if id == AreaArt.DEEP_SKIRT else AreaArt.SKIRT_EASE)
+				box.position += Sites.sea_pos(id) - here - bed_at
+				if box.intersects(Rect2(-OPEN_BED_HALF, -OPEN_BED_HALF, OPEN_BED_HALF * 2.0, OPEN_BED_HALF * 2.0)):
+					holes.append(box)
+			var key := [site, _flats_on, holes]
 			if key != _open_bed_key:
 				_open_bed_key = key
-				_open_bed.mesh = _bed_mesh(OPEN_BED_HALF, hole)
+				_open_bed.mesh = _bed_mesh(OPEN_BED_HALF, holes)
 		set_mud_param("scene_inv", world_root.transform.affine_inverse())
 	if sun != null:
 		sun.basis = rock.basis * Basis(Vector3.UP, -yaw) * _sun_basis

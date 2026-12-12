@@ -16,7 +16,7 @@ const TERRAIN := {
 ## how far out the skirt takes to reach its floor, and where that floor is
 ## (just under Scenery.OPEN_BED_Y, which the open seabed covers from there on)
 const SKIRT_EASE := 300.0
-const SKIRT_FLOOR := -6.15
+const SKIRT_FLOOR := -6.3
 ## the one spot whose skirt drops away into the deep instead (Blackwater Trench)
 const DEEP_SKIRT := 11
 ## collision is cut into squares this many cells across
@@ -230,6 +230,10 @@ static func _add_skirt(mesh: ArrayMesh, box: Rect2, cell: float, nx: int, nz: in
 			# floor eases out to meet the open seabed between the spots
 			var floor_y := -60.0 if id == DEEP_SKIRT and float(b[2]) < -7.0 else SKIRT_FLOOR
 			var y := lerpf(float(b[2]), floor_y, smoothstep(0.0, SKIRT_EASE, float(reach[r])))
+			# past that the open seabed takes over: tuck the rest well under it
+			# so the two never fight over the same depth
+			if floor_y == SKIRT_FLOOR and float(reach[r]) > SKIRT_EASE:
+				y = -40.0
 			verts.append(Vector3(q.x, y, q.y))
 			cols.append(Color(0, 0, 0, 1))
 	var idx := PackedInt32Array()
