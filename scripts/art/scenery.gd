@@ -391,6 +391,32 @@ func _show_flats(on: bool) -> void:
 	for n in _flats_pieces:
 		n.visible = on
 		n.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
+	_sea_plane.visible = on and _low_sea
+
+
+var _low_sea := true
+var _sea_plane: MeshInstance3D
+var _pools: Node3D
+var _pools_dry := true
+
+
+## The open sea off the end of the flats sits at a fixed height for low water.
+## Once the tide's up near it the tide water takes over: two water surfaces
+## that close together cut through each other in patches that flicker with
+## the waves.
+func set_low_sea(on: bool) -> void:
+	_low_sea = on
+	_sea_plane.visible = _flats_on and on
+	# and its underside, for whoever swims out off the shelf
+	set_sea_underside(on)
+
+
+## The puddles on the flats are only there while the tide's out: under the
+## sea they showed up as bright blue blobs on the bottom.
+func set_pools_dry(dry: bool) -> void:
+	_pools_dry = dry
+	if _pools != null and is_instance_valid(_pools):
+		_pools.visible = dry
 
 
 ## Sets a shader parameter on every copy of the mud.
@@ -404,20 +430,26 @@ func _build_sea() -> void:
 	_sea_mat.set_shader_parameter("shallow_color", Color(0.22, 0.78, 0.74))
 	_sea_mat.set_shader_parameter("deep_color", Color(0.04, 0.4, 0.6))
 	_sea_mat.set_shader_parameter("sparkle", 1.8)
+	# from the end of the flats out to the inner edge of the far sea (see
+	# World._build_tide_water), which carries on from there: where the two
+	# overlapped they cut through each other and the edge showed
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(800, 420)
-	plane.subdivide_width = 160
-	plane.subdivide_depth = 84
+	plane.size = Vector2(700, 150)
+	plane.subdivide_width = 140
+	plane.subdivide_depth = 30
 	var sea := MeshInstance3D.new()
 	sea.name = "Sea"
 	sea.mesh = plane
 	sea.material_override = _sea_mat
-	sea.position = Vector3(0, SEA_FLOOR, -290)
+	sea.position = Vector3(0, SEA_FLOOR, -155)
+	_sea_plane = sea
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world_root.add_child(sea)
 	# its surface seen from below, for whoever swims out off the shelf at low tide
 	_sea_underside = OpenSea.underside()
+	# out to where the far sea's swum under too, which has no underside of its own
 	(_sea_underside.mesh as PlaneMesh).size = Vector2(800, 420)
+	_sea_underside.position.z = -135.0
 	_sea_underside.visible = false
 	sea.add_child(_sea_underside)
 	_flats_pieces.append(sea)
@@ -439,6 +471,8 @@ func _build_tide_pools() -> void:
 	var mud := Color(0.2, 0.14, 0.09)
 	var pools := Node3D.new()
 	pools.name = "TidePools"
+	pools.visible = _pools_dry
+	_pools = pools
 	_site_root.add_child(pools)
 	for i in 26:
 		var pos := Vector3(_rng.randf_range(-70, 70), 0.025, _rng.randf_range(-55, 50))

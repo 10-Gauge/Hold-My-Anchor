@@ -167,6 +167,9 @@ const LOW_WATER := -0.8
 ## once the tide's past this she's afloat and comes up with it, so from the
 ## deck the sea stops here and it's the bottom that drops away
 const FLOAT_LEVEL := 1.35
+## how far the tide has to be over the open sea's low-water level before it
+## takes over from it (see _update_water)
+const LOW_SEA_GAP := 0.25
 
 ## the best thing a lucky shovelful can turn up
 const DIG_FIND_MOST := 1500
@@ -581,9 +584,11 @@ func _build_tide_water() -> void:
 	_far_sea = MeshInstance3D.new()
 	_far_sea.name = "FarSea"
 	_far_sea.mesh = _ring_mesh(Rect2(-350.0, -210.0, 700.0, 420.0), 9000.0)
-	# the same open-sea water as off the edge of the flats, so there's no seam
+	# the same open-sea water as off the edge of the flats, so there's no seam;
+	# while the tide's in it wears the tide water's instead (see _update_water)
 	var far_mat := (scenery._sea_mat.duplicate() as ShaderMaterial) if scenery._sea_mat != null else null
 	if far_mat != null:
+		_far_sea_low_mat = far_mat
 		_far_sea.material_override = far_mat
 		scenery.water_mats.append(far_mat)
 	_far_sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1721,7 +1726,25 @@ func _update_water(delta: float = 0.0) -> void:
 		"draining": target = lerpf(LOW_WATER, _high_water, clampf(tide_time_left / DRAIN_SECONDS, 0.0, 1.0))
 		"flooding": target = lerpf(_high_water, LOW_WATER, clampf(tide_time_left / FLOOD_SECONDS, 0.0, 1.0))
 	_water_level = target
-	_tide_water.visible = _water_level > LOW_WATER + 0.05 and not _tide_sheet_hidden
+	# the open sea past the shelf stays at its own level (Scenery.SEA_FLOOR)
+	# while the tide's out; the tide's sheet only shows once it's well above
+	# that, more than the two sets of waves together, or the two surfaces cut
+	# through each other in patches that flicker with the waves. Below that
+	# it's under the mud everywhere but the bottom of a deep hole.
+	var low_sea := _low_sea_showing()
+	_tide_water.visible = _water_level > LOW_WATER + 0.05 and not low_sea and not _tide_sheet_hidden
+	scenery.set_low_sea(low_sea)
+	# and the far sea carries on from whichever water's showing, in the same
+	# colours, or the join shows as a line across the water
+	if _far_sea != null and _far_sea_low_mat != null:
+		var want: Material = _far_sea_low_mat if low_sea else _tide_water.material_override
+		if _far_sea.material_override != want:
+			_far_sea.material_override = want
+	scenery.set_pools_dry(_water_level < 0.02)
+
+
+func _low_sea_showing() -> bool:
+	return _water_level < scenery.SEA_FLOOR + LOW_SEA_GAP
 
 
 func _server_tide(delta: float) -> void:
@@ -4976,9 +4999,10 @@ func _update_boat_visual(delta: float) -> void:
 	scenery.set_boat(_vis_pos, _vis_yaw, boat_speed, sailing() and moor_t < 0.0 and not sea_anchored, _water_level, delta)
 	crane.list_deg = load_list
 	_tide_water.transform = scenery.rock * Transform3D(Basis(), Vector3(0.0, _water_level, -20.0))
-	scenery.set_sea_underside(_water_level < scenery.SEA_FLOOR - 0.02)
 	if _far_sea != null:
-		_far_sea.transform = scenery.rock * Transform3D(Basis(), Vector3(0.0, maxf(_water_level, -0.35) - 0.03, -20.0))
+		# level with whichever water it carries on from
+		var far_y: float = scenery.SEA_FLOOR if _low_sea_showing() else _water_level
+		_far_sea.transform = scenery.rock * Transform3D(Basis(), Vector3(0.0, far_y - 0.03, -20.0))
 	_wheel.get_node("Wheel").rotation.z = lerpf(_wheel.get_node("Wheel").rotation.z, rudder * 2.6, 1.0 - exp(-4.0 * delta))
 	# the fishing boat's own little wheel on its console turns too
 	if _small_boat != null:
@@ -6589,6 +6613,7 @@ static func _to_hull(p: Vector2, pos: Vector2, c: float, sn: float) -> Vector2:
 
 
 var _far_sea: MeshInstance3D
+var _far_sea_low_mat: Material
 
 
 ## A flat square `half` metres out each way with a rectangular hole in it.
