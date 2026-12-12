@@ -148,6 +148,7 @@ func _ready() -> void:
 	_name_label.no_depth_test = true
 	_name_label.render_priority = 3
 	_name_label.outline_render_priority = 2
+	_fade_up_close(_name_label)
 	add_child(_name_label)
 
 	_signal_label = Label3D.new()
@@ -320,6 +321,7 @@ func _build_health_bar() -> void:
 	back.mesh = bm
 	back.material_override = _bar_mat(Color(0.08, 0.05, 0.04, 0.85), 0)
 	back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_fade_up_close(back)
 	_hp_root.add_child(back)
 	_hp_fill_mesh = QuadMesh.new()
 	_hp_fill_mesh.size = Vector2(HP_BAR_W, 0.06)
@@ -327,7 +329,16 @@ func _build_health_bar() -> void:
 	_hp_fill.mesh = _hp_fill_mesh
 	_hp_fill.material_override = _bar_mat(Color(0.3, 0.85, 0.35), 1)
 	_hp_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_fade_up_close(_hp_fill)
 	_hp_root.add_child(_hp_fill)
+
+
+## A name tag or health bar right in your face filled half the screen with
+## letters: they fade out as you walk up to someone.
+func _fade_up_close(g: GeometryInstance3D) -> void:
+	g.visibility_range_begin = 2.4
+	g.visibility_range_begin_margin = 0.8
+	g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 
 
 func _bar_mat(color: Color, priority: int) -> StandardMaterial3D:
