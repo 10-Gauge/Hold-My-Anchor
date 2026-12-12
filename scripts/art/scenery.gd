@@ -459,11 +459,23 @@ func set_mud_param(param: String, value: Variant) -> void:
 		m.set_shader_parameter(param, value)
 
 
+## One look for every sheet of sea (the tide over the flats, the open sea off
+## the shelf, the far sea), so no edge between them shows from up high.
+## Clear enough to see the bottom and what stands on it a few metres down;
+## only the deep holes and the deep sea go dark.
+func sea_look(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("shallow_color", Color(0.22, 0.78, 0.74))
+	m.set_shader_parameter("deep_color", Color(0.04, 0.4, 0.6))
+	m.set_shader_parameter("sparkle", 1.8)
+	m.set_shader_parameter("wave_height", 0.06)
+	m.set_shader_parameter("depth_fade", 14.0)
+	m.set_shader_parameter("clarity", 0.92)
+	m.set_shader_parameter("tint", 0.5)
+
+
 func _build_sea() -> void:
 	_sea_mat = Build.shader_mat("res://shaders/water.gdshader")
-	_sea_mat.set_shader_parameter("shallow_color", Color(0.22, 0.78, 0.74))
-	_sea_mat.set_shader_parameter("deep_color", Color(0.04, 0.4, 0.6))
-	_sea_mat.set_shader_parameter("sparkle", 1.8)
+	sea_look(_sea_mat)
 	# from the end of the flats out to the inner edge of the far sea (see
 	# World._build_tide_water), which carries on from there: where the two
 	# overlapped they cut through each other and the edge showed
@@ -2302,7 +2314,10 @@ func set_boat(pos: Vector2, yaw: float, speed: float, _sailing: bool = false, wa
 			# ground, with a hole where the spot's terrain (and its deeps) are
 			var hole := Rect2()
 			if not _flats_on and AreaArt.TERRAIN.has(site):
+				# clear of the skirt round the spot's ground until it has eased
+				# out to the open bed's level (all of it, round the trench)
 				var box: Rect2 = AreaArt.TERRAIN[site][0]
+				box = box.grow(1400.0 if site == AreaArt.DEEP_SKIRT else AreaArt.SKIRT_EASE)
 				hole = Rect2(box.position - Vector2(_open_bed.position.x, _open_bed.position.z), box.size)
 			var key := [site, _flats_on, hole]
 			if key != _open_bed_key:

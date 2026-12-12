@@ -13,6 +13,12 @@ const TERRAIN := {
 	11: [Rect2(-230.0, -50.0, 460.0, 210.0), 1.1],
 	12: [Rect2(-170.0, -60.0, 340.0, 260.0), 1.25],
 }
+## how far out the skirt takes to reach its floor, and where that floor is
+## (just under Scenery.OPEN_BED_Y, which the open seabed covers from there on)
+const SKIRT_EASE := 300.0
+const SKIRT_FLOOR := -6.15
+## the one spot whose skirt drops away into the deep instead (Blackwater Trench)
+const DEEP_SKIRT := 11
 ## collision is cut into squares this many cells across
 const CHUNK := 32
 
@@ -176,7 +182,7 @@ static func _make_terrain(id: int) -> Array:
 	arrays[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_add_skirt(mesh, box, cell, nx, nz, hs)
+	_add_skirt(mesh, box, cell, nx, nz, hs, id)
 	# collision: a coarser copy (every other point), in chunks
 	var chunks: Array = []
 	var step := 2
@@ -199,7 +205,7 @@ static func _make_terrain(id: int) -> Array:
 ## The seabed past the edge of the built patch: a coarse apron that carries
 ## the floor on down into the deep, so the water doesn't show a hard edge
 ## where the ground stops.
-static func _add_skirt(mesh: ArrayMesh, box: Rect2, cell: float, nx: int, nz: int, hs: PackedFloat32Array) -> void:
+static func _add_skirt(mesh: ArrayMesh, box: Rect2, cell: float, nx: int, nz: int, hs: PackedFloat32Array, id: int = -1) -> void:
 	var border: Array = []  # [x, z, y] round the edge, same points as the patch
 	for i in nx:
 		border.append([box.position.x + i * cell, box.position.y, hs[i]])
@@ -220,10 +226,10 @@ static func _add_skirt(mesh: ArrayMesh, box: Rect2, cell: float, nx: int, nz: in
 			var p := Vector2(float(b[0]), float(b[1]))
 			var out := (p - c).normalized()
 			var q := p + out * float(reach[r])
-			# deep edges (trench, drop-offs) carry on down; the rest levels out
-			# just under the open seabed that runs on between the spots
-			var floor_y := -60.0 if float(b[2]) < -7.0 else -6.15
-			var y := lerpf(float(b[2]), floor_y, smoothstep(0.0, 300.0, float(reach[r])))
+			# the trench carries on down into the deep; everywhere else the
+			# floor eases out to meet the open seabed between the spots
+			var floor_y := -60.0 if id == DEEP_SKIRT and float(b[2]) < -7.0 else SKIRT_FLOOR
+			var y := lerpf(float(b[2]), floor_y, smoothstep(0.0, SKIRT_EASE, float(reach[r])))
 			verts.append(Vector3(q.x, y, q.y))
 			cols.append(Color(0, 0, 0, 1))
 	var idx := PackedInt32Array()
