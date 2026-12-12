@@ -3314,6 +3314,14 @@ func _build_store(root: Node3D) -> void:
 	counter.position = Vector3(STORE_DEPTH - 1.4, 0.5, 0)
 	store.add_child(counter)
 	store.add_child(Build.static_collider(Vector3(1.0, 1.0, 4.0), counter.position))
+	# the finished chandlery: walls, roof, sign, shades and counter in one;
+	# the colliders and lights above stay as they are
+	var shell := Props.custom_model("store_building")
+	if shell != null:
+		for c in store.get_children():
+			if c is MeshInstance3D or c is Label3D:
+				(c as Node3D).visible = false
+		store.add_child(shell)
 	var till := Build.box_mesh(Vector3(0.4, 0.3, 0.5), Color(0.75, 0.6, 0.3))
 	till.position = counter.position + Vector3(0, 0.65, 0.8)
 	store.add_child(till)
