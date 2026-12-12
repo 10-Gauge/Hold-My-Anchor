@@ -5882,14 +5882,18 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 			return "[E] Reeve the spare cable reel onto the crane now"
 		if broken_slings > 0 and spare_slings > 0:
 			return "[E] Fit a spare sling {sling|!%d snapped} {sling|%d spare}" % [broken_slings, spare_slings]
-	if hand0.distance_to(RACK_POS) < RACK_REACH or pos.distance_to(RACK_POS) < RACK_REACH:
+	if vessel == VESSEL_BARGE and (hand0.distance_to(RACK_POS) < RACK_REACH or pos.distance_to(RACK_POS) < RACK_REACH):
 		if not has_shotgun:
-			return "{lock|Empty gun rack} · Something in the metal junk might fit"
-		if gun_holder == my_id:
+			# only when looking at it: the crew spawns a step from the rack
+			var eye := pos + Vector3(0, PlayerScript.EYE_HEIGHT, 0)
+			if (RACK_POS - eye).normalized().dot(me.look_direction()) > 0.85:
+				return "{lock|Empty gun rack} · Something in the metal junk might fit"
+		elif gun_holder == my_id:
 			return "[E] Put the shotgun back"
-		if gun_holder == 0:
+		elif gun_holder == 0:
 			return "[E] Take the rusty shotgun {shell|%d}" % shells
-		return "%s has the shotgun." % Net.player_name(gun_holder)
+		else:
+			return "%s has the shotgun." % Net.player_name(gun_holder)
 	if me.has_gun():
 		if shells <= 0:
 			return "{shell|!0} {anchor|More at the harbour} · Rack it to dig"
