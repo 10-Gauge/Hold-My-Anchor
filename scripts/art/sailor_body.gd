@@ -14,7 +14,9 @@ const HATS := ["beanie", "captain", "souwester", "bandana", "bowler", "cone", "b
 const HAT_TOPS := [0.108, 0.082, 0.1, 0.087, 0.114, 0.465, 0.178, 0.095, 0.14, 0.205, 0.17]
 ## Hats that would perch above the crown get pushed down onto it, and ones
 ## whose peak would hide the eyes get lifted a little.
-const HAT_DROP := {4: 0.045, 1: -0.03, 3: -0.02}
+const HAT_DROP := {4: 0.034, 1: -0.03, 3: -0.02}
+## Hats too small for the crew's heads, and how much bigger to make them.
+const HAT_GROW := {4: 1.18}
 ## How far the lids swing shut on a blink (radians).
 const LID_UP := 1.75
 const LID_LOW := 0.45
@@ -22,6 +24,8 @@ const LID_LOW := 0.45
 ## not listed is plain.
 const SURFACES := {"knit": Build.Pattern.FABRIC, "knit_stripes": Build.Pattern.STRIPES, "cloth": Build.Pattern.FABRIC,
 	"wood": Build.Pattern.WOOD, "leather": Build.Pattern.FABRIC}
+## Whether the crew get the ink outline at all: off for the softer look.
+const INK := false
 ## Small bits of the face that look better without an ink line round them.
 const NO_INK := ["glint", "pupil", "mouth", "teeth", "lips", "blush", "lens"]
 ## Turn off to fall back to the built sailors.
@@ -117,6 +121,7 @@ func _dress(look: Dictionary, first_person: bool) -> void:
 			var k := _hat_mount.transform.basis.get_scale()
 			hat.scale = Vector3.ONE * maxf(k.x, k.z) * 1.04 / k
 		hat.position.y -= HAT_DROP.get(_hat, 0.0)
+		hat.scale *= HAT_GROW.get(_hat, 1.0)
 		_hat_mount.add_child(hat)
 	var pet := int(look.get("pet", 0))
 	if pet == 1 or pet == 2:
@@ -126,7 +131,7 @@ func _dress(look: Dictionary, first_person: bool) -> void:
 	elif pet == 3:
 		var crab := Props.custom_model("pet_crab")
 		if crab != null:
-			crab.position.y = HAT_TOPS[_hat] - HAT_DROP.get(_hat, 0.0) - 0.004
+			crab.position.y = HAT_TOPS[_hat] * HAT_GROW.get(_hat, 1.0) - HAT_DROP.get(_hat, 0.0) - 0.004
 			_hat_mount.add_child(crab)
 
 	_grip_r = _mount_on_bone("GripR", "HandR")
@@ -212,7 +217,7 @@ func _mount_on_bone(mount: String, _bone_name: String) -> Transform3D:
 ## Somewhere to stick things that land on the hat.
 func hat_top() -> Node3D:
 	var n := Node3D.new()
-	n.position.y = HAT_TOPS[_hat] - HAT_DROP.get(_hat, 0.0)
+	n.position.y = HAT_TOPS[_hat] * HAT_GROW.get(_hat, 1.0) - HAT_DROP.get(_hat, 0.0)
 	_hat_mount.add_child(n)
 	return n
 
@@ -469,7 +474,7 @@ static func _cartoon(src: StandardMaterial3D) -> Material:
 	if key == "lens":
 		c.a = 0.3
 	var m := Build.cel(Build.mat(c, src.roughness, src.metallic, SURFACES.get(key, Build.Pattern.PLAIN)))
-	if key in NO_INK and m is ShaderMaterial:
+	if (not INK or key in NO_INK) and m is ShaderMaterial:
 		m = m.duplicate()
 		m.next_pass = null
 	return m
