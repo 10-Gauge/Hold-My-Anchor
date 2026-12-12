@@ -3174,8 +3174,11 @@ func _server_field() -> void:
 		var mark := ""
 		# only a piece that's really down in the mud shapes it; one hanging in
 		# the air for a moment (being placed, or settling) mustn't
-		if s.active and s.buried and s.kind != "whale" and s.top_y() < 0.3:
-			var at := s.global_position
+		# measured in the spot's own space: afloat, the whole seabed rocks
+		# about the barge with the swell, and a mark taken in the scene would
+		# change every tick and rebuild and resend the whole field each time
+		if _in_mud(s):
+			var at := _spot_pos(s)
 			mark = "%s|%.1f|%.1f|%.1f" % [s.kind, at.x, at.y, at.z]
 		# the mud's only reshaped round a piece when it's newly buried (or the
 		# field's been wiped); it shifting a hair in the physics never heaps
@@ -3204,9 +3207,26 @@ func _server_field() -> void:
 func _buried_salvage() -> Array[SalvageScript]:
 	var out: Array[SalvageScript] = []
 	for s in salvage:
-		if s.active and s.buried and s.kind != "whale" and s.top_y() < 0.3:
+		if _in_mud(s):
 			out.append(s)
 	return out
+
+
+## Where a piece is in the spot's own space, which keeps still while the sea
+## and the spot rock about the floating barge.
+func _spot_pos(s: SalvageScript) -> Vector3:
+	var root: Node3D = scenery.world_root if scenery != null else null
+	if root == null or not root.is_inside_tree():
+		return s.global_position
+	return root.to_local(s.global_position)
+
+
+## Is a piece really down in the mud? One hanging in the air for a moment
+## (being placed, or settling) doesn't count.
+func _in_mud(s: SalvageScript) -> bool:
+	if not s.active or not s.buried or s.kind == "whale":
+		return false
+	return _spot_pos(s).y + s.center_y + s.size.y * 0.5 < 0.3
 
 
 func _send_field_patch(area: Rect2i) -> void:
