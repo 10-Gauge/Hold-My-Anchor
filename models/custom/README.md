@@ -34,6 +34,9 @@ the pieces that move.
 | seaweed_1, _2, _3 | the holdfast, on the ground | any | Clumps about 0.6 high |
 | wreck_ribs | middle of the keel, on the ground | along z | An old wreck 12 m long; the game stretches it along z to the length it wants |
 | lighthouse | middle of the bottom | door +z | 14.9 m high, base 4.2 across; the lantern room glazing (radius 0.66, y 12.4 to 13.55) is where the game's glowing lamp sits |
+| house_cream, _grey, _tan, _white, _wood | middle of the bottom | front door +z, ridge along z | A cottage 6 wide, 5 to the eaves, 6 deep; `Props.house` takes the nearest wall colour and stretches it to the size asked for |
+| boat_shed | middle of the bottom | doors +z | Corrugated shed 14 by 7 by 10, used for `Props.house` from 12 m wide up |
+| gull | middle of the body | beak -z, wings spread along x | Moving pieces: `WingL` / `WingR` hinge at the shoulders (x 0.06), `OuterL` / `OuterR` at the wrists (x 0.33) inside them, `Tail` at z 0.2. `Props.gull` lifts the wings and tail to the top and names the hands `Outer`, as the flapping code expects |
 | anchor | crown, y = 0 | arms along x | |
 | ships_wheel | foot of the stand | helmsman at +z | `Wheel` spins about its own z |
 | crane_hook | throat of the hook | | rope joins at y = 0.95 |

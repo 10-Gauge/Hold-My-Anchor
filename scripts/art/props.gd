@@ -305,6 +305,24 @@ static func anchor() -> Node3D:
 
 ## Seaside cottage with a pitched roof.
 static func house(w: float, h: float, d: float, wall: Color, roof: Color) -> Node3D:
+	# the finished cottage in the nearest wall colour, stretched to size; the
+	# big ones are the boat shed
+	var pick := "boat_shed"
+	var base := Vector3(14.0, 7.0, 10.0)
+	if w < 12.0:
+		base = Vector3(6.0, 5.0, 6.0)
+		var walls := {"cream": Color(0.85, 0.8, 0.7), "grey": Color(0.7, 0.72, 0.7), "tan": Color(0.8, 0.7, 0.6), "white": Color(0.88, 0.86, 0.8), "wood": Color(0.55, 0.42, 0.3)}
+		var gap := INF
+		for k: String in walls:
+			var c: Color = walls[k]
+			var dd := Vector3(c.r - wall.r, c.g - wall.g, c.b - wall.b).length()
+			if dd < gap:
+				gap = dd
+				pick = "house_" + k
+	var custom := custom_model(pick)
+	if custom != null:
+		custom.scale = Vector3(w / base.x, h / base.y, d / base.z)
+		return custom
 	var n := Node3D.new()
 	var body := Build.box_mesh(Vector3(w, h, d), wall)
 	body.position.y = h * 0.5
@@ -371,6 +389,9 @@ static func lighthouse() -> Node3D:
 
 
 static func gull() -> Node3D:
+	var custom := custom_model("gull")
+	if custom != null:
+		return _gull_rigged(custom)
 	var n := Node3D.new()
 	var body := Build.capsule_mesh(0.09, 0.4, WHITE_PAINT)
 	body.rotation.x = PI / 2
@@ -405,6 +426,32 @@ static func gull() -> Node3D:
 		var foot := Build.box_mesh(Vector3(0.025, 0.02, 0.07), Color(0.95, 0.65, 0.2))
 		foot.position = Vector3(sx * 0.035, -0.08, 0.14)
 		n.add_child(foot)
+	return n
+
+
+## The finished gull with its moving parts lifted up to the top, where the
+## flapping code looks for them: WingL and WingR, each with an Outer hand,
+## and the Tail.
+static func _gull_rigged(custom: Node3D) -> Node3D:
+	var n := Node3D.new()
+	n.add_child(custom)
+	for nm: String in ["WingL", "WingR", "Tail"]:
+		var part := custom.find_child(nm, true, false) as Node3D
+		if part == null:
+			continue
+		var to_top := Transform3D.IDENTITY
+		var up := part.get_parent()
+		while up != null and up != n:
+			if up is Node3D:
+				to_top = (up as Node3D).transform * to_top
+			up = up.get_parent()
+		part.get_parent().remove_child(part)
+		part.transform = to_top * part.transform
+		n.add_child(part)
+	for side: String in ["L", "R"]:
+		var hand := n.get_node_or_null("Wing%s/Outer%s" % [side, side])
+		if hand != null:
+			hand.name = "Outer"
 	return n
 
 
