@@ -1203,6 +1203,19 @@ func _sea_only(only: String) -> void:
 			n += 1
 		get_tree().quit(0)
 		return
+	if only == "openbed":
+		for at in [Vector2(0, -450), Sites.sea_pos(0) + Vector2(0, -700), Sites.sea_pos(8) + Vector2(0, -420)]:
+			world.boat_pos = at
+			world._vis_pos = at
+			world.sail_to = 0
+			await _wait(2.0)
+			cam.global_position = Vector3(6.0, 4.0, -6.0)
+			cam.look_at(Vector3(10.0, -5.0, -14.0), Vector3.UP)
+			await _wait(0.8)
+			print("openbed %s: site %d" % [at, world.scenery.site])
+			await _capture("openbed_%d_%d" % [int(at.x), int(at.y)])
+		get_tree().quit(0)
+		return
 	if only == "stern":
 		for id in [0, Sites.DOCK]:
 			world._arrive_at(id)

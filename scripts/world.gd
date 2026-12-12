@@ -565,7 +565,7 @@ func _build_tide_water() -> void:
 	mat.set_shader_parameter("wave_height", 0.06)
 	# clear enough over the flats to see the mud and what stands in it; only
 	# the deep holes and the open sea beyond go dark
-	mat.set_shader_parameter("depth_fade", 6.0)
+	mat.set_shader_parameter("depth_fade", 14.0)
 	mat.set_shader_parameter("clarity", 0.92)
 	mat.set_shader_parameter("tint", 0.5)
 	var plane := PlaneMesh.new()
