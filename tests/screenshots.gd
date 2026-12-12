@@ -102,6 +102,7 @@ func _run() -> void:
 	await _wait(1.0)
 	await _capture("00b_high_tide")
 	cam0.queue_free()
+	await _rope_over_side_shot(world)
 	await _edge_buoys_shot(world)
 
 	_stage(world)
@@ -741,6 +742,32 @@ func _city_only() -> void:
 		await _wait(t[0])
 		await _capture("city_16_finale_%s" % t[1])
 	get_tree().quit(0)
+
+
+## High water, boom over the starboard deck and the hook let down off the
+## side: the rope should bend over the gunwale, not go through the planks.
+func _rope_over_side_shot(world: Node) -> void:
+	var crane = world.crane
+	crane.yaw = -PI / 2.0
+	crane.boom_length = clampf(4.0 - crane.global_position.x, crane.BOOM_MIN, crane.boom_max)
+	crane._apply_turret()
+	var tip: Vector3 = crane.tip_global()
+	var hung := Vector3(world.BARGE_SIZE.x * 0.5 + 0.6, world.water_level() - 0.6, tip.z)
+	crane.hook.global_position = hung
+	crane.hook.linear_velocity = Vector3.ZERO
+	crane.rope_length = crane._rope_reach(tip, hung) - 0.2
+	var cam := Camera3D.new()
+	cam.fov = 60
+	world.add_child(cam)
+	cam.global_position = Vector3(13, 4.5, tip.z + 9.0)
+	cam.look_at(Vector3(4.5, 2.2, tip.z), Vector3.UP)
+	cam.make_current()
+	await _wait(3.0)
+	var edge: Vector3 = crane._env.gunwale(tip, crane.hook_top())
+	print("screenshot: hook off the side at %s, rope over the edge at %s" % [crane.hook.global_position, edge])
+	await _capture("00c_rope_over_gunwale")
+	cam.queue_free()
+	crane.reset_hook()
 
 
 ## High water from up high: the buoys round the edge of the soft mud.
