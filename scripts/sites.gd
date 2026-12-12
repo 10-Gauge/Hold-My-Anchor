@@ -56,7 +56,7 @@ const SITES := [
 		"mud_dark": Color(0.16, 0.15, 0.15), "mud_light": Color(0.3, 0.28, 0.27)},
 	{"id": 9, "name": "Fort Gannet", "unlock": 0, "needs": {"boat": 2}, "kind": "island", "quay": true, "store": "gunsmith",
 		"blurb": "An old coastal fort. Gannet Arms sells army surplus out of the guardhouse: shotgun gear and diving kit.",
-		"pool": [], "pay": 1.0, "finds": 0.0, "chart": Vector2(0.5, 0.27),
+		"pool": [], "pay": 1.0, "finds": 0.0, "chart": Vector2(0.42, 0.4),
 		"mud_dark": Color(0.35, 0.33, 0.28), "mud_light": Color(0.6, 0.57, 0.5)},
 	{"id": 10, "name": "Wreck of the Calloway", "unlock": 0, "needs": {"boat": 2}, "kind": "dive",
 		"blurb": "A coaster that went down in a gale in '58. Her holds are open and her cabins are full of the crew's things.",

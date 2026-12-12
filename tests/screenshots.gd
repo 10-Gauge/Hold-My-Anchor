@@ -966,6 +966,24 @@ const SEA_SHOTS := {
 }
 
 
+## The islands as you sail up to them: from well out, then closer in.
+func _far_islands(world: Node, cam: Camera3D, only: Array = [7, 8, 9]) -> void:
+	for id in only:
+		var box: Rect2 = Sites.land_box(id)
+		var mid: Vector2 = Sites.sea_pos(id) + box.get_center()
+		for dist in [600.0, 260.0]:
+			world.start_sail(Sites.nearest(mid + Vector2(0, -dist)), "Shots")
+			world._autopilot = -1
+			world.boat_speed = 0.0
+			world.boat_pos = mid + Vector2(0.0, -box.size.y * 0.5 - dist)
+			world.boat_yaw = 0.0
+			await _wait(3.0)
+			cam.global_position = Vector3(0, 7, -4)
+			cam.look_at(Vector3(0, 6, 200), Vector3.UP)
+			await _wait(0.8)
+			await _capture("far_%d_%d" % [id, int(dist)])
+
+
 func _sea_only(only: String) -> void:
 	main.call("_start_host")
 	await _wait(2.0)
@@ -982,6 +1000,10 @@ func _sea_only(only: String) -> void:
 	cam.far = 3000.0
 	world.add_child(cam)
 	cam.make_current()
+	if only.begins_with("far"):
+		await _far_islands(world, cam, [int(only.trim_prefix("far"))] if only != "far" else [7, 8, 9])
+		get_tree().quit(0)
+		return
 	var ids := SEA_SHOTS.keys()
 	if only != "":
 		ids = [int(only)]
