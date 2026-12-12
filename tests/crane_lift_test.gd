@@ -83,6 +83,8 @@ func _check_deep_water() -> String:
 	# over the gunwale, not through the planks
 	var crane = world.crane
 	crane._update_env()
+	# (the crew may not have the barge yet this early: measure against her hull anyway)
+	crane._env.hull = Vector4(world.BARGE_SIZE.x * 0.5, -world.BARGE_SIZE.z * 0.5, world.BARGE_SIZE.z * 0.5, world.DECK_Y)
 	var tip := Vector3(3.0, world.DECK_Y + 6.0, 0.0)
 	var hung := Vector3(6.2, water - 1.0, 0.0)
 	var edge: Vector3 = crane._env.gunwale(tip, hung)
@@ -90,6 +92,7 @@ func _check_deep_water() -> String:
 		return "rope from over the deck to a hook off the side doesn't bend at the gunwale (%s)" % edge
 	if crane._env.push_hull(Vector3(4.8, world.DECK_Y - 0.5, 0.0), 0.02).x < world.BARGE_SIZE.x * 0.5:
 		return "a bit of rope inside the hull wasn't put back outside it"
+	crane._update_env()
 	if world.high_water_at(6) < world.high_water_at(0) + 1.5 or world.high_water_at(Sites.DOCK) > world.FLOAT_LEVEL:
 		return "far spots should be deeper than home waters, and nothing should lift at the dock"
 	_log("high water: %.2f m over the mud, deck %.2f m clear of it" % [water - mud, world.DECK_Y - water])
