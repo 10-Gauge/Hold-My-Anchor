@@ -1,5 +1,5 @@
 class_name Cosmetics
-## Things to wear, kept in the sea chest on deck. None of it is for sale:
+## Things to wear, kept in the sea chest in the wheelhouse. None of it is for sale:
 ## every piece is earned by the crew (hauls landed, tides worked, curios in
 ## the shelves, whales put back), and once it's earned anyone aboard can
 ## wear it.

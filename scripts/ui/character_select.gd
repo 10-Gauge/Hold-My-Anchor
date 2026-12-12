@@ -390,7 +390,7 @@ func _refresh_status() -> void:
 	var color := UIKit.ACCENT
 	var text := ""
 	if Net.crew_ready:
-		text = "The voyage is on. Swap sailors any time at the sea chest on deck."
+		text = "The voyage is on. Swap sailors any time at the sea chest in the wheelhouse."
 		color = GOOD
 	elif problem.is_empty():
 		text = "Crew's sorted and the law's satisfied. " + ("Start when you're ready!" if multiplayer.is_server() else "Waiting for the skipper to start.")

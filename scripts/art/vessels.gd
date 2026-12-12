@@ -25,6 +25,19 @@ const BLACK := Color(0.12, 0.12, 0.13)
 static func dinghy() -> Node3D:
 	var n := Node3D.new()
 	n.name = "Dinghy"
+	var custom := Props.custom_model("dinghy")
+	if custom != null:
+		# the clinker-built model, with the outboard hung on its transom as a
+		# piece of its own so it can swing and tilt
+		n.add_child(custom)
+		var hung := Node3D.new()
+		hung.name = "Outboard"
+		hung.position = Vector3(0, 0.45, -2.12)
+		n.add_child(hung)
+		var ob := Props.custom_model("outboard")
+		if ob != null:
+			hung.add_child(ob)
+		return n
 	var hull := _hull(4.2, 1.8, 0.55, 0.42, HULL_GREEN, ANTIFOUL, 0.55)
 	n.add_child(hull)
 	# floorboards
