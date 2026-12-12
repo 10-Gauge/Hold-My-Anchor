@@ -330,6 +330,64 @@ static func kelp(seed_value: int, h: float) -> ArrayMesh:
 
 # --- Gardens ---------------------------------------------------------------------------
 
+## How many finished models there are of each coral kind (models/custom/coral_<kind>_<n>).
+const CORAL_MODELS := {"branching": 3, "brain": 2, "table": 2, "fan": 3, "sponge": 2, "anemone": 2}
+
+
+## The mesh of a finished coral model and its own material tinted `col`, as
+## [mesh, material]; empty when the model isn't there.
+static func coral_model(kind: String, variant: int, col: Color) -> Array:
+	if not CORAL_MODELS.has(kind):
+		return []
+	var n: int = variant % int(CORAL_MODELS[kind]) + 1
+	var key := "m_%s_%d_%s" % [kind, n, col.to_html()]
+	if _mats.has(key):
+		return _mats[key]
+	var made := Props.custom_model("coral_%s_%d" % [kind, n])
+	if made == null:
+		return []
+	var mi: MeshInstance3D = null
+	for c in made.find_children("*", "MeshInstance3D", true, false):
+		mi = c
+		break
+	if mi == null or mi.mesh == null:
+		made.free()
+		return []
+	var mesh := mi.mesh
+	var base := mi.get_active_material(0)
+	made.free()
+	var mat: StandardMaterial3D = (base.duplicate() as StandardMaterial3D) if base is StandardMaterial3D else StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.rim_enabled = true
+	mat.rim = 0.25
+	mat.rim_tint = 0.6
+	_mats[key] = [mesh, mat]
+	return _mats[key]
+
+
+## The finished model `name` under `parent` at `xf` scaled `size`, tinted
+## `col` when it's given; null when the model isn't there.
+static func _piece(parent: Node3D, name: String, xf: Transform3D, size := Vector3.ONE, col := Color(0, 0, 0, 0)) -> Node3D:
+	var made := Props.custom_model(name)
+	if made == null:
+		return null
+	made.transform = xf
+	made.scale = size
+	if col.a > 0.0:
+		ArtKit.tint(made, col)
+	parent.add_child(made)
+	return made
+
+
+## Hides the meshes standing straight under `root` but for those in `keep`;
+## colliders stay.
+static func _hide_meshes(root: Node3D, keep: Array) -> void:
+	for c in root.get_children():
+		if c is GeometryInstance3D and not (c in keep):
+			(c as GeometryInstance3D).visible = false
+
+
 const CORAL_COLS := [Color(0.95, 0.45, 0.38), Color(0.98, 0.72, 0.3), Color(0.62, 0.38, 0.75), Color(0.35, 0.7, 0.62),
 	Color(0.92, 0.85, 0.55), Color(0.85, 0.3, 0.5), Color(0.4, 0.55, 0.85)]
 
@@ -369,7 +427,12 @@ static func coral_garden(root: Node3D, id: int, rect: Rect2, count: int, seed_va
 				"anemone":
 					mesh = anemone(vs % 3, col)
 					size = Vector2(1.0, 2.4)
-			AreaArt.scatter(garden, id, mesh, mat, maxi(1, n / 3), rect, size, rng.randi(), accept, 0.05, 0.2)
+			var use := mat
+			var made := coral_model(str(kind[0]), vs, col)
+			if not made.is_empty():
+				mesh = made[0]
+				use = made[1]
+			AreaArt.scatter(garden, id, mesh, use, maxi(1, n / 3), rect, size, rng.randi(), accept, 0.05, 0.2)
 	# sea grass in the sand between
 	var grass := ArtKit.tuft_mesh(seed_value % 17, 0.6, Color(0.3, 0.45, 0.16) if not sparse else Color(0.35, 0.38, 0.2), 12)
 	AreaArt.scatter(garden, id, grass, _sway_material(), count * 3, rect, Vector2(0.8, 1.6), rng.randi(), accept, 0.0, 0.1)
@@ -499,10 +562,11 @@ static func _trench_debris(dress: Node3D, id: int, solid: StaticBody3D, rng: Ran
 			continue
 		var mat: Material = wood if k % 3 else rust
 		var r := rng.randf_range(0.25, 0.45)
-		var spar := ArtKit.tube(PackedVector3Array([ends[0], (ends[0] + ends[1]) * 0.5 + Vector3(0, -0.4, 0), ends[1]]), PackedFloat32Array([r, r * 1.05, r * 0.85]), mat, 8)
-		dress.add_child(spar)
 		var mid := (ends[0] + ends[1]) * 0.5
 		var len := ends[0].distance_to(ends[1])
+		if _piece(dress, "sb_spar_%d" % (2 if k % 3 == 0 else 1), Transform3D(Basis.looking_at(ends[1] - ends[0], Vector3.UP), mid + Vector3(0, -0.2, 0)), Vector3(r / 0.35, r / 0.35, len)) == null:
+			var spar := ArtKit.tube(PackedVector3Array([ends[0], (ends[0] + ends[1]) * 0.5 + Vector3(0, -0.4, 0), ends[1]]), PackedFloat32Array([r, r * 1.05, r * 0.85]), mat, 8)
+			dress.add_child(spar)
 		AreaArt.add_box(solid, Vector3(r * 2.0, r * 2.0, len), Transform3D(Basis.looking_at(ends[1] - ends[0], Vector3.UP), mid))
 		# rope and rigging trailing off it, weed hanging down
 		for t in 3:
@@ -536,7 +600,11 @@ static func _trench_debris(dress: Node3D, id: int, solid: StaticBody3D, rng: Ran
 		var a := k / 9.0
 		var y := a * 9.0
 		var z := (1.0 if k % 2 else -1.0) * 4.6 * (0.6 + 0.4 * rng.randf())
-		AreaArt.block(bow, Vector3(0.06, rng.randf_range(0.6, 1.4), rng.randf_range(0.8, 1.6)), Transform3D(Basis.from_euler(Vector3(rng.randf(), rng.randf(), rng.randf()) * 0.6), Vector3(-6.2, y, z * 0.8)), rust)
+		var tsz := Vector3(0.06, rng.randf_range(0.6, 1.4), rng.randf_range(0.8, 1.6))
+		var txf := Transform3D(Basis.from_euler(Vector3(rng.randf(), rng.randf(), rng.randf()) * 0.6), Vector3(-6.2, y, z * 0.8))
+		# the scrap panel lies flat along x; stand it up on its edge like the plate
+		if _piece(bow, "scrap_panel", txf * Transform3D(Basis(Vector3.BACK, PI / 2), Vector3.ZERO), Vector3(tsz.y, 1.0, tsz.z / 0.6), Color(0.55, 0.36, 0.26)) == null:
+			AreaArt.block(bow, tsz, txf, rust)
 	var anchor := Kit.make("res://models/custom/anchor.glb", 2.2, Kit.HEIGHT)
 	anchor.position = Vector3(9.0, 5.0, 2.8)
 	anchor.rotation = Vector3(0, 0, -0.4)
@@ -549,13 +617,23 @@ static func _trench_debris(dress: Node3D, id: int, solid: StaticBody3D, rng: Ran
 		var boiler := ArtKit.lathe(PackedVector2Array([Vector2(1.5, 0.0), Vector2(1.6, 0.1), Vector2(1.6, 2.9), Vector2(1.5, 3.0), Vector2(0.0, 3.0)]), rust, 18)
 		boiler.position = Vector3(bx, by + 1.4, bz)
 		boiler.rotation = Vector3(PI / 2, rng.randf() * TAU, 0)
-		dress.add_child(boiler)
-		AreaArt.add_box(solid, Vector3(3.0, 3.0, 3.0), Transform3D(Basis(), boiler.position))
+		var bb := Basis.from_euler(boiler.rotation)
+		var bpos := boiler.position
+		if _piece(dress, "sb_boiler", Transform3D(bb, bpos + bb * Vector3(0, 1.5, 0))) != null:
+			boiler.free()
+		else:
+			dress.add_child(boiler)
+		AreaArt.add_box(solid, Vector3(3.0, 3.0, 3.0), Transform3D(Basis(), bpos))
 	for k in 46:
 		var x := rng.randf_range(-140.0, 140.0)
 		var z := SeaAreas.trench_line(x) + rng.randf_range(-20.0, 20.0)
 		var y := SeaAreas.height(id, x, z)
-		var plate := AreaArt.block(dress, Vector3(rng.randf_range(1.0, 2.6), 0.05, rng.randf_range(0.8, 2.0)), Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.5, 0.5), rng.randf() * TAU, rng.randf_range(-0.5, 0.5))), Vector3(x, y + 0.1, z)), rust if k % 4 else wood)
+		var psz := Vector3(rng.randf_range(1.0, 2.6), 0.05, rng.randf_range(0.8, 2.0))
+		var pxf := Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.5, 0.5), rng.randf() * TAU, rng.randf_range(-0.5, 0.5))), Vector3(x, y + 0.1, z))
+		var made := _piece(dress, "scrap_panel", pxf, Vector3(psz.x, 1.0, psz.z / 0.6), Color(0.55, 0.36, 0.26) if k % 4 else Color(0.32, 0.27, 0.21))
+		if made != null:
+			continue
+		var plate := AreaArt.block(dress, psz, pxf, rust if k % 4 else wood)
 		plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# ribs of an old wooden hull on the floor of the deep
 	var rx := 64.0
@@ -565,13 +643,15 @@ static func _trench_debris(dress: Node3D, id: int, solid: StaticBody3D, rng: Ran
 	ribs.position = Vector3(rx, ry - 0.4, rz)
 	ribs.rotation = Vector3(0.0, 0.3, 0.2)
 	dress.add_child(ribs)
-	ribs.add_child(ArtKit.tube(PackedVector3Array([Vector3(-9, 0.2, 0), Vector3(0, 0, 0), Vector3(9, 0.4, 0)]), PackedFloat32Array([0.28, 0.3, 0.25]), wood, 8))
+	var rib_model := _piece(ribs, "sb_ribs", Transform3D()) != null
+	if not rib_model:
+		ribs.add_child(ArtKit.tube(PackedVector3Array([Vector3(-9, 0.2, 0), Vector3(0, 0, 0), Vector3(9, 0.4, 0)]), PackedFloat32Array([0.28, 0.3, 0.25]), wood, 8))
 	for k in 12:
 		var x := -8.0 + k * 1.45
 		var w := 3.2 * sin(PI * (k + 1) / 13.0) + 0.5
 		var h := 2.6 + rng.randf_range(-0.8, 0.6)
 		for s in [-1.0, 1.0]:
-			if rng.randf() < 0.2:
+			if rng.randf() < 0.2 or rib_model:
 				continue
 			ribs.add_child(ArtKit.tube(PackedVector3Array([Vector3(x, 0.1, 0), Vector3(x, 0.4, s * w * 0.8), Vector3(x, h * 0.6, s * w), Vector3(x, h, s * w * 0.9)]), PackedFloat32Array([0.14, 0.13, 0.12, 0.08]), wood, 6))
 	AreaArt.add_box(solid, Vector3(18.0, 1.0, 2.0), Transform3D(Basis(Vector3.UP, 0.3), ribs.position + Vector3(0, 0.4, 0)))
@@ -697,6 +777,8 @@ static func trawler() -> Node3D:
 	name.position = Vector3(5.5, 2.9, 2.72)
 	name.double_sided = false
 	root.add_child(name)
+	if _piece(root, "sb_trawler", Transform3D()) != null:
+		_hide_meshes(root, [mi])
 	return root
 
 
@@ -829,7 +911,7 @@ static func galleon(dress: Node3D, solid: StaticBody3D) -> void:
 	# masts: the mizzen snapped off, the main lying across the reef
 	root.add_child(ArtKit.tube(PackedVector3Array([Vector3(-9.0, 2.0, 0), Vector3(-9.0, 14.0, 0)]), PackedFloat32Array([0.32, 0.25]), dark, 8))
 	AreaArt.add_box(body, Vector3(0.6, 12.0, 0.6), Transform3D(Basis(), Vector3(-9.0, 8.0, 0)))
-	var main_mast := ArtKit.tube(PackedVector3Array([Vector3(-1.0, 1.0, 1.0), Vector3(6.0, 0.0, 10.0), Vector3(14.0, -1.5, 19.0)]), PackedFloat32Array([0.4, 0.36, 0.3]), dark, 8)
+	var main_mast: MeshInstance3D = ArtKit.tube(PackedVector3Array([Vector3(-1.0, 1.0, 1.0), Vector3(6.0, 0.0, 10.0), Vector3(14.0, -1.5, 19.0)]), PackedFloat32Array([0.4, 0.36, 0.3]), dark, 8)
 	root.add_child(main_mast)
 	# guns spilled out of the gun deck, and a couple still at their ports
 	for k in 6:
@@ -851,6 +933,18 @@ static func galleon(dress: Node3D, solid: StaticBody3D) -> void:
 		barrel.position = Vector3(-4.0 + k * 3.0, -0.4, -4.5 - (k % 2) * 2.0)
 		barrel.rotation = Vector3(PI / 2 * (k % 2), k * 0.9, 0)
 		root.add_child(barrel)
+	var castle := _piece(root, "sb_galleon_castle", Transform3D())
+	if castle != null:
+		# keep the hull shell and the fallen main mast; the model is the rest
+		var shells: Array = [main_mast]
+		for c in root.get_children():
+			if c is MeshInstance3D and (c as MeshInstance3D).mesh is ArrayMesh and (c as MeshInstance3D).mesh.get_surface_count() > 0 and shells.size() < 2 and c != main_mast:
+				shells.append(c)
+		_hide_meshes(root, shells)
+	if _piece(bow_node, "sb_galleon_bow", Transform3D()) != null:
+		for c in bow_node.get_children():
+			if c is MeshInstance3D and c != bow_node.get_child(1):
+				(c as MeshInstance3D).visible = false
 
 
 static func _add_shell(parent: Node3D, body: StaticBody3D, mesh: ArrayMesh, mat: Material) -> void:

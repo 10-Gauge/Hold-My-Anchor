@@ -80,6 +80,18 @@ the pieces that move.
 | isl_brazier | middle of the bottom | | Stone bowl 1.2 high; the fire is the game's |
 | isl_step | middle, 0.05 under the tread | rises along z | 2.8 wide, 1 long; stretched to the step's run |
 | isl_flagstone | middle | | 1.3 by 1.1 paving stone, 0.16 thick |
+| coral_branching_1-3, coral_brain_1-2, coral_table_1-2, coral_fan_1-3, coral_sponge_1-2, coral_anemone_1-2 | on the seabed, middle | fans lie in the xy plane | Pale, about the size of the game's own coral heads; `SeafloorArt.coral_model` takes the mesh and tints its material per colour variant for the gardens and the wreck growth |
+| sb_boiler | middle | axis along y, furnace end +y | 3 long, radius 1.6; the trench tips it over as before |
+| sb_spar_1, sb_spar_2 | middle | along z | Wooden (1) and iron (2) spar, 1 long, radius 0.35; stretched between the trench walls |
+| sb_ribs | keel middle | along x | Keel and ribs of a wooden hull, 18 long |
+| sb_trawler | the trawler's own frame | bow +x, deck at 3.5 | Deck, wheelhouse, gantry, net drum, mast and name; the hull shell stays the game's |
+| sb_galleon_castle | the galleon's frame | bow +x | Decks, stern castle, windows, carving, lantern, wales and the snapped mizzen for the stern half; the hull shell, fallen main mast and kit props stay the game's |
+| sb_galleon_bow | the bow half's frame | | Wales, gun ports, the snapped bowsprit |
+| cal_engine_room | ship space | bow +x | Engine, boiler, furnaces, uptake, gauges, pipes and telegraph; the floor, platforms and colliders stay the game's |
+| cal_fittings | ship space | bow +x | Wheel, binnacle, telegraphs, chart table, galley, mess, bunks, funnel, davits, the fo'c'sle bunks, windlass, chain and bitts |
+| cal_rig | ship space | bow +x | Foremast with crosstrees, derrick, shrouds and ratlines; the main stump and its fallen top |
+| cal_screw | ship space | bow +x | Propeller and rudder |
+| cal_tread | middle | | Checker-plate stair tread 1 by 1, 0.05 thick; stretched per step |
 | anchor | crown, y = 0 | arms along x | |
 | ships_wheel | foot of the stand | helmsman at +z | `Wheel` spins about its own z |
 | crane_hook | throat of the hook | | rope joins at y = 0.95 |
