@@ -64,6 +64,11 @@ var sleeve_color := Color.WHITE
 
 
 ## Arms to hold things with in first person, or null for the built sailors.
+## Height of the top of the sailor's head (hat and all) above the feet.
+func top_height() -> float:
+	return _body.top_height() if _body != null else 2.05
+
+
 func first_person_arms() -> ViewArms:
 	return ViewArms.create(_body) if _body != null else null
 
