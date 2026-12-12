@@ -23,6 +23,10 @@ the pieces that move.
 | bike | centre of the salvage block | front wheel +z | Fits 0.5 by 1.0 by 1.7; tyres touch y -0.5, axles at z -0.55 and 0.55 |
 | outboard | centre of the salvage block | tiller +z, powerhead up | The salvage motor: the dinghy's outboard after years on the seabed, scaled to 0.45 by 1.15 by 0.65 |
 | lobsterpot | centre of the salvage block | long side along x | Fits 0.9 by 0.5 by 0.6; base boards under y -0.22, the float on its rope above |
+| market_cart | ground under the middle of the bed | front +z, shafts -z | The fish market's barrow: bed top 0.73, wheels at x 0.76, z 0.2 (radius 0.44), awning 2.16 to 2.28 |
+| odd_jobs_board | ground between the posts | faces +z | Posts at x 1.05, board 2.0 by 1.2 centred at y 1.5, lamp hood over (0, 2.33, 0.25) where the game puts the glow |
+| marker_buoy_red / marker_buoy_green | the float's centre at the waterline | round | Float -0.55 to 1.72 (radius 0.9), lattice tower to the lantern at y 5.1, reflector mast to 5.95. Green for docks, red for the other spots; the game adds the glow, flag and name |
+| find_teapot, find_lantern, find_compass, find_watch, find_skull, find_bottle, find_tin, find_coins, find_duck, find_key, find_fishcrate | on the ground, y = 0 | as found | The same sizes the library models had: teapot 0.3 spout to handle, lantern 0.34 high, compass 0.12 across (lid open), watch 0.1 across lying face up, skull 0.2 long facing +z, bottle 0.3 lying along z, tin 0.13, coins 0.14, duck 0.17, key 0.17 lying along z, fish crate 0.6 by 0.26 by 0.42 |
 | anchor | crown, y = 0 | arms along x | |
 | ships_wheel | foot of the stand | helmsman at +z | `Wheel` spins about its own z |
 | crane_hook | throat of the hook | | rope joins at y = 0.95 |
