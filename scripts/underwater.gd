@@ -22,6 +22,8 @@ var _shaft_mat: ShaderMaterial
 var _lowpass: AudioEffectLowPassFilter
 var _lowpass_bus := -1
 var _bubble_t := 0.0
+## a diver's lamp on the brow: comes on by itself once it gets gloomy
+var _torch: SpotLight3D
 var _t := 0.0
 
 
@@ -48,6 +50,15 @@ func _ready() -> void:
 	add_child(_bubbles)
 	_shafts = _make_shafts()
 	add_child(_shafts)
+	_torch = SpotLight3D.new()
+	_torch.light_color = Color(1.0, 0.95, 0.85)
+	_torch.spot_range = 22.0
+	_torch.spot_angle = 28.0
+	_torch.spot_attenuation = 0.8
+	_torch.light_volumetric_fog_energy = 0.0
+	_torch.shadow_enabled = false
+	_torch.visible = false
+	add_child(_torch)
 	var bus := AudioServer.get_bus_index("SFX")
 	if bus >= 0:
 		_lowpass = AudioEffectLowPassFilter.new()
@@ -90,6 +101,7 @@ func _process(delta: float) -> void:
 		_gauge.under = under and me.swimming
 	if not under:
 		_bubbles.emitting = false
+		_torch.visible = false
 		return
 	var look: Array = SeaAreas.water_look(world.scenery.site) if world.scenery.site >= 0 else SeaAreas.water_look(-1)
 	var col: Color = look[0]
@@ -114,6 +126,11 @@ func _process(delta: float) -> void:
 	var under_mat := world.water_underside_material() as ShaderMaterial
 	if under_mat != null:
 		under_mat.set_shader_parameter("mirror_color", col * 0.8)
+	# the lamp: off near the top, up to full strength where the light's gone
+	var gloom := clampf((0.75 - light) / 0.5, 0.0, 1.0)
+	_torch.visible = gloom > 0.01
+	_torch.light_energy = 3.5 * gloom
+	_torch.global_transform = cam.global_transform.translated_local(Vector3(0.15, 0.1, 0.0))
 	# specks and sun shafts hang about the camera
 	_snow.global_position = c
 	_snow.color = Color(col.lightened(0.6), 0.5)

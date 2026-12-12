@@ -291,9 +291,10 @@ static func ground_material(id: int) -> ShaderMaterial:
 			bed_tint = Color(0.95, 0.92, 0.85)
 			m.set_shader_parameter("grass_amount", 0.0)
 		11:
-			rock = "stone"
-			rock_tint = Color(0.8, 0.8, 0.82)
-			bed_tint = Color(0.8, 0.8, 0.8)
+			rock = "cliff"
+			rock_tint = Color(0.55, 0.57, 0.6)
+			bed = "mud"
+			bed_tint = Color(0.62, 0.6, 0.55)
 			m.set_shader_parameter("grass_amount", 0.0)
 			m.set_shader_parameter("rock_flat", 0.8)
 			m.set_shader_parameter("caustic_depth", 22.0)
