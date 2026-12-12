@@ -24,6 +24,8 @@ var _lowpass_bus := -1
 var _bubble_t := 0.0
 ## a diver's lamp on the brow: comes on by itself once it gets gloomy
 var _torch: SpotLight3D
+## 0..1, eased: how far in under a deck or a hull the diver is
+var _roofed := 0.0
 var _t := 0.0
 
 
@@ -134,6 +136,15 @@ func _process(delta: float) -> void:
 		sea_under.set_shader_parameter("mirror_color", col * 0.8)
 	# the lamp: off near the top, up to full strength where the light's gone
 	var gloom := clampf((0.75 - light) / 0.5, 0.0, 1.0)
+	# and inside a wreck, where no sun gets in however shallow it is
+	var q := PhysicsRayQueryParameters3D.create(c, c + Vector3(0.0, 14.0, 0.0))
+	q.collide_with_areas = false
+	var me_body = world.local_player()
+	if me_body is CollisionObject3D:
+		q.exclude = [(me_body as CollisionObject3D).get_rid()]
+	var hit := cam.get_world_3d().direct_space_state.intersect_ray(q)
+	_roofed = move_toward(_roofed, 1.0 if not hit.is_empty() else 0.0, delta * 1.5)
+	gloom = maxf(gloom, _roofed)
 	_torch.visible = gloom > 0.01
 	_torch.light_energy = 3.5 * gloom
 	_torch.global_transform = cam.global_transform.translated_local(Vector3(0.15, 0.1, 0.0))
