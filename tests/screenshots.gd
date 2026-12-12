@@ -50,6 +50,12 @@ func _capture(shot_name: String) -> void:
 func _run() -> void:
 	await _wait(1.5)
 	await _capture("00_title")
+	if "--title-status" in OS.get_cmdline_user_args():
+		(main.get("title") as Control).call("set_status", "Back on dry land.")
+		await _wait(0.5)
+		await _capture("00_title_status")
+		get_tree().quit(0)
+		return
 	if "--walk" in OS.get_cmdline_user_args():
 		await _walk_only()
 		return
@@ -1088,6 +1094,35 @@ func _sea_only(only: String) -> void:
 			cam.look_at(world.scenery.world_root.global_transform * (sh[2] as Vector3), Vector3.UP)
 			await _wait(0.8)
 			await _capture("harbour_%s" % sh[0])
+		get_tree().quit(0)
+		return
+	if only == "seeps":
+		world._arrive_at(0)
+		await _wait(4.0)
+		var n := 0
+		for sv in world.salvage:
+			if n >= 2 or not sv.buried:
+				continue
+			var at: Vector3 = sv.global_position
+			cam.global_position = Vector3(at.x + 5.0, world.water_level() + 3.0, at.z + 5.0)
+			cam.look_at(Vector3(at.x, world.water_level(), at.z), Vector3.UP)
+			await _wait(1.2)
+			await _capture("seep_%d" % n)
+			n += 1
+		get_tree().quit(0)
+		return
+	if only == "shelf":
+		world._arrive_at(0)
+		await _wait(2.0)
+		world._begin_low_tide()
+		await _wait(2.0)
+		var root: Transform3D = world.scenery.world_root.global_transform
+		for sh in [["edge", Vector3(6, 1.0, -70), Vector3(0, -0.5, -120)], ["under", Vector3(6, -0.9, -95), Vector3(0, -1.2, -140)], ["up", Vector3(6, -1.2, -95), Vector3(0, 3.0, -110)]]:
+			cam.global_position = root * (sh[1] as Vector3)
+			cam.look_at(root * (sh[2] as Vector3), Vector3.UP)
+			await _wait(0.8)
+			print("shelf %s: water_at %.2f cam %.2f" % [sh[0], world.water_surface_at(cam.global_position), cam.global_position.y])
+			await _capture("shelf_%s" % sh[0])
 		get_tree().quit(0)
 		return
 	if only == "dock":

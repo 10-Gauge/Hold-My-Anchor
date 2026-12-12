@@ -99,6 +99,9 @@ func _process(delta: float) -> void:
 	if me != null:
 		_gauge.breath = float(me.breath)
 		_gauge.under = under and me.swimming
+	# swum out off the shelf at low tide: the drained tide sheet lies below
+	# the open sea's surface here, so keep it out of sight while under
+	world.hide_tide_sheet(under and world.water_level_at(c) > world.water_level() + 0.05)
 	if not under:
 		_bubbles.emitting = false
 		_torch.visible = false
@@ -126,6 +129,9 @@ func _process(delta: float) -> void:
 	var under_mat := world.water_underside_material() as ShaderMaterial
 	if under_mat != null:
 		under_mat.set_shader_parameter("mirror_color", col * 0.8)
+	var sea_under := world.scenery.sea_underside_material() as ShaderMaterial
+	if sea_under != null:
+		sea_under.set_shader_parameter("mirror_color", col * 0.8)
 	# the lamp: off near the top, up to full strength where the light's gone
 	var gloom := clampf((0.75 - light) / 0.5, 0.0, 1.0)
 	_torch.visible = gloom > 0.01

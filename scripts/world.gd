@@ -57,8 +57,8 @@ const BOAT_ACCEL := 1.2  # m/s per second
 const TURN_RATE := 0.24  # rad/s at full rudder with way on
 const ANCHOR_MAX_SPEED := 3.6
 ## how far from a spot's anchorage (x, z) the barge can be left on the mud:
-## over the flats, clear of the shore and the deep water
-const SETTLE_AREA := Vector2(30.0, 24.0)
+## over the soft mud (DigField, 280 x 128 m), clear of the shore and the deep water
+const SETTLE_AREA := Vector2(140.0, 64.0)
 const MOOR_SECONDS := 5.0
 const YAW_LAG := 0.9         # seconds for the turn to build or die away
 const SLIDE_SECONDS := 0.6   # how long she keeps skidding the old way in a turn
@@ -590,6 +590,11 @@ func _build_tide_water() -> void:
 	add_child(_far_sea)
 	# and the underside of the surface, seen from below when you dive
 	_tide_water.add_child(OpenSea.underside())
+	# bubbles and a muddy stain over whatever's buried, for reading the sea
+	var seeps: Node3D = preload("res://scripts/art/seeps.gd").new()
+	seeps.name = "Seeps"
+	seeps.world = self
+	add_child(seeps)
 
 
 func _build_bell_and_shop() -> void:
@@ -734,6 +739,14 @@ func ladder_top() -> Vector3:
 ## aboard or over the side compares its own height against.
 func water_level() -> float:
 	return _water_level - tide_lift()
+
+
+## The water level over a given spot: out past the flats the sea stays up at
+## its own level when the tide has drained the mud below it.
+func water_level_at(p: Vector3) -> float:
+	if _water_level < scenery.SEA_FLOOR and scenery.past_shelf(p):
+		return scenery.SEA_FLOOR - tide_lift()
+	return water_level()
 
 
 ## Where the water comes up to on the boat we're in, in the scene: a small
@@ -1708,7 +1721,7 @@ func _update_water(delta: float = 0.0) -> void:
 		"draining": target = lerpf(LOW_WATER, _high_water, clampf(tide_time_left / DRAIN_SECONDS, 0.0, 1.0))
 		"flooding": target = lerpf(_high_water, LOW_WATER, clampf(tide_time_left / FLOOD_SECONDS, 0.0, 1.0))
 	_water_level = target
-	_tide_water.visible = _water_level > LOW_WATER + 0.05
+	_tide_water.visible = _water_level > LOW_WATER + 0.05 and not _tide_sheet_hidden
 
 
 func _server_tide(delta: float) -> void:
@@ -4462,6 +4475,7 @@ func helm_order(telegraph: int, anchor: bool) -> void:
 ## Host only: up comes the open-water anchor.
 func _weigh_sea_anchor() -> void:
 	sea_anchored = false
+	_wash_stragglers()
 	_fx.rpc("telegraph", WHEEL_POS + Vector3(0, 1.2, 0))
 	_toast.rpc("Anchor's up.")
 
@@ -4530,7 +4544,8 @@ func _server_boat(delta: float) -> void:
 		if not sailing():
 			break
 	_stragglers_accum += delta
-	if _stragglers_accum > 1.0:
+	# riding to her anchor she's not going anywhere: swimmers may scout about
+	if _stragglers_accum > 1.0 and not sea_anchored:
 		_stragglers_accum = 0.0
 		_wash_stragglers()
 
@@ -4938,9 +4953,10 @@ func _update_boat_visual(delta: float) -> void:
 	var amp := sea_amp()
 	scenery.set_sea(sea_time, amp, attitude,
 		float(throttle) / float(THROTTLE_SPEEDS.size() - 2) if sailing() and fuel > 0.0 else 0.0, tide_lift())
-	scenery.set_boat(_vis_pos, _vis_yaw, boat_speed, sailing() and moor_t < 0.0, _water_level, delta)
+	scenery.set_boat(_vis_pos, _vis_yaw, boat_speed, sailing() and moor_t < 0.0 and not sea_anchored, _water_level, delta)
 	crane.list_deg = load_list
 	_tide_water.transform = scenery.rock * Transform3D(Basis(), Vector3(0.0, _water_level, -20.0))
+	scenery.set_sea_underside(_water_level < scenery.SEA_FLOOR - 0.02)
 	if _far_sea != null:
 		_far_sea.transform = scenery.rock * Transform3D(Basis(), Vector3(0.0, maxf(_water_level, -0.35) - 0.03, -20.0))
 	_wheel.get_node("Wheel").rotation.z = lerpf(_wheel.get_node("Wheel").rotation.z, rudder * 2.6, 1.0 - exp(-4.0 * delta))
@@ -6694,7 +6710,18 @@ func _area_loot(list: Array) -> void:
 func water_surface_at(p: Vector3) -> float:
 	if scenery == null:
 		return water_level()
-	return scenery.water_at(p.x, p.z, _vis_pos, _vis_yaw, _water_level)
+	var wl := _water_level
+	if wl < scenery.SEA_FLOOR and scenery.past_shelf(p):
+		wl = scenery.SEA_FLOOR
+	return scenery.water_at(p.x, p.z, _vis_pos, _vis_yaw, wl)
+
+
+## Hides the tide's own sheet of water (for a diver out past the shelf).
+var _tide_sheet_hidden := false
+
+
+func hide_tide_sheet(on: bool) -> void:
+	_tide_sheet_hidden = on
 
 
 func water_underside_material() -> Material:

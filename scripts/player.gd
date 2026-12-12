@@ -420,7 +420,7 @@ func _footsteps() -> void:
 	# sloshing when wading
 	var grounded := is_on_floor_ish()
 	var on_deck: bool = world != null and world.on_deck(global_position)
-	var wading: bool = world != null and world.water_level() > global_position.y + 0.05
+	var wading: bool = world != null and world.water_level_at(global_position) > global_position.y + 0.05
 	if not grounded:
 		_air_t += get_process_delta_time()
 	elif _air_t > 0.0:
@@ -722,7 +722,7 @@ func _climb_ladder(delta: float, active: bool) -> bool:
 func _walk(delta: float, active: bool) -> void:
 	if _climb_ladder(delta, active):
 		return
-	var depth: float = world.water_level() - global_position.y
+	var depth: float = world.water_level_at(global_position) - global_position.y
 	swimming = depth > SWIM_DEPTH and not is_on_floor() or depth > SWIM_DEPTH + 0.15
 	if swimming:
 		_swim(delta, active, depth)
@@ -748,7 +748,7 @@ func _walk(delta: float, active: bool) -> void:
 	var speed := SPEED
 	if active and Input.is_action_pressed("sprint"):
 		speed *= SPRINT
-	if world.water_level() > global_position.y + 0.3:
+	if world.water_level_at(global_position) > global_position.y + 0.3:
 		speed *= 0.55  # wading
 	if world.weather != null and not world.on_deck(global_position):
 		speed *= world.weather.walk_mult()  # rain-soaked mud
@@ -775,7 +775,7 @@ func _walk(delta: float, active: bool) -> void:
 ## Ctrl dives along where you're looking, Space kicks back up; stay under
 ## too long and you're made to surface for air.
 func _swim(delta: float, active: bool, _depth: float) -> void:
-	var level: float = world.water_level()
+	var level: float = world.water_level_at(global_position)
 	var input_dir := Vector2.ZERO
 	if active:
 		input_dir = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
@@ -827,7 +827,7 @@ func _swim(delta: float, active: bool, _depth: float) -> void:
 func _water_fx(delta: float) -> void:
 	if world == null:
 		return
-	var level: float = world.water_level()
+	var level: float = world.water_level_at(global_position)
 	var feet := global_position.y
 	var wet := feet < level - 0.05 and feet > level - 3.0
 	var at := Vector3(global_position.x, level + 0.03, global_position.z)
