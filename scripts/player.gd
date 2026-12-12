@@ -31,6 +31,7 @@ var _head: Node3D
 var _pitch := 0.0
 var _send_accum := 0.0
 var _was_seated := false
+var _cab_yaw_was := 0.0
 var _was_helm := false
 ## F at the wheel or in the digger: a camera up behind the boat (or the digger)
 ## looking where she's going. The mouse swings it round.
@@ -668,6 +669,12 @@ func _physics_process(delta: float) -> void:
 	elif seated:
 		velocity = Vector3.ZERO
 		global_position = world.crane.cab_seat_global()
+		# the cab slews round with the boom: turn the view with it, or a long
+		# swing leaves you staring at the back wall
+		var cab_yaw: float = world.crane.yaw
+		if _was_seated and world.crane.picker_tip == null:
+			rotation.y += wrapf(cab_yaw - _cab_yaw_was, -PI, PI)
+		_cab_yaw_was = cab_yaw
 		_send_crane_input(active)
 		if active and Input.is_action_just_pressed("let_go"):
 			world.rpc_id(1, "request_let_go")
