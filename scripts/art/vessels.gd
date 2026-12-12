@@ -34,7 +34,7 @@ static func dinghy() -> Node3D:
 		hung.name = "Outboard"
 		hung.position = Vector3(0, 0.45, -2.12)
 		n.add_child(hung)
-		var ob := Props.custom_model("outboard")
+		var ob := Props.custom_model("dinghy_outboard")
 		if ob != null:
 			hung.add_child(ob)
 		return n

@@ -16,9 +16,13 @@ the pieces that move.
 | trawler_wheelhouse | centre | bow windows -z | hollow; ships_wheel fits at (0, -0.75, -0.5), scale 0.9 |
 | rowboat | keel, y = 0 | bow +z | |
 | dinghy | floorboards at the middle, y = 0 | bow +z | Same lines as `Vessels.dinghy` (4.2 m by 1.8 m, keel at y -0.13, gunwale 0.42), so she sits on the water as the built one did. The bell on its post stands in the bow at (0, 0, 1.45); the outboard is a separate model |
-| outboard | the tilt pin in the transom clamp | bow +z (the tiller points forward, the prop aft) | Hangs at (0, 0.45, -2.12) on the dinghy. Turn about y to steer, about x to tilt the leg up |
+| dinghy_outboard | the tilt pin in the transom clamp | bow +z (the tiller points forward, the prop aft) | Hangs at (0, 0.45, -2.12) on the dinghy. Turn about y to steer, about x to tilt the leg up |
 | fishing_boat | working deck at the middle, y = 0 | bow +z | Same lines as `Vessels.fishing_boat` (9 m by 3.2 m, keel 1.3 below the gunwale, freeboard 0.75). Wheelhouse at z 1.6, open at the back. `HelmWheel` is the small wheel, modelled flat round its hub at (0, 0.98, 1.95); the game tilts it back 0.55 rad and turns it about its own z |
 | stern_davit | the deck under the post | boom reaches +z (the game mounts it turned round over her stern) | Post 2.1 m, boom up to (0, 2.55, 1.75). `Tip` at (0, 2.35, 1.77) is where the hook hangs |
+| trolley | centre of the salvage block | handle -z | Fits the salvage piece 0.6 by 1.0 by 0.95; castors touch y -0.5, the red handle at (0, 0.48, -0.47) |
+| bike | centre of the salvage block | front wheel +z | Fits 0.5 by 1.0 by 1.7; tyres touch y -0.5, axles at z -0.55 and 0.55 |
+| outboard | centre of the salvage block | tiller +z, powerhead up | The salvage motor: the dinghy's outboard after years on the seabed, scaled to 0.45 by 1.15 by 0.65 |
+| lobsterpot | centre of the salvage block | long side along x | Fits 0.9 by 0.5 by 0.6; base boards under y -0.22, the float on its rope above |
 | anchor | crown, y = 0 | arms along x | |
 | ships_wheel | foot of the stand | helmsman at +z | `Wheel` spins about its own z |
 | crane_hook | throat of the hook | | rope joins at y = 0.95 |
