@@ -1835,7 +1835,8 @@ func _refresh_salvage(rebury := false) -> void:
 		for i in salvage.size():
 			var s := salvage[i]
 			if s.active and s.buried and s.kind != "whale" and not _is_key_piece(s.kind) \
-					and s.exposed_mask == 0 and not _delivering.has(i) and not on_deck(s.global_position):
+					and s.exposed_mask == 0 and s.dig < 0.02 and not _delivering.has(i) and not on_deck(s.global_position):
+				# untouched ones get moved on; anything the crew's started digging stays put
 				s.freeze = true
 				s.set_active(false)
 				s.global_position = Vector3(0, -30, 0)

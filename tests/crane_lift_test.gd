@@ -85,8 +85,8 @@ func _check_deep_water() -> String:
 	crane._update_env()
 	# (the crew may not have the barge yet this early: measure against her hull anyway)
 	crane._env.hull = Vector4(world.BARGE_SIZE.x * 0.5, -world.BARGE_SIZE.z * 0.5, world.BARGE_SIZE.z * 0.5, world.DECK_Y)
-	var tip := Vector3(3.0, world.DECK_Y + 6.0, 0.0)
-	var hung := Vector3(6.2, water - 1.0, 0.0)
+	var tip := Vector3(4.0, world.DECK_Y + 5.0, 0.0)
+	var hung := Vector3(5.5, world.DECK_Y - 4.0, 0.0)
 	var edge: Vector3 = crane._env.gunwale(tip, hung)
 	if not edge.is_finite() or absf(edge.y - world.DECK_Y) > 0.01 or absf(absf(edge.x) - world.BARGE_SIZE.x * 0.5) > 0.05:
 		return "rope from over the deck to a hook off the side doesn't bend at the gunwale (%s)" % edge
