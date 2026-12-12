@@ -1984,7 +1984,7 @@ func _site_tells(list: Dictionary) -> void:
 	_tells_key = ""
 
 
-## At high tide the mud's under a few metres of sea: floats round the edge of
+## At high tide the mud's under a few metres of sea: buoys round the edge of
 ## the soft mud show the crew where to settle her. Nothing marks where the
 ## pieces are buried; that's for the crew to find.
 func _show_site_tells() -> void:
@@ -2007,9 +2007,44 @@ func _show_site_tells() -> void:
 		root = Node3D.new()
 		root.name = "SiteTells"
 		scenery.world_root.add_child(root)
+		if not Sites.is_dock(scenery.site) and not Sites.is_area(scenery.site):
+			_edge_buoys(root)
 	var depth := water_depth()
 	root.visible = depth > 0.6
 	root.position.y = depth + 0.03
+
+
+## Marker buoys moored round the edge of the soft mud, every 12 m or so, so
+## the crew can see at high water where she can settle and dig.
+func _edge_buoys(root: Node3D) -> void:
+	var r := DigField.rect()
+	var corners := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+	for c in 4:
+		var a: Vector2 = corners[c]
+		var b: Vector2 = corners[(c + 1) % 4]
+		var n := maxi(int(round(a.distance_to(b) / 12.0)), 1)
+		for i in n:
+			var q := a.lerp(b, float(i) / n)
+			root.add_child(_marker_buoy(Vector3(q.x, 0.0, q.y), c * 100 + i))
+
+
+func _marker_buoy(at: Vector3, k: int) -> Node3D:
+	var n := Node3D.new()
+	n.position = at
+	n.rotation = Vector3(0.06 * sin(k * 1.7), k * 0.9, 0.06 * cos(k * 2.3))
+	var body := Build.cylinder_mesh(0.42, 0.9, Color(1.0, 0.42, 0.05), 12, 0.2)
+	body.position.y = 0.2
+	n.add_child(body)
+	var band := Build.cylinder_mesh(0.37, 0.16, Color(0.95, 0.95, 0.9), 12, 0.31)
+	band.position.y = 0.28
+	n.add_child(band)
+	var mast := Build.cylinder_mesh(0.035, 1.0, Color(0.2, 0.2, 0.22), 6)
+	mast.position.y = 1.1
+	n.add_child(mast)
+	var top := Build.sphere_mesh(0.14, Color(1.0, 0.85, 0.1), 8)
+	top.position.y = 1.62
+	n.add_child(top)
+	return n
 
 
 static func _is_key_piece(kind: String) -> bool:

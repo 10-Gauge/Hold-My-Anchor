@@ -102,6 +102,7 @@ func _run() -> void:
 	await _wait(1.0)
 	await _capture("00b_high_tide")
 	cam0.queue_free()
+	await _edge_buoys_shot(world)
 
 	_stage(world)
 	await _wait(2.0)
@@ -742,6 +743,19 @@ func _city_only() -> void:
 	get_tree().quit(0)
 
 
+## High water from up high: the buoys round the edge of the soft mud.
+func _edge_buoys_shot(world: Node) -> void:
+	var cam := Camera3D.new()
+	cam.fov = 60
+	world.add_child(cam)
+	cam.global_position = Vector3(30, 38, 70)
+	cam.look_at(Vector3(0, 0, -12), Vector3.UP)
+	cam.make_current()
+	await _wait(1.0)
+	await _capture("00b_high_tide_buoys")
+	cam.queue_free()
+
+
 ## Just the walkaround, at low tide with the dig site staged.
 func _walk_only() -> void:
 	main.call("_start_host")
@@ -751,6 +765,7 @@ func _walk_only() -> void:
 		print("screenshot: world never started")
 		get_tree().quit(1)
 		return
+	await _edge_buoys_shot(world)
 	_stage(world)
 	await _wait(2.0)
 	var me = world.local_player()
