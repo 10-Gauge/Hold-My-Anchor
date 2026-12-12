@@ -5930,8 +5930,9 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return "[E] Ring the Saltmere Bell" if saltmere_rung else "[E] Pull the rope. Ring the Saltmere Bell."
 	if near_radio(hand):
 		if radio_on:
-			return "[E] Turn the radio off   (playing: %s)" % Sfx.radio_song_name(radio_track)
-		return "[E] Turn the radio on"
+			# kept to one line: the long version wrapped across the crosshair
+			return "[E] Radio off · %s" % Sfx.radio_song_name(radio_track)
+		return "[E] Radio on"
 	if near_bell(hand):
 		if tide_state == "high" and sailing():
 			return "[E] Ring the tide bell (she settles on the mud right here)"
