@@ -847,6 +847,7 @@ func _whale_event(kind: String, amount: int) -> void:
 			Sfx.play("fanfare", null, 0.0, 0.0)
 			Fx.confetti(self, whale.global_position + Vector3(0, 3, 0))
 			Fx.cash_text(self, whale.global_position + Vector3(0, 4, 0), amount)
+			hud.money_from(whale.global_position + Vector3(0, 4, 0))
 			hud.banner("WHALE SAVED!", "It left you a giant pearl (+%s) and a whale-tooth necklace for the crew" % UIKit.cash(amount))
 			_shake_near(whale.global_position, 0.4)
 		"splash":
@@ -3426,6 +3427,7 @@ func _picked(index: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func _curio_new(kind: String, item: String, have: int, total: int, bonus: int, pos: Vector3) -> void:
 	Fx.small_cash(self, pos + Vector3(0, 2.1, 0), "NEW CURIO! +%s" % UIKit.cash(bonus), Color(0.75, 0.6, 1.0))
+	hud.money_from(pos + Vector3(0, 2.1, 0))
 	Sfx.play("coin", pos, -2.0, 0.0, "SFX", 1.3)
 	hud.discovery(kind, item, have, total, bonus)
 	if have == total:
@@ -3793,6 +3795,7 @@ func _banner(title: String, subtitle: String) -> void:
 @rpc("authority", "call_local", "reliable")
 func _cash_pop(pos: Vector3, amount: int) -> void:
 	Fx.cash_text(self, pos, amount)
+	hud.money_from(pos)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -3896,6 +3899,7 @@ func _fx(kind: String, pos: Vector3) -> void:
 func _stashed(from: Vector3, count: int, total: int, worth: int) -> void:
 	stash_crate.receive(from, count, total)
 	Fx.cash_text(self, STASH_POS + Vector3(0, 1.6, 0), worth)
+	hud.money_from(STASH_POS + Vector3(0, 1.6, 0))
 
 
 ## Shelves built into the wheelhouse, with a spot for every kind of find. The

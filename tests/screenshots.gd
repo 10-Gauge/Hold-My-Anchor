@@ -71,6 +71,9 @@ func _run() -> void:
 	if "--city" in OS.get_cmdline_user_args():
 		await _city_only()
 		return
+	if "--payday" in OS.get_cmdline_user_args():
+		await _payday_only()
+		return
 	if "--crew" in OS.get_cmdline_user_args():
 		await _crew_only()
 		return
@@ -640,6 +643,35 @@ func _strain_only() -> void:
 	set_pull.call(crane.rated_kg() * 1.1, 0.0, true, 2.8)
 	await _wait(1.5)
 	await _capture("09_gauge_too_far_out")
+	get_tree().quit(0)
+
+
+## A big sale and a small one, caught mid-flight in slow motion: coins
+## bursting out of the deck, arcing over and piling into the counter.
+func _payday_only() -> void:
+	main.call("_start_host")
+	await _wait(4.0)
+	var world: Node = main.get("world")
+	if world == null:
+		print("screenshot: world never started")
+		get_tree().quit(1)
+		return
+	world.money = 1250
+	await _wait(1.0)
+	var hud: Node = world.get("hud")
+	var me = world.local_player()
+	var spot: Vector3 = (me.global_position if me != null else Vector3.ZERO) + Vector3(1.5, 1.2, -4.0)
+	for pay in [[4800, "big"], [12, "small"]]:
+		Engine.time_scale = 0.2
+		world.call("_cash_pop", spot, int(pay[0]))
+		world.money += int(pay[0])
+		for k in 9:
+			await _wait(0.18)
+			await _capture("pay_%s_%d" % [pay[1], k])
+		Engine.time_scale = 1.0
+		await _wait(2.5)
+	await _capture("pay_after")
+	print("payday: shown %s" % hud.get("_shown_money"))
 	get_tree().quit(0)
 
 
