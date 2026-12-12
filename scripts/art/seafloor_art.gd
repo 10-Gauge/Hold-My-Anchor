@@ -609,6 +609,7 @@ static func _trench_debris(dress: Node3D, id: int, solid: StaticBody3D, rng: Ran
 	anchor.position = Vector3(9.0, 5.0, 2.8)
 	anchor.rotation = Vector3(0, 0, -0.4)
 	bow.add_child(anchor)
+	Props.shell_swap(bow, bow, "shell_wedged_bow")
 	# a boiler on a ledge, and plates and chain about it
 	for k in 2:
 		var bx := 30.0 + k * 52.0
@@ -779,6 +780,7 @@ static func trawler() -> Node3D:
 	root.add_child(name)
 	if _piece(root, "sb_trawler", Transform3D()) != null:
 		_hide_meshes(root, [mi])
+	Props.shell_swap(root, root, "shell_trawler")
 	return root
 
 
@@ -945,6 +947,8 @@ static func galleon(dress: Node3D, solid: StaticBody3D) -> void:
 		for c in bow_node.get_children():
 			if c is MeshInstance3D and c != bow_node.get_child(1):
 				(c as MeshInstance3D).visible = false
+	Props.shell_swap(root, root, "shell_galleon", bow_node)
+	Props.shell_swap(bow_node, bow_node, "shell_galleon_bow")
 
 
 static func _add_shell(parent: Node3D, body: StaticBody3D, mesh: ArrayMesh, mat: Material) -> void:

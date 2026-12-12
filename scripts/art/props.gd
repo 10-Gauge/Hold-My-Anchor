@@ -473,6 +473,70 @@ static func custom_model(file: String) -> Node3D:
 	return holder
 
 
+## The plain shapes under `root` that a finished shell model stands in for:
+## every visible mesh instance that isn't part of a model already, in build
+## order. `skip` and everything under it is left out.
+static func shell_meshes(root: Node, skip: Node = null, out: Array = []) -> Array:
+	for c in root.get_children():
+		if c == skip or c.scene_file_path != "":
+			continue
+		if c is Node3D and not (c as Node3D).visible:
+			continue
+		if c is MeshInstance3D:
+			out.append(c)
+		shell_meshes(c, skip, out)
+	return out
+
+
+static var _vc_mats := {}
+
+
+## Swaps the plain shapes under `root` (see shell_meshes) for the finished
+## model `file`, which goes in `frame`'s space. The model was built from that
+## same list: its surfaces named m0, m1... take the materials of the shapes in
+## the order the list first meets them, so the tiling textures stay as sharp
+## as before, with the model's vertex colours for wear and grime. Colliders are
+## left alone. False when the model isn't there, so the shapes keep showing.
+static func shell_swap(frame: Node3D, root: Node, file: String, skip: Node = null) -> bool:
+	var made := custom_model(file)
+	if made == null:
+		return false
+	var mats: Array = []
+	for mi: MeshInstance3D in shell_meshes(root, skip):
+		if not mats.has(mi.material_override):
+			mats.append(mi.material_override)
+		mi.visible = false
+	_shell_mats(made, mats)
+	frame.add_child(made)
+	return true
+
+
+static func _shell_mats(n: Node, mats: Array) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var own := mi.mesh.surface_get_material(i)
+			if own == null:
+				continue
+			var tag := own.resource_name
+			if not (tag.begins_with("m") and tag.substr(1).is_valid_int()):
+				continue
+			var k := int(tag.substr(1))
+			if k >= mats.size() or mats[k] == null:
+				continue
+			if not (mats[k] is BaseMaterial3D):
+				mi.set_surface_override_material(i, mats[k])  # a shader of the game's own
+				continue
+			var src: BaseMaterial3D = mats[k]
+			if not _vc_mats.has(src):
+				var m := src.duplicate() as BaseMaterial3D
+				m.vertex_color_use_as_albedo = true
+				_vc_mats[src] = m
+			mi.set_surface_override_material(i, _vc_mats[src])
+	for c in n.get_children():
+		_shell_mats(c, mats)
+
+
 static func shotgun() -> Node3D:
 	var custom := custom_model("shotgun")
 	if custom != null:
