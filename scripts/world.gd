@@ -258,8 +258,8 @@ var _curio_spots: Array[Node3D] = []
 var _curios_shown := -1
 const CURIO_POS := Vector3(-3.7, DECK_Y, -3.4)  # in front of the wheelhouse shelves
 const CURIO_REACH := 1.3
-const CHEST_POS := Vector3(3.95, DECK_Y, 3.5)  # sea chest against the starboard rail, between the lever and the shovel rack
-const CHEST_REACH := 1.9
+const CHEST_POS := Vector3(-4.21, DECK_Y + 0.09, -3.5)  # sea chest in the wheelhouse, against the port wall by the curio case
+const CHEST_REACH := 1.4
 const SHELLS_START := 12
 const SHELL_PACK := 10
 const SHELL_COST := 30
@@ -3843,7 +3843,7 @@ func _stashed(from: Vector3, count: int, total: int, worth: int) -> void:
 
 ## Shelves built into the wheelhouse, with a spot for every kind of find. The
 ## spots are the Curio00, Curio01... nodes in the wheelhouse model.
-const CURIO_SLOT := Vector3(0.25, 0.33, 0.24)  # room in each spot
+const CURIO_SLOT := Vector3(0.24, 0.28, 0.2)  # room in each spot
 
 
 func _build_curio_shelves() -> void:
@@ -3851,7 +3851,7 @@ func _build_curio_shelves() -> void:
 		var spot := scenery.find_child("Curio%02d" % i, true, false) as Node3D
 		if spot != null:
 			_curio_spots.append(spot)
-	for at in [Vector3(-3.55, DECK_Y + 2.0, -3.7), Vector3(-4.0, DECK_Y + 2.0, -3.2)]:
+	for at in [Vector3(-3.45, DECK_Y + 1.75, -3.75)]:
 		var light := OmniLight3D.new()
 		light.light_color = Color(1.0, 0.88, 0.68)
 		light.light_energy = 0.45
@@ -4176,7 +4176,7 @@ func _server_check_cosmetics() -> void:
 		return
 	for item_name in now:
 		if not _earned_seen.has(item_name):
-			_banner.rpc("NEW IN THE SEA CHEST", "%s! Try it on at the chest on deck" % item_name)
+			_banner.rpc("NEW IN THE SEA CHEST", "%s! Try it on at the chest in the wheelhouse" % item_name)
 			_fx.rpc("rare", CHEST_POS + Vector3(0, 1.0, 0))
 	_earned_seen = now
 
@@ -4202,7 +4202,7 @@ func _build_sea_chest() -> void:
 	var root := Node3D.new()
 	root.name = "SeaChest"
 	root.position = CHEST_POS
-	root.rotation.y = PI / 2  # front faces -x, into the deck
+	root.rotation.y = -PI / 2  # front faces +x, into the wheelhouse
 	add_child(root)
 	var chest := Props.custom_model("sea_chest")
 	if chest != null:

@@ -15,6 +15,10 @@ the pieces that move.
 | bus | centre | -z, door +x | |
 | trawler_wheelhouse | centre | bow windows -z | hollow; ships_wheel fits at (0, -0.75, -0.5), scale 0.9 |
 | rowboat | keel, y = 0 | bow +z | |
+| dinghy | floorboards at the middle, y = 0 | bow +z | Same lines as `Vessels.dinghy` (4.2 m by 1.8 m, keel at y -0.13, gunwale 0.42), so she sits on the water as the built one did. The bell on its post stands in the bow at (0, 0, 1.45); the outboard is a separate model |
+| outboard | the tilt pin in the transom clamp | bow +z (the tiller points forward, the prop aft) | Hangs at (0, 0.45, -2.12) on the dinghy. Turn about y to steer, about x to tilt the leg up |
+| fishing_boat | working deck at the middle, y = 0 | bow +z | Same lines as `Vessels.fishing_boat` (9 m by 3.2 m, keel 1.3 below the gunwale, freeboard 0.75). Wheelhouse at z 1.6, open at the back. `HelmWheel` is the small wheel, modelled flat round its hub at (0, 0.98, 1.95); the game tilts it back 0.55 rad and turns it about its own z |
+| stern_davit | the deck under the post | boom reaches +z (the game mounts it turned round over her stern) | Post 2.1 m, boom up to (0, 2.55, 1.75). `Tip` at (0, 2.35, 1.77) is where the hook hangs |
 | anchor | crown, y = 0 | arms along x | |
 | ships_wheel | foot of the stand | helmsman at +z | `Wheel` spins about its own z |
 | crane_hook | throat of the hook | | rope joins at y = 0.95 |
@@ -32,7 +36,7 @@ the pieces that move.
 | whale | belly, y = 0 | -z | `FinL` (-x), `FinR` (+x), `BrowL`, `BrowR`, `Tail`; show one of `MouthHappy` / `MouthGlum` |
 | barge_hull | barge origin | bow +z | hull, steel deck edge, tyres, rails, a blank name board across the stern (face centre (0, 1.31, -8.146), 6.96 x 0.6, leaning out 13.3 degrees) with the port painted under it. `BowRail` is separate so it can be hidden when the bow is extended |
 | barge_deck | centre of one panel, y = 0 is the deck plane | | 4.75 x 3.875 m of planks. Lay 2 across and 4 along: x = -2.375, 2.375 and z = -5.8125, -1.9375, 1.9375, 5.8125. Turn every other one 180 degrees |
-| barge_wheelhouse | middle of the deck under it, (-2.9, deck, -2.25) on the barge | bow +z | Walls 3.4 m across by 4.3 m long, starboard-stern corner cut off from (1.7, -0.45) to (0.05, -2.15) so the crane cab can swing past. Door to starboard, z 0.83 to 1.98 (1.15 m clear). `Curio00` to `Curio23` are empty spots on the shelves, +z out of the shelf, each at least 0.27 wide, 0.34 high and 0.26 deep. One corner cabinet, four rows of six from the top down; in each row the first two are to port, the third is on the diagonal corner and the last three are across the stern |
+| barge_wheelhouse | middle of the deck under it, (-2.9, deck, -2.25) on the barge | bow +z | Walls 3.4 m across by 4.3 m long, starboard-stern corner cut off from (1.7, -0.45) to (0.05, -2.15) so the crane cab can swing past. Door to starboard, z 0.83 to 1.98 (1.15 m clear). `Curio00` to `Curio08` are empty spots in one glass-fronted case hung on the stern wall (centre x -0.55), +z out of the case, each about 0.27 wide, 0.33 high and 0.26 deep: three rows of three from the top down, port to starboard. The port wall beside it is left clear for the sea chest |
 | barge_bow_5, barge_bow_9 | barge origin | bow +z | the 5 m and 9 m deck extensions, starting at z = 8, with hull, rails, lights and markings. Hide `BowRail` on the hull. Rail gap at x 1.5 to 4.5 for the ramp |
 | barge_bow_ramp | hinge, y = 0 | runs out along +z | 2.9 x 6.2 m, for the excavator |
 | barge_gangplank | hinge | runs out along +x | same 6.6 x 3.0 m as the ramp collider |

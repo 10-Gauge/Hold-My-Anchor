@@ -25,6 +25,19 @@ const BLACK := Color(0.12, 0.12, 0.13)
 static func dinghy() -> Node3D:
 	var n := Node3D.new()
 	n.name = "Dinghy"
+	var custom := Props.custom_model("dinghy")
+	if custom != null:
+		# the clinker-built model, with the outboard hung on its transom as a
+		# piece of its own so it can swing and tilt
+		n.add_child(custom)
+		var hung := Node3D.new()
+		hung.name = "Outboard"
+		hung.position = Vector3(0, 0.45, -2.12)
+		n.add_child(hung)
+		var ob := Props.custom_model("outboard")
+		if ob != null:
+			hung.add_child(ob)
+		return n
 	var hull := _hull(4.2, 1.8, 0.85, 0.42, HULL_GREEN, ANTIFOUL, 0.62)
 	n.add_child(hull)
 	# floorboards
@@ -121,6 +134,15 @@ static func ship_bell(height: float = 0.9) -> Node3D:
 static func fishing_boat() -> Node3D:
 	var n := Node3D.new()
 	n.name = "FishingBoat"
+	var custom := Props.custom_model("fishing_boat")
+	if custom != null:
+		# the finished model; its wheel is modelled flat round the hub and
+		# tilted back here, so the game can spin it about its own z
+		n.add_child(custom)
+		var hw := custom.find_child("HelmWheel", true, false) as Node3D
+		if hw != null:
+			hw.rotation.x = -0.55
+		return n
 	var length := 9.0
 	var beam := 3.2
 	n.add_child(_hull(length, beam, 1.3, 0.75, HULL_BLUE, ANTIFOUL, 0.7))
@@ -636,6 +658,10 @@ static func _trawler_house(at: Vector3) -> Node3D:
 static func cherry_picker() -> Node3D:
 	var n := Node3D.new()
 	n.name = "CherryPicker"
+	var custom := Props.custom_model("stern_davit")
+	if custom != null:
+		n.add_child(custom)
+		return n
 	var post_h := 2.1
 	var flange := Build.box_mesh(Vector3(0.6, 0.06, 0.6), STEEL)
 	flange.position = Vector3(0, 0.03, 0)
