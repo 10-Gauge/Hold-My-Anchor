@@ -683,9 +683,10 @@ func _physics_process(delta: float) -> void:
 			if Input.is_action_just_pressed("signal_%d" % (i + 1)):
 				show_signal.rpc(i)
 
-	if global_position.y < -20.0:
+	if global_position.y < -20.0 or _wandered_off():
 		global_position = world.spawn_point(peer_id)
 		velocity = Vector3.ZERO
+		world.hud.toast("Too far from the boat. Back aboard you go.")
 	_keep_above_ground()
 
 	_send_accum += delta
@@ -1109,6 +1110,18 @@ func _build_bubble() -> void:
 ## Something heavy (the whale, a swinging load) can shove a sailor through the
 ## thin skin of the dug mud. Anyone who ends up well under it is popped back
 ## up onto it.
+## Out past the edge of the place: nothing out there but bare seabed, so
+## anyone who gets that far is brought back to the boat.
+func _wandered_off() -> bool:
+	if world == null or world.sailing():
+		return false
+	# measured from the middle of the spot, not the boat: she may be moored
+	# anywhere on it
+	var here: Vector3 = world.scenery.world_root.global_transform.affine_inverse() * global_position
+	var limit := 480.0 if world.at_area() else 300.0
+	return Vector2(here.x, here.z).length() > limit
+
+
 func _keep_above_ground() -> void:
 	if world == null or world.sailing() or world.on_deck(global_position):
 		return

@@ -1996,6 +1996,9 @@ func build_site(id: int) -> void:
 	_site_root.name = "Site"
 	world_root.add_child(_site_root)
 	_rng.seed = 20261210 + id * 7919
+	# the far-off shores go where they belong round this spot straight away,
+	# not wait for the boat to move (the title screen never moves her)
+	_place_far_shores()
 	var info := Sites.get_site(id)
 	if _mud_mat != null:
 		# warm the mud up so the flats read as sunny, not grim
