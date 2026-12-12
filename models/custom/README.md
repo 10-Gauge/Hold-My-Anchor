@@ -16,9 +16,27 @@ the pieces that move.
 | trawler_wheelhouse | centre | bow windows -z | hollow; ships_wheel fits at (0, -0.75, -0.5), scale 0.9 |
 | rowboat | keel, y = 0 | bow +z | |
 | dinghy | floorboards at the middle, y = 0 | bow +z | Same lines as `Vessels.dinghy` (4.2 m by 1.8 m, keel at y -0.13, gunwale 0.42), so she sits on the water as the built one did. The bell on its post stands in the bow at (0, 0, 1.45); the outboard is a separate model |
-| outboard | the tilt pin in the transom clamp | bow +z (the tiller points forward, the prop aft) | Hangs at (0, 0.45, -2.12) on the dinghy. Turn about y to steer, about x to tilt the leg up |
+| dinghy_outboard | the tilt pin in the transom clamp | bow +z (the tiller points forward, the prop aft) | Hangs at (0, 0.45, -2.12) on the dinghy. Turn about y to steer, about x to tilt the leg up |
 | fishing_boat | working deck at the middle, y = 0 | bow +z | Same lines as `Vessels.fishing_boat` (9 m by 3.2 m, keel 1.3 below the gunwale, freeboard 0.75). Wheelhouse at z 1.6, open at the back. `HelmWheel` is the small wheel, modelled flat round its hub at (0, 0.98, 1.95); the game tilts it back 0.55 rad and turns it about its own z |
 | stern_davit | the deck under the post | boom reaches +z (the game mounts it turned round over her stern) | Post 2.1 m, boom up to (0, 2.55, 1.75). `Tip` at (0, 2.35, 1.77) is where the hook hangs |
+| trolley | centre of the salvage block | handle -z | Fits the salvage piece 0.6 by 1.0 by 0.95; castors touch y -0.5, the red handle at (0, 0.48, -0.47) |
+| bike | centre of the salvage block | front wheel +z | Fits 0.5 by 1.0 by 1.7; tyres touch y -0.5, axles at z -0.55 and 0.55 |
+| outboard | centre of the salvage block | tiller +z, powerhead up | The salvage motor: the dinghy's outboard after years on the seabed, scaled to 0.45 by 1.15 by 0.65 |
+| lobsterpot | centre of the salvage block | long side along x | Fits 0.9 by 0.5 by 0.6; base boards under y -0.22, the float on its rope above |
+| market_cart | ground under the middle of the bed | front +z, shafts -z | The fish market's barrow: bed top 0.73, wheels at x 0.76, z 0.2 (radius 0.44), awning 2.16 to 2.28 |
+| odd_jobs_board | ground between the posts | faces +z | Posts at x 1.05, board 2.0 by 1.2 centred at y 1.5, lamp hood over (0, 2.33, 0.25) where the game puts the glow |
+| marker_buoy_red / marker_buoy_green | the float's centre at the waterline | round | Float -0.55 to 1.72 (radius 0.9), lattice tower to the lantern at y 5.1, reflector mast to 5.95. Green for docks, red for the other spots; the game adds the glow, flag and name |
+| find_teapot, find_lantern, find_compass, find_watch, find_skull, find_bottle, find_tin, find_coins, find_duck, find_key, find_fishcrate | on the ground, y = 0 | as found | The same sizes the library models had: teapot 0.3 spout to handle, lantern 0.34 high, compass 0.12 across (lid open), watch 0.1 across lying face up, skull 0.2 long facing +z, bottle 0.3 lying along z, tin 0.13, coins 0.14, duck 0.17, key 0.17 lying along z, fish crate 0.6 by 0.26 by 0.42 |
+| barrel_blue, _red, _green, _grey | middle of the bottom | round | Oil drums 0.64 across, 0.9 high; `Props.barrel` takes the nearest paint |
+| step_stool | middle of the bottom | long side along x | Top at 0.42, 0.62 by 0.48; the game stretches it to the stool height it wants |
+| post | middle of the bottom | round | Mooring pile 2.0 high, radius 0.15; the game scales it to each post's height and radius |
+| rock_1, _2, _3 | middle of the bottom | any | About 1.3 across and 1.03 high; the game scales each to the rock size it rolled |
+| seaweed_1, _2, _3 | the holdfast, on the ground | any | Clumps about 0.6 high |
+| wreck_ribs | middle of the keel, on the ground | along z | An old wreck 12 m long; the game stretches it along z to the length it wants |
+| lighthouse | middle of the bottom | door +z | 14.9 m high, base 4.2 across; the lantern room glazing (radius 0.66, y 12.4 to 13.55) is where the game's glowing lamp sits |
+| house_cream, _grey, _tan, _white, _wood | middle of the bottom | front door +z, ridge along z | A cottage 6 wide, 5 to the eaves, 6 deep; `Props.house` takes the nearest wall colour and stretches it to the size asked for |
+| boat_shed | middle of the bottom | doors +z | Corrugated shed 14 by 7 by 10, used for `Props.house` from 12 m wide up |
+| gull | middle of the body | beak -z, wings spread along x | Moving pieces: `WingL` / `WingR` hinge at the shoulders (x 0.06), `OuterL` / `OuterR` at the wrists (x 0.33) inside them, `Tail` at z 0.2. `Props.gull` lifts the wings and tail to the top and names the hands `Outer`, as the flapping code expects |
 | anchor | crown, y = 0 | arms along x | |
 | ships_wheel | foot of the stand | helmsman at +z | `Wheel` spins about its own z |
 | crane_hook | throat of the hook | | rope joins at y = 0.95 |

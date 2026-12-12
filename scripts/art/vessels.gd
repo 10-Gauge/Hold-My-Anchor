@@ -34,7 +34,7 @@ static func dinghy() -> Node3D:
 		hung.name = "Outboard"
 		hung.position = Vector3(0, 0.45, -2.12)
 		n.add_child(hung)
-		var ob := Props.custom_model("outboard")
+		var ob := Props.custom_model("dinghy_outboard")
 		if ob != null:
 			hung.add_child(ob)
 		return n
@@ -773,6 +773,10 @@ static func fish_crate(full: bool = true) -> Node3D:
 static func market_cart() -> Node3D:
 	var n := Node3D.new()
 	n.name = "MarketCart"
+	var custom := Props.custom_model("market_cart")
+	if custom != null:
+		n.add_child(custom)
+		return n
 	var bed := Build.box_mesh(Vector3(1.3, 0.08, 2.0), WOOD)
 	bed.position = Vector3(0, 0.7, 0)
 	n.add_child(bed)
@@ -919,6 +923,15 @@ static func _barnacle_patch(rng: RandomNumberGenerator) -> ArrayMesh:
 static func odd_jobs_board() -> Node3D:
 	var n := Node3D.new()
 	n.name = "OddJobsBoard"
+	var custom := Props.custom_model("odd_jobs_board")
+	if custom != null:
+		# the model has the board, roof, title and cards; the lamp still glows
+		n.add_child(custom)
+		var glow := Build.sphere_mesh(0.045, Color(1.0, 0.92, 0.7), 8)
+		glow.material_override = Build.emissive(Color(1.0, 0.9, 0.6), 1.2)
+		glow.position = Vector3(0, 2.33, 0.25)
+		n.add_child(glow)
+		return n
 	for sx in [-1, 1]:
 		var post := Build.box_mesh(Vector3(0.14, 2.5, 0.14), WOOD_DARK)
 		post.position = Vector3(sx * 1.05, 1.25, 0)

@@ -13,6 +13,19 @@ const SEAWEED := Color(0.22, 0.36, 0.16)
 
 
 static func barrel(color: Color = Color(0.2, 0.42, 0.55)) -> Node3D:
+	# the finished drums come in four paints; take the nearest
+	var paints := {"blue": Color(0.2, 0.42, 0.55), "red": Color(0.6, 0.2, 0.15), "green": Color(0.3, 0.45, 0.25), "grey": Color(0.5, 0.45, 0.4)}
+	var best := "blue"
+	var gap := INF
+	for k: String in paints:
+		var c: Color = paints[k]
+		var d := Vector3(c.r - color.r, c.g - color.g, c.b - color.b).length()
+		if d < gap:
+			gap = d
+			best = k
+	var custom := custom_model("barrel_" + best)
+	if custom != null:
+		return custom
 	var n := Node3D.new()
 	var body := Build.cylinder_mesh(0.32, 0.9, color, 12)
 	body.position.y = 0.45
@@ -28,6 +41,11 @@ static func barrel(color: Color = Color(0.2, 0.42, 0.55)) -> Node3D:
 
 
 static func crate(size: float = 0.8, color: Color = WOOD) -> Node3D:
+	# one of the finished 0.8 m cargo crates, scaled to size
+	var custom := custom_model(["deck_crate_a", "deck_crate_b", "deck_crate_c"][int(size * 1000.0) % 3])
+	if custom != null:
+		custom.scale = Vector3.ONE * (size / 0.8)
+		return custom
 	var n := Node3D.new()
 	var body := Build.box_mesh(Vector3(size, size, size), color)
 	body.position.y = size * 0.5
@@ -48,6 +66,10 @@ static func crate(size: float = 0.8, color: Color = WOOD) -> Node3D:
 
 ## A battered wooden step stool, top at the given height, for the helmsman.
 static func step_stool(height: float = 0.42) -> Node3D:
+	var custom := custom_model("step_stool")
+	if custom != null:
+		custom.scale = Vector3(1.0, height / 0.42, 1.0)
+		return custom
 	var n := Node3D.new()
 	var top_t := 0.06
 	var top := Build.box_mesh(Vector3(0.62, top_t, 0.48), WOOD)
@@ -100,6 +122,10 @@ static func rope_coil() -> Node3D:
 
 
 static func bucket() -> Node3D:
+	var custom := custom_model("deck_bucket")
+	if custom != null:
+		custom.scale = Vector3.ONE * 0.84
+		return custom
 	var n := Node3D.new()
 	var b := Build.cylinder_mesh(0.16, 0.32, Color(0.35, 0.45, 0.5), 10, 0.2)
 	b.position.y = 0.16
@@ -154,22 +180,44 @@ static func rock(size: Vector3, color: Color, rng: RandomNumberGenerator) -> Nod
 	m.rotation = Vector3(PI / 2 + rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))
 	m.position.y = size.y * 0.15
 	n.add_child(m)
+	# the finished rocks: the dice above are still thrown so everything placed
+	# after a rock lands where it always did
+	var custom := custom_model("rock_%d" % (sides % 3 + 1))
+	if custom != null:
+		custom.scale = Vector3(size.x / 1.3, size.y / 1.03, size.z / 1.3)
+		custom.rotation.y = m.rotation.y
+		m.queue_free()
+		return custom
 	return n
 
 
 static func seaweed_clump(rng: RandomNumberGenerator) -> Node3D:
 	var n := Node3D.new()
 	n.set_meta("soft", true)
-	for i in rng.randi_range(3, 6):
+	var blades := rng.randi_range(3, 6)
+	var tallest := 0.0
+	for i in blades:
 		var h := rng.randf_range(0.25, 0.7)
+		tallest = maxf(tallest, h)
 		var blade := Build.box_mesh(Vector3(0.06, h, 0.02), SEAWEED.lightened(rng.randf() * 0.2))
 		blade.position = Vector3(rng.randf_range(-0.2, 0.2), h * 0.4, rng.randf_range(-0.2, 0.2))
 		blade.rotation = Vector3(rng.randf_range(-0.6, 0.6), rng.randf() * TAU, rng.randf_range(-0.6, 0.6))
 		n.add_child(blade)
+	var custom := custom_model("seaweed_%d" % (blades % 3 + 1))
+	if custom != null:
+		for c in n.get_children():
+			c.queue_free()
+		custom.scale = Vector3.ONE * clampf(tallest / 0.6, 0.6, 1.3)
+		custom.rotation.y = tallest * 17.0
+		n.add_child(custom)
 	return n
 
 
 static func post(height: float, radius: float = 0.15, color: Color = WOOD_DARK) -> Node3D:
+	var custom := custom_model("post")
+	if custom != null:
+		custom.scale = Vector3(radius / 0.15, height / 2.0, radius / 0.15)
+		return custom
 	var n := Node3D.new()
 	var p := Build.cylinder_mesh(radius, height, color, 8)
 	p.position.y = height * 0.5
@@ -218,6 +266,14 @@ static func wreck_ribs(length: float, rng: RandomNumberGenerator) -> Node3D:
 	var keel := Build.box_mesh(Vector3(0.35, 0.3, length), WOOD_DARK.darkened(0.3))
 	keel.position.y = 0.1
 	n.add_child(keel)
+	# the finished wreck (the dice above are still thrown, so what comes after
+	# lands where it did)
+	var custom := custom_model("wreck_ribs")
+	if custom != null:
+		for c in n.get_children():
+			c.queue_free()
+		custom.scale = Vector3(1.0, 1.0, length / 12.0)
+		n.add_child(custom)
 	return n
 
 
@@ -249,6 +305,24 @@ static func anchor() -> Node3D:
 
 ## Seaside cottage with a pitched roof.
 static func house(w: float, h: float, d: float, wall: Color, roof: Color) -> Node3D:
+	# the finished cottage in the nearest wall colour, stretched to size; the
+	# big ones are the boat shed
+	var pick := "boat_shed"
+	var base := Vector3(14.0, 7.0, 10.0)
+	if w < 12.0:
+		base = Vector3(6.0, 5.0, 6.0)
+		var walls := {"cream": Color(0.85, 0.8, 0.7), "grey": Color(0.7, 0.72, 0.7), "tan": Color(0.8, 0.7, 0.6), "white": Color(0.88, 0.86, 0.8), "wood": Color(0.55, 0.42, 0.3)}
+		var gap := INF
+		for k: String in walls:
+			var c: Color = walls[k]
+			var dd := Vector3(c.r - wall.r, c.g - wall.g, c.b - wall.b).length()
+			if dd < gap:
+				gap = dd
+				pick = "house_" + k
+	var custom := custom_model(pick)
+	if custom != null:
+		custom.scale = Vector3(w / base.x, h / base.y, d / base.z)
+		return custom
 	var n := Node3D.new()
 	var body := Build.box_mesh(Vector3(w, h, d), wall)
 	body.position.y = h * 0.5
@@ -303,10 +377,21 @@ static func lighthouse() -> Node3D:
 	light.omni_range = 18.0
 	light.position.y = 12.8
 	n.add_child(light)
+	# the finished tower keeps the glowing lamp and its light
+	var custom := custom_model("lighthouse")
+	if custom != null:
+		for c in n.get_children():
+			if c != lamp and c != light:
+				(c as Node3D).visible = false
+		lamp.scale = Vector3(0.95, 0.9, 0.95)
+		n.add_child(custom)
 	return n
 
 
 static func gull() -> Node3D:
+	var custom := custom_model("gull")
+	if custom != null:
+		return _gull_rigged(custom)
 	var n := Node3D.new()
 	var body := Build.capsule_mesh(0.09, 0.4, WHITE_PAINT)
 	body.rotation.x = PI / 2
@@ -341,6 +426,32 @@ static func gull() -> Node3D:
 		var foot := Build.box_mesh(Vector3(0.025, 0.02, 0.07), Color(0.95, 0.65, 0.2))
 		foot.position = Vector3(sx * 0.035, -0.08, 0.14)
 		n.add_child(foot)
+	return n
+
+
+## The finished gull with its moving parts lifted up to the top, where the
+## flapping code looks for them: WingL and WingR, each with an Outer hand,
+## and the Tail.
+static func _gull_rigged(custom: Node3D) -> Node3D:
+	var n := Node3D.new()
+	n.add_child(custom)
+	for nm: String in ["WingL", "WingR", "Tail"]:
+		var part := custom.find_child(nm, true, false) as Node3D
+		if part == null:
+			continue
+		var to_top := Transform3D.IDENTITY
+		var up := part.get_parent()
+		while up != null and up != n:
+			if up is Node3D:
+				to_top = (up as Node3D).transform * to_top
+			up = up.get_parent()
+		part.get_parent().remove_child(part)
+		part.transform = to_top * part.transform
+		n.add_child(part)
+	for side: String in ["L", "R"]:
+		var hand := n.get_node_or_null("Wing%s/Outer%s" % [side, side])
+		if hand != null:
+			hand.name = "Outer"
 	return n
 
 

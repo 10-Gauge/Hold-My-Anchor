@@ -2363,6 +2363,16 @@ func _build_marks() -> void:
 		lamp.material_override = Build.emissive(Color(1.0, 0.9, 0.5) if not dock else Color(0.5, 1.0, 0.6), 3.0)
 		lamp.position.y = 5.2
 		m.add_child(lamp)
+		# the finished buoy replaces the float, bands and cage; the glow, the
+		# flag and the name stay
+		var custom := Props.custom_model("marker_buoy_green" if dock else "marker_buoy_red")
+		if custom != null:
+			for c in m.get_children():
+				if c != lamp:
+					(c as Node3D).visible = false
+			m.add_child(custom)
+			lamp.scale = Vector3.ONE * 0.45
+			lamp.position.y = 5.11
 		var flag := Build.box_mesh(Vector3(0.03, 0.6, 0.9), col.lightened(0.15))
 		flag.position = Vector3(0, 5.9, 0.45)
 		m.add_child(flag)
