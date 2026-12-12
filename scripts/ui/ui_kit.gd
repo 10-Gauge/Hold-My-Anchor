@@ -291,6 +291,14 @@ static func make_theme() -> Theme:
 	var grab := StyleBoxFlat.new()
 	grab.bg_color = Color(0.85, 0.62, 0.2, 0.85)
 	grab.set_corner_radius_all(4)
+	# flat boxes have no size of their own: without margins the bar came out
+	# zero wide and long lists gave no sign they scroll
+	scroll.content_margin_left = 4.0
+	scroll.content_margin_right = 4.0
+	grab.content_margin_left = 4.0
+	grab.content_margin_right = 4.0
+	grab.content_margin_top = 10.0
+	grab.content_margin_bottom = 10.0
 	t.set_stylebox("scroll", "VScrollBar", scroll)
 	t.set_stylebox("grabber", "VScrollBar", grab)
 	t.set_stylebox("grabber_highlight", "VScrollBar", grab)
