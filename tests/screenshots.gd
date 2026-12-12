@@ -1089,21 +1089,23 @@ func _finds_sheet() -> void:
 ## The islands and dive spots: from the air, from the deck, ashore and under
 ## the water. `only` picks one spot by id ("" for all of them).
 const SEA_SHOTS := {
-	7: [["air", Vector3(-50, 70, -95), Vector3(100, 2, 40)], ["deck", Vector3(-1.5, 4.2, -7), Vector3(60, 4, 25)],
+	7: [["jetty_walk", Vector3(14, 3.4, 0.5), Vector3(50, 3.0, 0.5)], ["jetty_side", Vector3(30, 1.2, -9), Vector3(30, 1.5, 0)], ["air", Vector3(-50, 70, -95), Vector3(100, 2, 40)], ["deck", Vector3(-1.5, 4.2, -7), Vector3(60, 4, 25)],
 		["oasis", Vector3(78, 11, 14), Vector3(106, 3, 44)], ["beach", Vector3(34, 3.0, -16), Vector3(70, 3.5, 25)],
 		["shallows", Vector3(20, -0.6, -18), Vector3(40, -2.2, 10)]],
 	8: [["air", Vector3(-30, 60, -60), Vector3(150, 30, 40)], ["deck", Vector3(-1.5, 4.2, -7), Vector3(80, 20, 30)],
 		["village", Vector3(42, 7, -4), Vector3(88, 8, 30)], ["stair", Vector3(84, 8, 4), Vector3(116, 26, 36)],
 		["crater", Vector3(150, 105, -10), Vector3(190, 66, 40)]],
-	9: [["air", Vector3(-70, 70, -90), Vector3(118, 8, 34)], ["deck", Vector3(-1.5, 4.2, -7), Vector3(60, 8, 20)],
+	9: [["jetty_walk", Vector3(14, 3.4, 0.5), Vector3(50, 3.0, 0.5)], ["jetty_side", Vector3(30, 1.2, -9), Vector3(30, 1.5, 0)], ["air", Vector3(-70, 70, -90), Vector3(118, 8, 34)], ["deck", Vector3(-1.5, 4.2, -7), Vector3(60, 8, 20)],
 		["store", Vector3(36, 4.2, -6), Vector3(54, 4, 9)], ["bunker", Vector3(108, 22, 26), Vector3(132, 18, 40)],
 		["store_inside", Vector3(54, 4.4, 9), Vector3(60, 3.6, 9)]],
 	10: [["from_deck", Vector3(-1.5, 4.2, -7), Vector3(4, -8, 52)], ["dive", Vector3(-6, -6, 26), Vector3(4, -12, 52)],
 		["hull_hole", Vector3(14, -12, 34), Vector3(16, -14, 50)], ["hold", Vector3(0, 0, 0), Vector3(0, 0, 0)],
+		["ship_deck", Vector3(-10, 9.7, -2), Vector3(10, 9.0, 1)],
+		["ship_tween", Vector3(4, 6.1, 0), Vector3(16, 5.6, 0)], ["ship_bridge", Vector3(-15, 15.3, 0), Vector3(-5, 14, 0)],
 		["bridge", Vector3(-30, -3, 40), Vector3(-12, -5, 46)]],
-	11: [["rim", Vector3(-4, -7, 22), Vector3(6, -24, 52)], ["down", Vector3(10, -24, 46), Vector3(40, -44, 54)],
+	11: [["trawler", Vector3.ZERO, Vector3.ZERO], ["rim", Vector3(-4, -7, 22), Vector3(6, -24, 52)], ["down", Vector3(10, -24, 46), Vector3(40, -44, 54)],
 		["floor", Vector3(30, -40, 50), Vector3(70, -42, 56)], ["air", Vector3(-30, 40, -40), Vector3(20, -30, 52)]],
-	12: [["from_deck", Vector3(-1.5, 4.2, -7), Vector3(0, -3, 50)], ["reef", Vector3(4, -2.2, 30), Vector3(6, -4.5, 70)],
+	12: [["galleon_close", Vector3(-19, -10, 114), Vector3(-30, -12, 124)], ["galleon_deck", Vector3(-34, -8.5, 119), Vector3(-26, -11, 128)], ["from_deck", Vector3(-1.5, 4.2, -7), Vector3(0, -3, 50)], ["reef", Vector3(4, -2.2, 30), Vector3(6, -4.5, 70)],
 		["coral", Vector3(-20, -3.0, 60), Vector3(-6, -4.5, 80)], ["galleon", Vector3(-8, -8, 108), Vector3(-30, -13, 124)],
 		["dropoff", Vector3(20, -10, 130), Vector3(20, -22, 165)]],
 }
@@ -1264,6 +1266,16 @@ func _sea_only(only: String) -> void:
 			if id == 10 and sh[0] == "hold":
 				at = SeaAreas.ship_to_site(Vector3(13.0, 3.0, -2.5))
 				look = SeaAreas.ship_to_site(Vector3(20.0, 2.0, 2.0))
+			elif id == 10 and sh[0].begins_with("ship_"):
+				# given in the Calloway's own space (x along her, y up from the keel)
+				at = SeaAreas.ship_to_site(at)
+				look = SeaAreas.ship_to_site(look)
+			elif id == 11 and sh[0] == "trawler":
+				var tx := -96.0
+				var tz := SeaAreas.trench_line(tx) - 30.0
+				var ty := SeaAreas.height(id, tx, tz) + 1.2
+				look = Vector3(tx, ty + 1.5, tz)
+				at = look + Vector3(9.0, 3.5, 8.0)
 			cam.global_position = at
 			cam.look_at(look, Vector3.UP)
 			await _wait(0.8)
