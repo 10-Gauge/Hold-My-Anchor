@@ -59,6 +59,9 @@ func _run() -> void:
 	if "--city" in OS.get_cmdline_user_args():
 		await _city_only()
 		return
+	if "--crew" in OS.get_cmdline_user_args():
+		await _crew_only()
+		return
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--sea"):
 			await _sea_only(arg.trim_prefix("--sea").trim_prefix("="))
@@ -786,6 +789,57 @@ func _edge_buoys_shot(world: Node) -> void:
 
 
 ## Just the walkaround, at low tide with the dig site staged.
+## Just the crew: all of them lined up on deck in their own hats, then each
+## face up close, for checking the sailor models quickly.
+func _crew_only() -> void:
+	main.call("_start_host")
+	await _wait(2.0)
+	var world: Node = main.get("world")
+	if world == null:
+		print("screenshot: world never started")
+		get_tree().quit(1)
+		return
+	var me = world.local_player()
+	if me != null:
+		me.visible = false
+	var row := []
+	for k in Crew.count():
+		var p = PlayerScript.new()
+		p.name = "LineUp%d" % k
+		p.peer_id = 910 + k * 3
+		p.display_name = Crew.display(k)
+		p.character = k
+		p.world = world
+		p.set_multiplayer_authority(910 + k * 3)
+		p.position = Vector3(-5.8 + k * 0.95, 2.0, 3.0)
+		world.players_root.add_child(p)
+		row.append(p)
+	var cam := Camera3D.new()
+	cam.fov = 50
+	world.add_child(cam)
+	cam.make_current()
+	cam.global_position = Vector3(-2.5, 3.45, -2.4)
+	cam.look_at(Vector3(-2.5, 2.95, 3.0), Vector3.UP)
+	await _wait(2.0)
+	await _capture("crew_front")
+	cam.global_position = Vector3(0.9, 3.2, -0.6)
+	cam.look_at(Vector3(-3.1, 2.9, 3.0), Vector3.UP)
+	await _wait(0.6)
+	await _capture("crew_side")
+	cam.global_position = Vector3(-2.5, 3.4, 6.6)
+	cam.look_at(Vector3(-2.5, 2.85, 3.0), Vector3.UP)
+	await _wait(0.6)
+	await _capture("crew_back")
+	cam.fov = 30
+	for k in row.size():
+		var at: Vector3 = row[k].global_position + Vector3(0.0, 1.25, 0.0)
+		cam.global_position = at + Vector3(0.35, 0.1, -1.9)
+		cam.look_at(at, Vector3.UP)
+		await _wait(0.4)
+		await _capture("crew_face_%d" % k)
+	get_tree().quit(0)
+
+
 func _walk_only() -> void:
 	main.call("_start_host")
 	await _wait(2.0)

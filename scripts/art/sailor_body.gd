@@ -12,6 +12,18 @@ const OWN_HAT := {"pete": 4, "mags": 3, "bill": 4, "sue": 1, "gus": 1, "ned": 0,
 const HATS := ["beanie", "captain", "souwester", "bandana", "bowler", "cone", "bucket", "tricorn", "bicorne", "diving", "bandmaster"]
 ## Height of each hat above the brow, for anything that lands on it.
 const HAT_TOPS := [0.108, 0.082, 0.1, 0.087, 0.114, 0.465, 0.178, 0.095, 0.14, 0.205, 0.17]
+## Hats that would perch above the crown get pushed down onto it, and ones
+## whose peak would hide the eyes get lifted a little.
+const HAT_DROP := {4: 0.045, 1: -0.03, 3: -0.02}
+## How far the lids swing shut on a blink (radians).
+const LID_UP := 1.75
+const LID_LOW := 0.45
+## The surface each of the model's colours gets, by material name. Anything
+## not listed is plain.
+const SURFACES := {"knit": Build.Pattern.FABRIC, "knit_stripes": Build.Pattern.STRIPES, "cloth": Build.Pattern.FABRIC,
+	"wood": Build.Pattern.WOOD, "leather": Build.Pattern.FABRIC}
+## Small bits of the face that look better without an ink line round them.
+const NO_INK := ["glint", "pupil", "mouth", "teeth", "lips", "blush", "lens"]
 ## Turn off to fall back to the built sailors.
 const ENABLED := true
 const SHOVEL_SCALE := 0.9
@@ -86,7 +98,7 @@ func _dress(look: Dictionary, first_person: bool) -> void:
 		var p := _skel.get_bone_parent(i)
 		_parent_inv[n] = (_skel.get_bone_global_rest(p).basis.inverse() if p >= 0 else Basis.IDENTITY)
 
-	_soften_cloth()
+	_paint()
 
 	var face := int(look.get("face", 0))
 	_show("Patch", face == 1 or (who == "ned" and face != 2))
@@ -104,6 +116,7 @@ func _dress(look: Dictionary, first_person: bool) -> void:
 			# brass doesn't stretch to fit
 			var k := _hat_mount.transform.basis.get_scale()
 			hat.scale = Vector3.ONE * maxf(k.x, k.z) * 1.04 / k
+		hat.position.y -= HAT_DROP.get(_hat, 0.0)
 		_hat_mount.add_child(hat)
 	var pet := int(look.get("pet", 0))
 	if pet == 1 or pet == 2:
@@ -113,7 +126,7 @@ func _dress(look: Dictionary, first_person: bool) -> void:
 	elif pet == 3:
 		var crab := Props.custom_model("pet_crab")
 		if crab != null:
-			crab.position.y = HAT_TOPS[_hat] - 0.004
+			crab.position.y = HAT_TOPS[_hat] - HAT_DROP.get(_hat, 0.0) - 0.004
 			_hat_mount.add_child(crab)
 
 	_grip_r = _mount_on_bone("GripR", "HandR")
@@ -199,7 +212,7 @@ func _mount_on_bone(mount: String, _bone_name: String) -> Transform3D:
 ## Somewhere to stick things that land on the hat.
 func hat_top() -> Node3D:
 	var n := Node3D.new()
-	n.position.y = HAT_TOPS[_hat]
+	n.position.y = HAT_TOPS[_hat] - HAT_DROP.get(_hat, 0.0)
 	_hat_mount.add_child(n)
 	return n
 
@@ -428,27 +441,35 @@ func _face(m: SailorModel, delta: float) -> void:
 	_lid = lerpf(_lid, 1.0 if m._blink_t < 0.12 else 0.0, 1.0 - exp(-40.0 * delta))
 	for s in ["L", "R"]:
 		_turn("Eye" + s, look)
-		_turn("LidUp" + s, Basis(Vector3.RIGHT, -0.5 * _lid + m._pupil_off.y * 0.08))
-		_turn("LidLow" + s, Basis(Vector3.RIGHT, 0.12 * _lid))
+		_turn("LidUp" + s, Basis(Vector3.RIGHT, -LID_UP * _lid + m._pupil_off.y * 0.08))
+		_turn("LidLow" + s, Basis(Vector3.RIGHT, LID_LOW * _lid))
 
 
-## The baked cloth bumps turn into a speckle at any distance; flat-shaded
-## fabric reads much better on these chunky lads. Shared materials are only
-## touched once.
-static var _softened := {}
+## The model only carries flat colours; each one gets the same cel shading and
+## ink outline as the rest of the cartoon, with a surface picked by its name.
+static var _painted := {}
 
-func _soften_cloth() -> void:
+func _paint() -> void:
 	for m in find_children("*", "MeshInstance3D", true, false):
 		var mi := m as MeshInstance3D
 		if mi.mesh == null:
 			continue
 		for s in mi.mesh.get_surface_count():
-			var mat := mi.mesh.surface_get_material(s) as StandardMaterial3D
-			if mat == null or _softened.has(mat):
+			var src := mi.mesh.surface_get_material(s) as StandardMaterial3D
+			if src == null:
 				continue
-			_softened[mat] = true
-			if mat.normal_enabled:
-				mat.normal_enabled = false
-				mat.normal_texture = null
-			if mat.albedo_texture != null:
-				mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			if not _painted.has(src):
+				_painted[src] = _cartoon(src)
+			mi.set_surface_override_material(s, _painted[src])
+
+
+static func _cartoon(src: StandardMaterial3D) -> Material:
+	var key := src.resource_name.get_slice(".", 0)
+	var c := src.albedo_color
+	if key == "lens":
+		c.a = 0.3
+	var m := Build.cel(Build.mat(c, src.roughness, src.metallic, SURFACES.get(key, Build.Pattern.PLAIN)))
+	if key in NO_INK and m is ShaderMaterial:
+		m = m.duplicate()
+		m.next_pass = null
+	return m
