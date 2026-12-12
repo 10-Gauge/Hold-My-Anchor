@@ -63,6 +63,10 @@ func _ready() -> void:
 	crane.yaw = atan2(-flat.x, -flat.z)
 	crane.boom_length = clampf(flat.length(), 4.0, 12.0)
 	crane.attached = car
+	# keep the crane where it's set even if a network session is still
+	# winding down (a client's crane chases the host's last numbers)
+	crane.set("_net_yaw", crane.yaw)
+	crane.set("_net_boom", crane.boom_length)
 	_hang_hook()
 
 	var crew := [
@@ -95,7 +99,28 @@ func _place_car(lift: float) -> void:
 	_car.global_transform = Transform3D(Basis(Vector3.UP, 0.5) * Basis(Vector3.RIGHT, 0.04), CAR_REST + Vector3(0, lift, 0))
 
 
+## Once she's down: the slings come off and the hook goes up clear of her,
+## hanging straight down from the boom tip.
+var _unhooked := false
+
+
+func _unhook() -> void:
+	if _unhooked:
+		return
+	_unhooked = true
+	_car.rigged = []
+	_car.refresh_visuals()
+	_crane.attached = null
+	_crane.call("_apply_turret")
+	var tip: Vector3 = _crane.tip_global()
+	var drop := clampf(tip.y - (_car.global_position.y + 2.4), 1.0, 6.0)
+	_crane.set("rope_length", drop)
+	_crane.hook.global_position = tip - Vector3(0, drop, 0)
+
+
 func _hang_hook() -> void:
+	if _unhooked:
+		return
 	_crane.call("_apply_turret")
 	var ring: Vector3 = _car.hook_position_global()
 	_crane.set("rope_length", _crane.tip_global().y - ring.y)
@@ -104,6 +129,12 @@ func _hang_hook() -> void:
 
 ## The opening shot. Any key or click skips to the menu.
 func play_intro() -> void:
+	# back on the hook for the drop
+	if _unhooked:
+		_unhooked = false
+		_car.rigged = [0, 1, 2, 3]
+		_car.refresh_visuals()
+		_crane.attached = _car
 	_intro = 0.0
 	_landed = false
 	_menu_sent = false
@@ -170,6 +201,7 @@ func _process(delta: float) -> void:
 	if _intro >= 0.0:
 		_run_intro(delta)
 		return
+	_unhook()
 	_t += delta
 	_cam.position = _orbit_pos(_t)
 	_cam.look_at(ORBIT_LOOK, Vector3.UP)
@@ -198,6 +230,8 @@ func _run_intro(delta: float) -> void:
 			Sfx.play("clunk", CAR_REST + Vector3(0, 1, 0), -2.0)
 			for p in _crew:
 				get_tree().create_timer(randf_range(0.15, 0.5)).timeout.connect(p.cheer)
+	elif t >= LAND_AT + 1.4:
+		_unhook()
 
 	var pos: Vector3
 	var look: Vector3
