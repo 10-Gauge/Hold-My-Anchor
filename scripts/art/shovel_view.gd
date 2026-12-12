@@ -20,16 +20,17 @@ const GRIP_R := 1.1
 
 ## Keys through one swing: [time, blade tip (or "aim" / "pry"), where the
 ## top hand is, roll of the blade]. Camera space: x right, y up, -z ahead.
-## The top hand stays down by the hip so the arms never come up in your face.
+## The handle runs across the body to the right hip, so the lower hand closes
+## round it crosswise with the forearm coming in from the side, not along it.
 const KEYS := [
-	[0.0, Vector3(0.45, -0.36, -1.05), Vector3(0.32, -0.52, -0.1), 0.0],
-	[0.18, Vector3(0.3, -0.12, -1.0), Vector3(0.26, -0.48, -0.12), -0.1],
-	[0.3, "aim", Vector3(0.2, -0.5, -0.28), 0.0],
-	[0.44, "pry", Vector3(0.22, -0.78, -0.18), 0.05],
-	[0.6, Vector3(0.12, -0.32, -0.98), Vector3(0.2, -0.64, -0.1), 0.1],
-	[0.72, Vector3(-0.45, -0.18, -0.85), Vector3(0.06, -0.56, -0.14), 1.1],
-	[0.82, Vector3(-0.08, -0.45, -1.0), Vector3(0.2, -0.6, -0.1), 0.5],
-	[1.0, Vector3(0.45, -0.36, -1.05), Vector3(0.32, -0.52, -0.1), 0.0],
+	[0.0, Vector3(0.12, -0.5, -1.0), Vector3(0.34, -0.72, 0.05), 0.0],
+	[0.18, Vector3(0.05, -0.12, -0.95), Vector3(0.3, -0.8, -0.05), -0.1],
+	[0.3, "aim", Vector3(0.3, -0.78, -0.15), 0.0],
+	[0.44, "pry", Vector3(0.3, -0.95, -0.12), 0.05],
+	[0.6, Vector3(-0.16, -0.03, -1.09), Vector3(0.23, -0.53, -0.19), 0.1],
+	[0.72, Vector3(-0.45, -0.1, -0.85), Vector3(0.2, -0.6, -0.1), 1.1],
+	[0.82, Vector3(-0.05, -0.4, -1.0), Vector3(0.3, -0.7, -0.05), 0.5],
+	[1.0, Vector3(0.12, -0.5, -1.0), Vector3(0.34, -0.72, 0.05), 0.0],
 ]
 
 ## radius and place of each lump in the clod on the blade
@@ -307,8 +308,8 @@ func _pose(p: Array) -> void:
 	var right := up.cross(back).normalized()
 	var b := Basis(right, up, back) * Basis(Vector3.UP, float(p[2]))
 	_spade.transform = Transform3D(b, tip)
-	# arms run from the hands back to the shoulders, just out of view
-	var shoulders := [Vector3(-0.3, -0.55, 0.2), Vector3(0.32, -0.6, 0.25)]
+	# arms run from the hands back to the shoulders, where a body's are
+	var shoulders := [Vector3(-0.2, -0.28, 0.0), Vector3(0.2, -0.3, 0.05)]
 	for i in _hands.size():
 		var hand_at := _spade.transform * _hands[i].position
 		var sh: Vector3 = shoulders[i]

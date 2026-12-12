@@ -22,6 +22,8 @@ var sun: DirectionalLight3D
 var show_names := true
 ## the spot marked on the chart: the only one whose name hangs over the sea
 var marked := -1
+## cut the sea out under the hull (see the water shader's hull_box)
+var hull_mask := true
 var environment: Environment
 var _gulls: Array[Node3D] = []
 var _flags: Array[Node3D] = []
@@ -1429,6 +1431,70 @@ func _build_deck_clutter(barge: Node3D) -> void:
 
 # --- Harbour and town ---------------------------------------------------------------
 
+## A bank sloping from the land's edge (z = `edge`, 3.4 up) down under the
+## sea, between x0 and x1: sand with a ragged crest and rocks along its foot.
+func _shore_bank(parent: Node3D, x0: float, x1: float, edge: float, _unused: bool) -> void:
+	var pts: Array = []
+	var n := maxi(2, int((x1 - x0) / 3.0))
+	for i in n + 1:
+		var x := lerpf(x0, x1, float(i) / n)
+		var run := 14.0 + _rng.randf_range(-3.0, 3.0)
+		pts.append([Vector3(x, 3.45, edge + 1.5), Vector3(x, 3.2 + _rng.randf_range(-0.15, 0.1), edge - 0.6),
+			Vector3(x, 1.0 + _rng.randf_range(-0.3, 0.3), edge - run * 0.55), Vector3(x, -1.8, edge - run)])
+	_bank_mesh(parent, pts)
+	var stone := AreaArt.rock_material("stone", Color(0.72, 0.7, 0.66))
+	for i in int((x1 - x0) / 2.2):
+		var x := _rng.randf_range(x0, x1)
+		var z := edge - _rng.randf_range(4.0, 15.0)
+		var big := _rng.randf_range(0.9, 2.6)
+		AreaArt.boulder(parent, Vector3(x, lerpf(2.6, -0.8, (edge - z) / 15.0), z), Vector3(big * 1.3, big * 0.8, big), _rng.randi(), stone)
+
+
+## The same bank down one end of the land (x = `x`, from z0 to z1), facing
+## `side` (-1 west, +1 east).
+func _shore_bank_end(parent: Node3D, x: float, z0: float, z1: float, side: float) -> void:
+	var pts: Array = []
+	var n := maxi(2, int((z1 - z0) / 3.0))
+	for i in n + 1:
+		var z := lerpf(z0, z1, float(i) / n)
+		var run := 14.0 + _rng.randf_range(-3.0, 3.0)
+		pts.append([Vector3(x - side * 1.5, 3.45, z), Vector3(x + side * 0.6, 3.2, z),
+			Vector3(x + side * run * 0.55, 1.0 + _rng.randf_range(-0.3, 0.3), z), Vector3(x + side * run, -1.8, z)])
+	_bank_mesh(parent, pts)
+
+
+func _bank_mesh(parent: Node3D, pts: Array) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in pts.size() - 1:
+		var a: Array = pts[i]
+		var b: Array = pts[i + 1]
+		for k in 3:
+			var p0: Vector3 = a[k]
+			var p1: Vector3 = b[k]
+			var p2: Vector3 = b[k + 1]
+			var p3: Vector3 = a[k + 1]
+			for tri: Array in [[p0, p1, p2], [p0, p2, p3]]:
+				var v0: Vector3 = tri[0]
+				var v1: Vector3 = tri[1]
+				var v2: Vector3 = tri[2]
+				# front faces wind clockwise: lay each one facing up
+				var n := (v2 - v0).cross(v1 - v0)
+				if n.y < 0.0:
+					var swap := v1
+					v1 = v2
+					v2 = swap
+					n = -n
+				st.set_normal(n.normalized())
+				st.add_vertex(v0)
+				st.add_vertex(v1)
+				st.add_vertex(v2)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = AreaArt.tex_mat("sand", Color(0.9, 0.82, 0.66), 0.3)
+	parent.add_child(mi)
+
+
 func _build_harbour() -> void:
 	var town := Node3D.new()
 	town.name = "Harbour"
@@ -1449,6 +1515,12 @@ func _build_harbour() -> void:
 	var land := Build.box_mesh(Vector3(260, 3.4, 90), Color(0.45, 0.5, 0.3))
 	land.position = Vector3(-15, 1.7, 125)
 	town.add_child(land)
+	# either side of the quay wall the land runs down to the sea as a rough
+	# bank of sand and tumbled rock, not a cliff of turf
+	_shore_bank(town, -145.0, -88.0, 80.0, false)
+	_shore_bank(town, 58.0, 115.0, 80.0, false)
+	_shore_bank_end(town, -145.0, 80.0, 170.0, -1.0)
+	_shore_bank_end(town, 115.0, 80.0, 170.0, 1.0)
 
 	# row of houses along the waterfront, then a higher row up the hill
 	var houses := ["A", "B", "C", "D", "E", "F", "G", "H"]
@@ -2121,9 +2193,13 @@ func set_boat(pos: Vector2, yaw: float, speed: float, _sailing: bool = false, wa
 		sun.basis = rock.basis * Basis(Vector3.UP, -yaw) * _sun_basis
 	if environment != null:
 		environment.sky_rotation = rock.basis.get_euler()
+	# the barge's box hull keeps the sea off her deck; a small boat's pointed
+	# bow doesn't fit a box, so no mask for those
+	var hull := hull_box() if hull_mask else Vector3.ZERO
 	for m in water_mats:
 		m.set_shader_parameter("sea_offset", pos)
 		m.set_shader_parameter("sea_yaw", yaw)
+		m.set_shader_parameter("hull_box", hull)
 	_update_wake(delta, pos, yaw, speed, water_y)
 	_update_trail(delta, pos, yaw, absf(speed), inv, water_y)
 	_update_flotsam(delta, pos, inv, water_y)

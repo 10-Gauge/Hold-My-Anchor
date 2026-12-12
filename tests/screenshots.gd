@@ -1077,6 +1077,17 @@ func _sea_only(only: String) -> void:
 	cam.far = 3000.0
 	world.add_child(cam)
 	cam.make_current()
+	if only == "harbour":
+		world._arrive_at(0)
+		await _wait(3.0)
+		var lift: float = world.scenery.world_root.global_position.y
+		for sh in [["east", Vector3(120, 6, 30), Vector3(80, 2, 80)], ["west", Vector3(-150, 6, 30), Vector3(-110, 2, 80)]]:
+			cam.global_position = world.scenery.world_root.global_transform * (sh[1] as Vector3)
+			cam.look_at(world.scenery.world_root.global_transform * (sh[2] as Vector3), Vector3.UP)
+			await _wait(0.8)
+			await _capture("harbour_%s" % sh[0])
+		get_tree().quit(0)
+		return
 	if only == "dock":
 		await _dock_start(world, cam)
 		get_tree().quit(0)

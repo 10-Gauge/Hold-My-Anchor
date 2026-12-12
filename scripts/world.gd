@@ -5952,6 +5952,7 @@ var vessel := VESSEL_BARGE
 ## The wake comes off whichever boat she's in: the barge's own, or a dinghy's
 ## or fishing boat's, scaled to its hull.
 func _size_wake() -> void:
+	scenery.hull_mask = not VESSELS.has(vessel)
 	if VESSELS.has(vessel):
 		var b: Dictionary = VESSELS[vessel]
 		scenery.set_hull(float(b["half_x"]), float(b["z0"]), float(b["z1"]))

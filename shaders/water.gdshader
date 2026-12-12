@@ -34,6 +34,10 @@ uniform vec4 swell_share = vec4(0.0);
 uniform float swell_amp = 0.0;
 uniform float sea_time = 0.0;
 
+// the hull's footprint (half beam, stern z, bow z) in the scene: no water is
+// drawn inside it, so a wave or a pitch never shows the sea up through the deck
+uniform vec3 hull_box = vec3(0.0);
+
 varying vec3 world_pos;
 varying vec2 sea_xz;
 
@@ -97,6 +101,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (hull_box.x > 0.0 && abs(world_pos.x) < hull_box.x - 0.05 && world_pos.z > hull_box.y + 0.05 && world_pos.z < hull_box.z - 0.05) {
+		discard;
+	}
 	float t = TIME * wave_speed;
 	vec2 p = sea_xz * wave_scale * 10.0;
 
