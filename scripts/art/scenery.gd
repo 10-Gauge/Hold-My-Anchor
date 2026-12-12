@@ -2271,6 +2271,7 @@ func set_boat(pos: Vector2, yaw: float, speed: float, _sailing: bool = false, wa
 			var under := world_root.transform.affine_inverse() * Vector3.ZERO
 			_open_bed.position = Vector3(snappedf(under.x, OPEN_BED_STEP), OPEN_BED_Y, snappedf(under.z, OPEN_BED_STEP))
 			_open_bed.visible = _flats_on
+		set_mud_param("scene_inv", world_root.transform.affine_inverse())
 	if sun != null:
 		sun.basis = rock.basis * Basis(Vector3.UP, -yaw) * _sun_basis
 	if environment != null:
