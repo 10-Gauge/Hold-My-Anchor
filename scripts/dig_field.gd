@@ -37,6 +37,10 @@ const COVER := 0.1
 const MOUND := 0.16
 ## how far in from the edge of a buried piece's box the blade can still go down beside it
 const EDGE := 0.3
+## the blade stops this far under the top of a buried piece, so its top shows
+## through the mud wherever its body stands that high, and where it doesn't
+## (a car's bonnet under the roof line) there's still mud, never a hole
+const SKIN := 0.12
 
 signal reset_done
 ## the mud's moved somewhere (fired once a frame at most)
@@ -582,7 +586,7 @@ func set_floors(items: Array) -> void:
 		inner[2] = Vector2(maxf(half.x - EDGE, half.x * 0.5), maxf(half.y - EDGE, half.y * 0.5))
 		# never pushes mud up: a floor only stops the blade going lower
 		for i in _samples_near(inner, 0.0):
-			_floor[i] = maxf(_floor[i], minf(top + 0.02, _h[i]))
+			_floor[i] = maxf(_floor[i], minf(top - SKIN, _h[i]))
 
 
 ## A freshly buried piece: fill in whatever hole was there and heap a low
@@ -605,7 +609,7 @@ func bury(s: Variant) -> void:
 		for i in _samples_near(box, RING + 0.5):
 			var out := _box_dist(_sample_global(i), box)
 			if out <= 0.0:
-				_h[i] = top + 0.02 if dug > 0.3 else _h[i]
+				_h[i] = top - SKIN if dug > 0.3 else _h[i]
 			else:
 				_h[i] = minf(_h[i], top - depth * (1.0 - smoothstep(RING, RING + 0.5, out)))
 	var area := _area_round(box, spread + 2.0)

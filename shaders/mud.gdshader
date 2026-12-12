@@ -134,12 +134,6 @@ void fragment() {
 			// rust bleeding up through the mud over something buried
 			float near_it = 1.0 - smoothstep(0.0, 1.2, length(out_d));
 			stain = max(stain, near_it * (0.55 + 0.45 * fbm(p * 1.7 + float(l) * 7.0)));
-			// only the skin of mud lying on its top is cut away; the walls dug
-			// down beside it stay solid, or you'd see out under the world
-			if (lid_info[l].z > 0.5 && world_pos.y <= lid_info[l].y + 0.07 && world_pos.y >= lid_info[l].y - 0.06
-					&& q.x < lid_rect[l].z - 0.03 && q.y < lid_rect[l].w - 0.03) {
-				discard;
-			}
 		}
 	}
 	// how far down this bit of mud has been dug (or heaped up), and how steep
