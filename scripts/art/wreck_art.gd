@@ -72,6 +72,27 @@ static func _mat(key: String) -> Material:
 	return m
 
 
+## Hides the shapes `ship` gained from child `first` on (not kit props or the
+## lifeboat, which are models already) and, when `name` is given, adds that
+## finished model in ship space. Colliders stay. False when the model isn't
+## there, so the shapes keep showing.
+static func _swap_from(ship: Node3D, first: int, name: String, extra: Array = []) -> bool:
+	if not ResourceLoader.exists("res://models/custom/%s.glb" % name):
+		return false
+	var kids := ship.get_children()
+	for i in range(first, kids.size()):
+		var c: Node = kids[i]
+		if c is GeometryInstance3D or c in extra:
+			(c as Node3D).visible = false
+	return true
+
+
+static func _add_model(ship: Node3D, name: String) -> void:
+	var made := Props.custom_model(name)
+	if made != null:
+		ship.add_child(made)
+
+
 static func calloway(root: Node3D) -> void:
 	var ship := Node3D.new()
 	ship.name = "Calloway"
@@ -111,7 +132,17 @@ static func _hull(ship: Node3D, body: StaticBody3D) -> void:
 		var t := k / 16.0 * TAU
 		var p := BREACH.get_center() + Vector2(cos(t) * BREACH.size.x * 0.52, sin(t) * BREACH.size.y * 0.52)
 		var b := Basis.from_euler(Vector3(rng.randf_range(-0.6, 0.6), rng.randf_range(0.3, 1.1), rng.randf_range(-0.5, 0.5)))
-		AreaArt.block(ship, Vector3(rng.randf_range(0.5, 1.2), rng.randf_range(0.4, 0.9), 0.05), Transform3D(b, Vector3(p.x, p.y, beam(p.x) - 0.3)), _mat("plate"))
+		var psz := Vector3(rng.randf_range(0.5, 1.2), rng.randf_range(0.4, 0.9), 0.05)
+		var pxf := Transform3D(b, Vector3(p.x, p.y, beam(p.x) - 0.3))
+		var bent := Props.custom_model("scrap_panel")
+		if bent != null:
+			# the panel lies flat along x and z; stand it on edge like the plate
+			bent.transform = pxf * Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3.ZERO)
+			bent.scale = Vector3(psz.x, 1.0, psz.y / 0.6)
+			ArtKit.tint(bent, Color(0.6, 0.46, 0.38))
+			ship.add_child(bent)
+		else:
+			AreaArt.block(ship, psz, pxf, _mat("plate"))
 	# frames showing through the hole
 	for k in 5:
 		var x := BREACH.position.x + 0.9 + k * 1.3
@@ -148,6 +179,7 @@ static func _hull(ship: Node3D, body: StaticBody3D) -> void:
 	stern_name.rotation.y = -PI / 2
 	ship.add_child(stern_name)
 	# rudder and propeller
+	var screw_from := ship.get_child_count()
 	AreaArt.block(ship, Vector3(1.6, 3.6, 0.2), Transform3D(Basis(Vector3.UP, 0.4), Vector3(-L * 0.5 - 0.9, 2.2, 0)), _mat("plate"), body)
 	var hub := ArtKit.lathe(PackedVector2Array([Vector2(0.0, -0.4), Vector2(0.35, -0.3), Vector2(0.35, 0.3), Vector2(0.0, 0.45)]), _mat("brass"), 10)
 	hub.rotation.z = PI / 2
@@ -157,6 +189,8 @@ static func _hull(ship: Node3D, body: StaticBody3D) -> void:
 		var a := k * TAU / 4.0 + 0.3
 		var blade := AreaArt.block(ship, Vector3(0.08, 1.1, 0.55), Transform3D(Basis(Vector3.RIGHT, a) * Basis(Vector3.UP, 0.4), Vector3(-L * 0.5 + 0.1, 1.8, 0) + Vector3(0, cos(a), sin(a)) * 0.75), _mat("brass"))
 		blade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	if _swap_from(ship, screw_from, "cal_screw"):
+		_add_model(ship, "cal_screw")
 
 
 static func _name_label(text: String, px: float) -> Label3D:
@@ -316,7 +350,14 @@ static func stair(ship: Node3D, body: StaticBody3D, a: Vector3, b: Vector3, w: f
 	for k in steps:
 		var t := (k + 0.5) / steps
 		var p := a.lerp(b, t)
-		AreaArt.block(ship, Vector3(len / steps + 0.06, 0.05, w), Transform3D(basis, Vector3(p.x, a.y + rise * (k + 1) / steps - 0.03, p.z)), _mat("tread"))
+		var txf := Transform3D(basis, Vector3(p.x, a.y + rise * (k + 1) / steps - 0.03, p.z))
+		var tr := Props.custom_model("cal_tread")
+		if tr != null:
+			tr.transform = txf
+			tr.scale = Vector3(len / steps + 0.06, 1.0, w)
+			ship.add_child(tr)
+		else:
+			AreaArt.block(ship, Vector3(len / steps + 0.06, 0.05, w), txf, _mat("tread"))
 	var mid := (a + b) * 0.5
 	var slope := atan2(rise, len)
 	var ramp := basis * Basis(Vector3.BACK, slope)
@@ -360,6 +401,7 @@ static func _engine_room(ship: Node3D, body: StaticBody3D) -> void:
 	AreaArt.block(ship, Vector3(1.4, 0.08, 5.2), Transform3D(Basis(), Vector3(x1 - 0.8, TW - 0.04, 0)), _mat("tread"), body)
 	# stairs: floor to starboard platform, port platform to the main deck
 	# the engine: bedplate, three cylinders on columns, crankcase
+	var machinery_from := ship.get_child_count()
 	var eng := Node3D.new()
 	eng.position = Vector3(-18.3, floor_y, 0)
 	ship.add_child(eng)
@@ -398,6 +440,8 @@ static func _engine_room(ship: Node3D, body: StaticBody3D) -> void:
 	var tele := ArtKit.lathe(PackedVector2Array([Vector2(0.15, 0), Vector2(0.08, 0.1), Vector2(0.08, 1.0), Vector2(0.3, 1.1), Vector2(0.3, 1.3), Vector2(0.0, 1.35)]), _mat("brass"), 12)
 	tele.position = Vector3(-20.0, TW, 3.2)
 	ship.add_child(tele)
+	if _swap_from(ship, machinery_from, "cal_engine_room", [eng]):
+		_add_model(ship, "cal_engine_room")
 
 
 # --- Deckhouse --------------------------------------------------------------------------
@@ -422,6 +466,7 @@ static func _deckhouse(ship: Node3D, body: StaticBody3D) -> void:
 				ship.add_child(ArtKit.tube(PackedVector3Array([Vector3(x, lv, z), Vector3(x, lv + 1.0, z)]), PackedFloat32Array([0.02, 0.02]), _mat("plate"), 4))
 	# outside stairs: main deck to boat deck to port, boat deck to bridge to starboard
 	# the wheelhouse fittings: wheel, binnacle, telegraph, chart table
+	var fittings_from := ship.get_child_count()
 	var wheel := Node3D.new()
 	wheel.position = Vector3(-15.0, LV[2] + 1.2, 0)
 	wheel.rotation.y = PI / 2
@@ -467,6 +512,8 @@ static func _deckhouse(ship: Node3D, body: StaticBody3D) -> void:
 	for s in [-1.0, 1.0]:
 		for x in [-21.5, -16.5]:
 			ship.add_child(ArtKit.tube(PackedVector3Array([Vector3(x, LV[2], s * 4.3), Vector3(x, LV[2] + 2.0, s * 4.6), Vector3(x, LV[2] + 2.4, s * 5.4)]), PackedFloat32Array([0.08, 0.07, 0.06]), _mat("plate"), 6))
+	if _swap_from(ship, fittings_from, "cal_fittings", [wheel, fun]):
+		_add_model(ship, "cal_fittings")
 	var boat := Props.rowboat(Color(0.6, 0.55, 0.45))
 	boat.position = Vector3(-19.0, LV[2] + 0.6, 5.2)
 	boat.rotation = Vector3(0.0, PI / 2, 0.3)
@@ -545,6 +592,7 @@ static func _forecastle(ship: Node3D, body: StaticBody3D) -> void:
 	# main deck over it (with the companionway hatch), raised bulwark
 	_deck(ship, body, DECK, 19.0, 27.6, false, 0.05, "deck", 0, _wells(DECK))
 	# bunks and a table below
+	var below_from := ship.get_child_count()
 	for k in 2:
 		for s in [-1.0, 1.0]:
 			AreaArt.block(ship, Vector3(1.9, 0.1, 0.7), Transform3D(Basis(), Vector3(20.6 + k * 2.2, fy + 0.45 + 0.0, s * (beam(20.6 + k * 2.2) - 0.7))), _mat("deck"), body)
@@ -560,6 +608,7 @@ static func _forecastle(ship: Node3D, body: StaticBody3D) -> void:
 			for dz in [0.0, 0.5]:
 				ship.add_child(ArtKit.tube(PackedVector3Array([Vector3(x, DECK, s * (beam(x) - 0.8) + dz), Vector3(x, DECK + 0.6, s * (beam(x) - 0.8) + dz)]), PackedFloat32Array([0.14, 0.14]), _mat("plate"), 8))
 	AreaArt.add_box(body, Vector3(1.0, 1.2, 2.0), Transform3D(Basis(), Vector3(25.0, DECK + 0.6, 0)))
+	_swap_from(ship, below_from, "cal_fittings")
 
 
 # --- Masts and rigging ------------------------------------------------------------------
@@ -568,6 +617,7 @@ static func _forecastle(ship: Node3D, body: StaticBody3D) -> void:
 ## snapped at the crosstrees and lies across the deck and over the side.
 static func _rig(ship: Node3D, body: StaticBody3D) -> void:
 	var fx := 17.0
+	var rig_from := ship.get_child_count()
 	ship.add_child(ArtKit.tube(PackedVector3Array([Vector3(fx, DECK, 0), Vector3(fx, DECK + 22.0, 0)]), PackedFloat32Array([0.3, 0.18]), _mat("plate"), 10))
 	AreaArt.add_box(body, Vector3(0.6, 22.0, 0.6), Transform3D(Basis(), Vector3(fx, DECK + 11.0, 0)))
 	ship.add_child(ArtKit.tube(PackedVector3Array([Vector3(fx, DECK + 14.0, -2.2), Vector3(fx, DECK + 14.0, 2.2)]), PackedFloat32Array([0.1, 0.1]), _mat("plate"), 6))
@@ -586,6 +636,8 @@ static func _rig(ship: Node3D, body: StaticBody3D) -> void:
 		var a := k * TAU / 6.0
 		AreaArt.block(ship, Vector3(0.05, 0.6, 0.3), Transform3D(Basis(Vector3.UP, a) * Basis(Vector3.BACK, 0.5), Vector3(mx + cos(a) * 0.25, DECK + 9.6, sin(a) * 0.25)), _mat("plate"))
 	ship.add_child(ArtKit.tube(PackedVector3Array([Vector3(mx + 1.0, DECK + 0.3, -1.0), Vector3(mx - 4.0, DECK + 0.4, -4.6), Vector3(mx - 8.0, DECK - 2.0, -9.0), Vector3(mx - 9.0, -0.5, -13.0)]), PackedFloat32Array([0.24, 0.22, 0.2, 0.17]), _mat("plate"), 8))
+	if _swap_from(ship, rig_from, "cal_rig"):
+		_add_model(ship, "cal_rig")
 
 
 # --- Cargo ------------------------------------------------------------------------------
@@ -643,6 +695,13 @@ static func _growth(ship: Node3D) -> void:
 			z = rng.randf_range(-3.0, 3.0)
 		spots.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3.ONE * rng.randf_range(0.4, 0.9)), Vector3(x, y, z)))
 	var meshes := [SeafloorArt.anemone(1, Color(0.9, 0.5, 0.6)), SeafloorArt.brain(2, Color(0.7, 0.62, 0.5)), SeafloorArt.sponge(3, Color(0.85, 0.6, 0.3)), SeafloorArt.fan(2, Color(0.8, 0.35, 0.4))]
+	var mats := [mat, mat, mat, mat]
+	var kinds := [["anemone", 1, Color(0.9, 0.5, 0.6)], ["brain", 2, Color(0.7, 0.62, 0.5)], ["sponge", 3, Color(0.85, 0.6, 0.3)], ["fan", 2, Color(0.8, 0.35, 0.4)]]
+	for m in kinds.size():
+		var made := SeafloorArt.coral_model(kinds[m][0], kinds[m][1], kinds[m][2])
+		if not made.is_empty():
+			meshes[m] = made[0]
+			mats[m] = made[1]
 	for m in meshes.size():
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -656,7 +715,7 @@ static func _growth(ship: Node3D) -> void:
 			mm.set_instance_transform(i, mine[i])
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
-		mmi.material_override = mat
+		mmi.material_override = mats[m]
 		ship.add_child(mmi)
 	# weed on the hull sides: a carpet of tufts
 	var tuft := ArtKit.tuft_mesh(1101, 0.35, Color(0.32, 0.4, 0.18), 10)
@@ -692,7 +751,16 @@ static func _seabed(root: Node3D) -> void:
 		var r := rng.randf_range(8.0, 30.0)
 		var p := Vector2(SeaAreas.WRECK_POS.x, SeaAreas.WRECK_POS.z) + Vector2(cos(a) * r * 1.6, sin(a) * r)
 		var y := SeaAreas.height(id, p.x, p.y)
-		AreaArt.block(dress, Vector3(rng.randf_range(0.8, 2.2), 0.05, rng.randf_range(0.6, 1.6)), Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))), Vector3(p.x, y + 0.05, p.y)), rust)
+		var psz := Vector3(rng.randf_range(0.8, 2.2), 0.05, rng.randf_range(0.6, 1.6))
+		var pxf := Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))), Vector3(p.x, y + 0.05, p.y))
+		var lying := Props.custom_model("scrap_panel")
+		if lying != null:
+			lying.transform = pxf
+			lying.scale = Vector3(psz.x, 1.0, psz.z / 0.6)
+			ArtKit.tint(lying, Color(0.6, 0.46, 0.38))
+			dress.add_child(lying)
+		else:
+			AreaArt.block(dress, psz, pxf, rust)
 	var coal := AreaArt.rock_material("stone", Color(0.12, 0.12, 0.13))
 	var breach_site := SeaAreas.ship_to_site(Vector3(BREACH.get_center().x, 0.0, 6.5))
 	for k in 14:
