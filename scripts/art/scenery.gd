@@ -2981,6 +2981,8 @@ func _build_saltmere() -> void:
 		root.add_child(grave)
 	# what's left of the town up on the cliff
 	var cliff := Build.box_mesh(Vector3(200, 12, 50), Color(0.5, 0.48, 0.42))
+	# rock, not a flat grey slab: the town's cliff fills the skyline from the old streets
+	cliff.material_override = AreaArt.tex_mat("cliff", Color(0.92, 0.88, 0.82), 0.12)
 	cliff.position = Vector3(-15, 4, 100)
 	cliff.set_meta("shore", true)
 	root.add_child(cliff)
@@ -3206,6 +3208,8 @@ func _tint_tree(node: Node, tint: Color) -> void:
 ## The new town up on the cliff, looking down on the old one.
 func _saltmere_backdrop(root: Node3D) -> void:
 	var cliff := Build.box_mesh(Vector3(220, 12, 50), Color(0.5, 0.48, 0.42))
+	# rock, not a flat grey slab: the town's cliff fills the skyline from the old streets
+	cliff.material_override = AreaArt.tex_mat("cliff", Color(0.92, 0.88, 0.82), 0.12)
 	cliff.position = Vector3(-15, 4, 100)
 	cliff.set_meta("shore", true)
 	root.add_child(cliff)
