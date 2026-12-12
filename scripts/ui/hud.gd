@@ -80,6 +80,8 @@ var _full_bar: PanelContainer
 var _full_was := false
 var _cards: Array = []  # discovery cards waiting their turn
 var _card_busy := false
+var _card: Control = null
+var _card_tween: Tween = null
 
 
 func _ready() -> void:
@@ -423,6 +425,8 @@ func _process(delta: float) -> void:
 		edge.set_shader_parameter("amount", _danger_k)
 		edge.set_shader_parameter("beat", 0.5 + 0.5 * sin(_t * 7.0))
 	_update_feed(delta)
+	if _tip.visible:
+		_place_tip()
 	if _full_bar.visible:
 		_full_bar.modulate = Color(1, 1, 1).lerp(Color(1.25, 1.1, 1.0), 0.5 + 0.5 * sin(_t * 5.0))
 	if _ko.visible:
@@ -549,6 +553,7 @@ func banner(title: String, subtitle: String) -> void:
 	_banner_sub.text = subtitle
 	_banner.visible = true
 	_banner.modulate.a = 1.0
+	_place_banner()
 	_banner.pivot_offset = _banner.size * 0.5
 	_banner.scale = Vector2(2.2, 2.2)
 	var tw := _banner.create_tween()
@@ -556,6 +561,37 @@ func banner(title: String, subtitle: String) -> void:
 	tw.tween_interval(1.8)
 	tw.tween_property(_banner, "modulate:a", 0.0, 0.6)
 	tw.tween_callback(func() -> void: _banner.visible = false)
+	_card_steps_aside()
+
+
+## The banner's usual spot, or up over the end-of-tide card if that's showing.
+func _place_banner() -> void:
+	var h := _banner.get_combined_minimum_size().y
+	var home := get_viewport().get_visible_rect().size.y * 0.5 - h * 0.5 - 150.0
+	if _report.visible:
+		var top := get_viewport().get_visible_rect().size.y * 0.5 - maxf(_report.size.y, _report.get_combined_minimum_size().y) * 0.5
+		home = maxf(minf(home, top - h - 28.0), 8.0)
+	_banner.position.y = home
+
+
+## A find card already on screen when a banner lands would sit right over
+## the banner's words: it steps aside while the banner shows, then comes back.
+func _card_steps_aside() -> void:
+	if _card == null or not is_instance_valid(_card) or _card.is_queued_for_deletion():
+		return
+	var card := _card
+	if _card_tween != null and _card_tween.is_valid():
+		_card_tween.kill()
+	var tw := card.create_tween()
+	_card_tween = tw
+	tw.tween_property(card, "modulate:a", 0.0, 0.15)
+	tw.tween_interval(2.6)
+	tw.tween_property(card, "position:y", 132.0, 0.0)
+	tw.tween_property(card, "modulate:a", 1.0, 0.25)
+	tw.tween_interval(2.0)
+	tw.tween_property(card, "position:y", -card.size.y - 10, 0.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_callback(card.queue_free)
+	tw.tween_callback(_next_card)
 
 
 # --- Updates from the world -----------------------------------------------------------
@@ -812,7 +848,9 @@ func _next_card() -> void:
 	var vis := get_viewport().get_visible_rect().size
 	var x := (vis.x - card.size.x) * 0.5
 	card.position = Vector2(x, -card.size.y - 10)
+	_card = card
 	var tw := card.create_tween()
+	_card_tween = tw
 	tw.tween_property(card, "position:y", 132.0, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_method(func(t: float) -> void: spin.rotation.y = t * TAU * 1.5, 0.0, 1.0, 3.4)
 	tw.tween_interval(2.6)
@@ -853,6 +891,22 @@ func set_tooltip(title: String, body: String = "", price: String = "") -> void:
 	_tip_title.text = title
 	_tip_body.text = body
 	_tip_price.text = price
+
+
+## The shop card sits right of centre, clear of the prompt by the crosshair:
+## on a narrow screen the two ran into each other, so then it moves up above it.
+func _place_tip() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var sz := _tip.size
+	var at := Vector2(vp.x - 60.0 - sz.x, (vp.y - sz.y) * 0.5)
+	if _hint_panel.visible:
+		var hint := _hint_panel.get_global_rect().grow(12.0)
+		if hint.intersects(Rect2(at, sz)):
+			if hint.end.x + sz.x <= vp.x - 16.0:
+				at.x = hint.end.x
+			else:
+				at.y = maxf(hint.position.y - sz.y, 140.0)
+	_tip.position = at
 
 
 ## The prompt by the crosshair. Each [KEY] (or run of keys, "[W] or [E]")
@@ -1114,6 +1168,8 @@ func show_report(r: Dictionary) -> void:
 	_report.visible = true
 	_report.modulate.a = 1.0
 	_report_t = 9.0
+	if _banner.visible:
+		_place_banner()
 
 
 func toast(text: String) -> void:

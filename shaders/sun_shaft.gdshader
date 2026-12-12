@@ -6,6 +6,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, 
 
 uniform vec4 tint : source_color = vec4(0.7, 0.95, 1.0, 1.0);
 uniform float strength = 0.5;
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 
 varying float along;
 
@@ -21,5 +22,14 @@ void fragment() {
 	// gone in the murk further off, and soft right up close
 	float dist = length(VERTEX);
 	float seen = smoothstep(0.5, 3.0, dist) * (1.0 - smoothstep(8.0, 34.0, dist));
-	ALBEDO = tint.rgb * strength * edge * fade * flick * seen * 0.3;
+	// where it runs into the seabed or a wreck, fade out softly instead of
+	// stopping at a hard cut-off line
+	float depth_raw = texture(depth_tex, SCREEN_UV).r;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	depth_raw = depth_raw * 2.0 - 1.0;
+#endif
+	vec4 behind = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, depth_raw, 1.0);
+	behind.xyz /= behind.w;
+	float soft = smoothstep(0.0, 2.5, -behind.z + VERTEX.z);
+	ALBEDO = tint.rgb * strength * edge * fade * flick * seen * soft * 0.3;
 }

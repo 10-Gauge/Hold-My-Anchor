@@ -185,6 +185,7 @@ class _Chart extends Control:
 		if course >= 0:
 			_dashed(here, _pos(course), Color(0.65, 0.12, 0.08))
 		# spots
+		var taken: Array[Rect2] = []
 		for site in Sites.SITES:
 			var id := int(site["id"])
 			var p := _pos(id)
@@ -198,10 +199,15 @@ class _Chart extends Control:
 			if id == current:
 				draw_arc(p, 17.0, 0, TAU, 32, Color(0.65, 0.12, 0.08), 2.5, true)
 			var text := str(site["name"])
-			if not open:
-				text += "  (locked)"
 			var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-			draw_string(font, p + Vector2(-tw * 0.5, 32), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, col)
+			var at := _label_at(p, tw, c, taken)
+			taken.append(Rect2(at - Vector2(0, 14), Vector2(tw, 18)))
+			draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, col)
+			if not open:
+				# a small "locked" tucked under the faded name keeps the label narrow
+				var lw := font.get_string_size("locked", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+				draw_string(font, at + Vector2((tw - lw) * 0.5, 13), "locked", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+				taken[taken.size() - 1].size.y += 12
 			if id == current:
 				draw_string(font, p + Vector2(-34, -22), "YOU ARE HERE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.65, 0.12, 0.08))
 		# the barge: a red arrow pointing the way her bow faces
@@ -209,6 +215,34 @@ class _Chart extends Control:
 		var fwd_px := Vector2(fwd.x * size.x, fwd.y * size.y).normalized()
 		var side := Vector2(-fwd_px.y, fwd_px.x)
 		draw_colored_polygon(PackedVector2Array([here + fwd_px * 14.0, here - fwd_px * 8.0 + side * 7.0, here - fwd_px * 4.0, here - fwd_px * 8.0 - side * 7.0]), Color(0.75, 0.12, 0.08))
+
+	## Under the mark, but kept on the paper and clear of the compass rose:
+	## names out by the edges were cut off or ran over it.
+	func _label_at(p: Vector2, tw: float, rose: Vector2, taken: Array[Rect2]) -> Vector2:
+		var rose_box := Rect2(rose - Vector2(36, 40), Vector2(72, 76))
+		var best := Vector2(-1, -1)
+		# under the mark, then above it, then further out; centred on the mark,
+		# then hanging left or right of it: the first spot that's clear wins
+		for dy: float in [32.0, -14.0, 48.0, -30.0, 64.0]:
+			for ax: float in [0.5, 1.0, 0.0]:
+				var at := Vector2(clampf(p.x - tw * ax, 6.0, size.x - tw - 6.0), p.y + dy)
+				if at.y > size.y - 4.0 or at.y < 16.0:
+					continue
+				var box := Rect2(at - Vector2(0, 14), Vector2(tw, 18))
+				if box.intersects(rose_box):
+					continue
+				if best.x < 0.0:
+					best = at
+				var clear := true
+				for t in taken:
+					if t.grow(2.0).intersects(box):
+						clear = false
+						break
+				if clear:
+					return at
+		if best.x < 0.0:
+			best = Vector2(rose_box.position.x - tw - 4.0, p.y + 32.0)
+		return best
 
 	func _sea_to_chart(p: Vector2) -> Vector2:
 		var c := p / Sites.SEA_SCALE + Vector2(0.5, 0.5)

@@ -220,7 +220,10 @@ static func _add_skirt(mesh: ArrayMesh, box: Rect2, cell: float, nx: int, nz: in
 			var p := Vector2(float(b[0]), float(b[1]))
 			var out := (p - c).normalized()
 			var q := p + out * float(reach[r])
-			var y := lerpf(float(b[2]), -60.0, smoothstep(0.0, 300.0, float(reach[r])))
+			# deep edges (trench, drop-offs) carry on down; the rest levels out
+			# just under the open seabed that runs on between the spots
+			var floor_y := -60.0 if float(b[2]) < -7.0 else -6.15
+			var y := lerpf(float(b[2]), floor_y, smoothstep(0.0, 300.0, float(reach[r])))
 			verts.append(Vector3(q.x, y, q.y))
 			cols.append(Color(0, 0, 0, 1))
 	var idx := PackedInt32Array()

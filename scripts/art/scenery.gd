@@ -323,7 +323,7 @@ func _build_ground() -> void:
 	var dp := PlaneMesh.new()
 	dp.size = Vector2(800, 400)
 	deep.mesh = dp
-	deep.material_override = Build.mat(Color(0.18, 0.2, 0.17))
+	deep.material_override = AreaArt.tex_mat("sand", Color(0.42, 0.42, 0.34), 0.3)
 	deep.position = Vector3(0, -5.8, -340)
 	world_root.add_child(deep)
 	_flats_pieces.append(deep)
@@ -367,6 +367,12 @@ var _flats_on := true
 const SEA_FLOOR := -0.35
 const SHELF_Z := -80.0
 var _sea_underside: MeshInstance3D
+var _open_bed: MeshInstance3D
+var _open_bed_key: Array = []
+const OPEN_BED_HALF := 700.0
+const OPEN_BED_Y := -5.9
+## steps the open seabed moves in, a whole number of its texture tiles
+const OPEN_BED_STEP := 10.0
 
 
 ## Is this spot (scene space) out past the flats, over the open sea?
@@ -378,6 +384,34 @@ func past_shelf(p: Vector3) -> bool:
 
 func sea_underside_material() -> Material:
 	return _sea_underside.material_override if _sea_underside != null else null
+
+
+## A flat square of seabed (+-half round its middle), facing up, with an
+## optional rectangular hole cut out of it.
+static func _bed_mesh(half: float, hole: Rect2) -> ArrayMesh:
+	var quads: Array[Rect2] = []
+	var all := Rect2(-half, -half, half * 2.0, half * 2.0)
+	var h := hole.intersection(all) if hole.size != Vector2.ZERO else Rect2()
+	if h.size.x <= 0.0 or h.size.y <= 0.0:
+		quads.append(all)
+	else:
+		quads.append(Rect2(-half, -half, half * 2.0, h.position.y + half))
+		quads.append(Rect2(-half, h.end.y, half * 2.0, half - h.end.y))
+		quads.append(Rect2(-half, h.position.y, h.position.x + half, h.size.y))
+		quads.append(Rect2(h.end.x, h.position.y, half - h.end.x, h.size.y))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)
+	for q in quads:
+		if q.size.x <= 0.0 or q.size.y <= 0.0:
+			continue
+		var a := Vector3(q.position.x, 0.0, q.position.y)
+		var b := Vector3(q.end.x, 0.0, q.position.y)
+		var c := Vector3(q.end.x, 0.0, q.end.y)
+		var d := Vector3(q.position.x, 0.0, q.end.y)
+		for v in [a, b, c, a, c, d]:
+			st.add_vertex(v)
+	return st.commit()
 
 
 ## Shows the underside of the open sea only while it sits above the tide.
@@ -445,6 +479,15 @@ func _build_sea() -> void:
 	_sea_plane = sea
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world_root.add_child(sea)
+	# open seabed that runs on under her wherever she sails, so the bottom
+	# slides past instead of seeming to ride along with her
+	_open_bed = MeshInstance3D.new()
+	_open_bed.name = "OpenBed"
+	_open_bed.mesh = _bed_mesh(OPEN_BED_HALF, Rect2())
+	_open_bed.material_override = AreaArt.tex_mat("sand", Color(0.42, 0.42, 0.34), 0.3)
+	_open_bed.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_open_bed.position.y = OPEN_BED_Y
+	world_root.add_child(_open_bed)
 	# its surface seen from below, for whoever swims out off the shelf at low tide
 	_sea_underside = OpenSea.underside()
 	# out to where the far sea's swum under too, which has no underside of its own
@@ -2252,6 +2295,20 @@ func set_boat(pos: Vector2, yaw: float, speed: float, _sailing: bool = false, wa
 		var here := Sites.sea_pos(site)
 		world_root.transform = inv * Transform3D(Basis(), Vector3(here.x, 0.0, here.y))
 		_set_solid_here(not _sailing)
+		if _open_bed != null:
+			var under := world_root.transform.affine_inverse() * Vector3.ZERO
+			_open_bed.position = Vector3(snappedf(under.x, OPEN_BED_STEP), OPEN_BED_Y, snappedf(under.z, OPEN_BED_STEP))
+			# off an island or dive spot it runs right up to that spot's own
+			# ground, with a hole where the spot's terrain (and its deeps) are
+			var hole := Rect2()
+			if not _flats_on and AreaArt.TERRAIN.has(site):
+				var box: Rect2 = AreaArt.TERRAIN[site][0]
+				hole = Rect2(box.position - Vector2(_open_bed.position.x, _open_bed.position.z), box.size)
+			var key := [site, _flats_on, hole]
+			if key != _open_bed_key:
+				_open_bed_key = key
+				_open_bed.mesh = _bed_mesh(OPEN_BED_HALF, hole)
+		set_mud_param("scene_inv", world_root.transform.affine_inverse())
 	if sun != null:
 		sun.basis = rock.basis * Basis(Vector3.UP, -yaw) * _sun_basis
 	if environment != null:

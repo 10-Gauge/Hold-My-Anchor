@@ -11,6 +11,9 @@ uniform vec4 algae : source_color = vec4(0.28, 0.35, 0.18, 1.0);
 uniform float wetness = 0.6;
 uniform float ripple_strength = 0.15;
 uniform vec3 barge_center = vec3(0.0, 0.0, 0.0);
+// world space to the spot's own space: the scene moves and leans round the
+// barge, and the mud's pattern has to stay put on the ground, not on her
+uniform mat4 scene_inv = mat4(1.0);
 // photo-scanned mud and damp sand (CC0, Poly Haven), blended at two scales
 // so the repeat doesn't show across the flats
 uniform bool use_tex = false;
@@ -44,6 +47,7 @@ uniform vec4 lid_rect[4];
 uniform vec4 lid_info[4];
 
 varying vec3 world_pos;
+varying vec3 scene_pos;
 varying vec2 local_xz;
 varying float dug;
 varying vec3 base_n;
@@ -106,10 +110,11 @@ void vertex() {
 	local_xz = (field_mesh ? field_xz : VERTEX.xz) + cut_offset;
 	base_n = normalize((MODEL_MATRIX * vec4(n, 0.0)).xyz);
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	scene_pos = (scene_inv * vec4(world_pos, 1.0)).xyz;
 }
 
 void fragment() {
-	vec2 p = world_pos.xz;
+	vec2 p = scene_pos.xz;
 	if (field_cut.z > field_cut.x && local_xz.x > field_cut.x && local_xz.x < field_cut.z
 			&& local_xz.y > field_cut.y && local_xz.y < field_cut.w) {
 		if (!use_field_mask) {
@@ -200,7 +205,7 @@ void fragment() {
 	col *= 1.0 - wet * 0.25;
 
 	// footprint-ish scuffs and a darker skirt around the barge
-	float near_barge = 1.0 - smoothstep(6.0, 14.0, length((p - barge_center.xz) * vec2(1.0, 0.7)));
+	float near_barge = 1.0 - smoothstep(6.0, 14.0, length((world_pos.xz - barge_center.xz) * vec2(1.0, 0.7)));
 	col *= 1.0 - near_barge * 0.15;
 
 	// freshly turned mud is darker; deeper down it's wet, cold grey clay;

@@ -565,7 +565,7 @@ func _build_tide_water() -> void:
 	mat.set_shader_parameter("wave_height", 0.06)
 	# clear enough over the flats to see the mud and what stands in it; only
 	# the deep holes and the open sea beyond go dark
-	mat.set_shader_parameter("depth_fade", 6.0)
+	mat.set_shader_parameter("depth_fade", 14.0)
 	mat.set_shader_parameter("clarity", 0.92)
 	mat.set_shader_parameter("tint", 0.5)
 	var plane := PlaneMesh.new()
@@ -1733,6 +1733,9 @@ func _update_water(delta: float = 0.0) -> void:
 		"draining": target = lerpf(LOW_WATER, _high_water, clampf(tide_time_left / DRAIN_SECONDS, 0.0, 1.0))
 		"flooding": target = lerpf(_high_water, LOW_WATER, clampf(tide_time_left / FLOOD_SECONDS, 0.0, 1.0))
 	_water_level = target
+	if _tide_water != null and _tide_water.material_override is ShaderMaterial:
+		# a few centimetres over the flats is all edge: thin the foam right down
+		(_tide_water.material_override as ShaderMaterial).set_shader_parameter("shore_foam", lerpf(0.0, 1.0, smoothstep(0.05, 0.8, _water_level)))
 	# the open sea past the shelf stays at its own level (Scenery.SEA_FLOOR)
 	# while the tide's out; the tide's sheet only shows once it's well above
 	# that, more than the two sets of waves together, or the two surfaces cut
@@ -5882,14 +5885,18 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 			return "[E] Reeve the spare cable reel onto the crane now"
 		if broken_slings > 0 and spare_slings > 0:
 			return "[E] Fit a spare sling {sling|!%d snapped} {sling|%d spare}" % [broken_slings, spare_slings]
-	if hand0.distance_to(RACK_POS) < RACK_REACH or pos.distance_to(RACK_POS) < RACK_REACH:
+	if vessel == VESSEL_BARGE and (hand0.distance_to(RACK_POS) < RACK_REACH or pos.distance_to(RACK_POS) < RACK_REACH):
 		if not has_shotgun:
-			return "{lock|Empty gun rack} · Something in the metal junk might fit"
-		if gun_holder == my_id:
+			# only when looking at it: the crew spawns a step from the rack
+			var eye := pos + Vector3(0, PlayerScript.EYE_HEIGHT, 0)
+			if (RACK_POS - eye).normalized().dot(me.look_direction()) > 0.85:
+				return "{lock|Empty gun rack} · Something in the metal junk might fit"
+		elif gun_holder == my_id:
 			return "[E] Put the shotgun back"
-		if gun_holder == 0:
+		elif gun_holder == 0:
 			return "[E] Take the rusty shotgun {shell|%d}" % shells
-		return "%s has the shotgun." % Net.player_name(gun_holder)
+		else:
+			return "%s has the shotgun." % Net.player_name(gun_holder)
 	if me.has_gun():
 		if shells <= 0:
 			return "{shell|!0} {anchor|More at the harbour} · Rack it to dig"
@@ -5923,8 +5930,9 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return "[E] Ring the Saltmere Bell" if saltmere_rung else "[E] Pull the rope. Ring the Saltmere Bell."
 	if near_radio(hand):
 		if radio_on:
-			return "[E] Turn the radio off   (playing: %s)" % Sfx.radio_song_name(radio_track)
-		return "[E] Turn the radio on"
+			# kept to one line: the long version wrapped across the crosshair
+			return "[E] Radio off · %s" % Sfx.radio_song_name(radio_track)
+		return "[E] Radio on"
 	if near_bell(hand):
 		if tide_state == "high" and sailing():
 			return "[E] Ring the tide bell (she settles on the mud right here)"
