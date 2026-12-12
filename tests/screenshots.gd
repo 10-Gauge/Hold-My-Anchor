@@ -1203,6 +1203,17 @@ func _sea_only(only: String) -> void:
 			n += 1
 		get_tree().quit(0)
 		return
+	if only == "stern":
+		for id in [0, Sites.DOCK]:
+			world._arrive_at(id)
+			await _wait(2.0)
+			cam.global_position = Vector3(3.0, 3.2, -22.0)
+			cam.look_at(Vector3(0.0, 1.0, -8.0), Vector3.UP)
+			await _wait(0.6)
+			print("stern %d: water %.2f lift %.2f" % [id, world.water_level(), world.tide_lift()])
+			await _capture("stern_%d" % id)
+		get_tree().quit(0)
+		return
 	if only == "shelf":
 		world._arrive_at(0)
 		await _wait(2.0)
