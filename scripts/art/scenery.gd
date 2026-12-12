@@ -3029,7 +3029,18 @@ const STORE_DEPTH := 12.0
 const STORE_HALF_W := 8.0
 
 
+## The barge's lines to the quay bollards: only shown while she's tied up there.
+var moor_lines: Array[Node3D] = []
+
+
+func show_moor_lines(on: bool) -> void:
+	for l in moor_lines:
+		if is_instance_valid(l):
+			l.visible = on
+
+
 func _build_dock() -> void:
+	moor_lines.clear()
 	var root := Node3D.new()
 	root.name = "Dock"
 	_site_root.add_child(root)
@@ -3061,8 +3072,10 @@ func _build_dock() -> void:
 		root.add_child(cap)
 		var line := Build.cylinder_mesh(0.03, 1.0, Props.ROPE, 6)
 		line.set_meta("soft", true)
+		line.visible = false
 		root.add_child(line)
 		Build.stretch_between(line, Vector3(4.9, DECK_Y + 0.8, z * 0.95), bollard.position + Vector3(0, 0.2, 0))
+		moor_lines.append(line)
 	# lamp posts, crates, barrels and the odd parked car along the quay
 	for z in [-16.0, -2.0, 19.0]:
 		var lamp := Kit.make("city/streetlight.gltf", 4.6, Kit.HEIGHT)

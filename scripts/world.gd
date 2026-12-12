@@ -4839,6 +4839,8 @@ func _update_boat_visual(delta: float) -> void:
 				_seed_site(near)
 	elif built != site:
 		scenery.build_site(site)
+	# the barge's mooring lines only while she's alongside the quay
+	scenery.show_moor_lines(vessel == VESSEL_BARGE and not sailing() and Sites.is_dock(site))
 	if not multiplayer.is_server():
 		attitude = attitude.lerp(_net_attitude, 1.0 - exp(-10.0 * delta))
 	var amp := sea_amp()
