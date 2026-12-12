@@ -167,6 +167,9 @@ const LOW_WATER := -0.8
 ## once the tide's past this she's afloat and comes up with it, so from the
 ## deck the sea stops here and it's the bottom that drops away
 const FLOAT_LEVEL := 1.35
+## where the sea comes up her hull once she's afloat (scene y): the barge
+## draws this much, keeping the stern board and her freeboard well clear
+const BARGE_FLOAT := 0.8
 ## how far the tide has to be over the open sea's low-water level before it
 ## takes over from it (see _update_water)
 const LOW_SEA_GAP := 0.25
@@ -757,7 +760,7 @@ func water_level_at(p: Vector3) -> float:
 ## Where the water comes up to on the boat we're in, in the scene: a small
 ## boat's deck sits much closer to the water than the barge's.
 func _float_line() -> float:
-	return float(VESSELS[vessel].get("float", FLOAT_LEVEL)) if VESSELS.has(vessel) else FLOAT_LEVEL
+	return float(VESSELS[vessel].get("float", FLOAT_LEVEL)) if VESSELS.has(vessel) else BARGE_FLOAT
 
 
 ## How far the tide has lifted the barge off the mud (m), see FLOAT_LEVEL.
@@ -767,7 +770,10 @@ func tide_lift() -> float:
 		# under her keel when the sea goes out
 		var draft: float = VESSELS[vessel]["draft"]
 		return maxf(_water_level - draft, 0.0) - (_float_line() - draft)
-	return maxf(_water_level - FLOAT_LEVEL, 0.0)
+	# on foot nothing floats: the quay and the shore stay where they're built
+	if vessel == VESSEL_NONE:
+		return maxf(_water_level - FLOAT_LEVEL, 0.0)
+	return maxf(_water_level - BARGE_FLOAT, 0.0)
 
 
 ## Metres of water over the untouched mud right now.
@@ -6582,7 +6588,7 @@ static func _off_point(p: Vector2, pos: Vector2, c: float, sn: float, hx: float,
 
 ## How high her keel sits in the scene when she's afloat.
 func _keel_height() -> float:
-	var draft: float = float(VESSELS[vessel]["draft"]) if VESSELS.has(vessel) else FLOAT_LEVEL
+	var draft: float = float(VESSELS[vessel]["draft"]) if VESSELS.has(vessel) else BARGE_FLOAT
 	return _float_line() - draft + 0.1
 
 
