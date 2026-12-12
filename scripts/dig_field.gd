@@ -726,11 +726,13 @@ func pack() -> PackedByteArray:
 		for z in range(cz * CHUNK, cz * CHUNK + CHUNK + 1):
 			var row := z * NX + cx * CHUNK
 			heights.append_array(_h.slice(row, row + CHUNK + 1))
-	return var_to_bytes([ids, heights]).compress(FileAccess.COMPRESSION_ZSTD)
+	# deflate: unpack doesn't know the size up front, and Godot only unpacks
+	# deflate and gzip without it (zstd came through as garbage on a joiner)
+	return var_to_bytes([ids, heights]).compress(FileAccess.COMPRESSION_DEFLATE)
 
 
 func unpack(data: PackedByteArray) -> void:
-	var raw := data.decompress_dynamic(64 * 1024 * 1024, FileAccess.COMPRESSION_ZSTD)
+	var raw := data.decompress_dynamic(64 * 1024 * 1024, FileAccess.COMPRESSION_DEFLATE)
 	var v: Variant = bytes_to_var(raw)
 	if not (v is Array) or (v as Array).size() != 2:
 		return
