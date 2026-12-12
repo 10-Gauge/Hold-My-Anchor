@@ -79,6 +79,17 @@ func _check_deep_water() -> String:
 	for s in world.salvage:
 		if s.active and s.buried and not world.on_deck(s.global_position) and absf(s.top_y() - mud) > 0.9:
 			return "buried %s is at %.2f with the mud at %.2f: it's not on the bottom" % [s.kind, s.top_y(), mud]
+	# a hook hanging off the side from a boom over the deck: the rope goes
+	# over the gunwale, not through the planks
+	var crane = world.crane
+	crane._update_env()
+	var tip := Vector3(3.0, world.DECK_Y + 6.0, 0.0)
+	var hung := Vector3(6.2, water - 1.0, 0.0)
+	var edge: Vector3 = crane._env.gunwale(tip, hung)
+	if not edge.is_finite() or absf(edge.y - world.DECK_Y) > 0.01 or absf(absf(edge.x) - world.BARGE_SIZE.x * 0.5) > 0.05:
+		return "rope from over the deck to a hook off the side doesn't bend at the gunwale (%s)" % edge
+	if crane._env.push_hull(Vector3(4.8, world.DECK_Y - 0.5, 0.0), 0.02).x < world.BARGE_SIZE.x * 0.5:
+		return "a bit of rope inside the hull wasn't put back outside it"
 	if world.high_water_at(6) < world.high_water_at(0) + 1.5 or world.high_water_at(Sites.DOCK) > world.FLOAT_LEVEL:
 		return "far spots should be deeper than home waters, and nothing should lift at the dock"
 	_log("high water: %.2f m over the mud, deck %.2f m clear of it" % [water - mud, world.DECK_Y - water])

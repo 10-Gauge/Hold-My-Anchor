@@ -479,6 +479,7 @@ func _ready() -> void:
 	crane.position = CRANE_POS
 	add_child(crane)
 	crane.floor_at = rope_floor
+	crane.hull_at = rope_hull
 	weather = WeatherScript.new()
 	weather.name = "Weather"
 	weather.world = self
@@ -3131,6 +3132,14 @@ func rope_floor(p: Vector3) -> float:
 		return DECK_Y
 	var f := dig_field()
 	return f.height_at(p) if f != null else -tide_lift()
+
+
+## The barge's hull for the crane rope to bend round: half beam, stern z,
+## bow z, deck height. Zero on the small boats.
+func rope_hull() -> Vector4:
+	if vessel != VESSEL_BARGE:
+		return Vector4.ZERO
+	return Vector4(BARGE_SIZE.x * 0.5, -BARGE_SIZE.z * 0.5 - 0.25, BARGE_SIZE.z * 0.5 + 0.3 + _deck_extra, DECK_Y)
 
 
 ## Host, every tick: shapes the mud round anything newly buried and keeps the

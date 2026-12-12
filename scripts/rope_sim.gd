@@ -271,6 +271,8 @@ func _collide(last: int, rub: bool) -> void:
 		if boxed:
 			p = env.push_out(p, radius)
 			touching = env.hit
+		p = env.push_hull(p, radius)
+		touching = touching or env.hit
 		if lumped and i > 1 and p.y < lump_top:
 			# out sideways, the nearest way round
 			var on := lump_a + lump * clampf((p - lump_a).dot(lump) / lump_sq, 0.0, 1.0)
