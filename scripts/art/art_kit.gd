@@ -445,6 +445,20 @@ class _Flicker:
 
 # --- Signs ----------------------------------------------------------------------------
 
+## Paints every surface of a finished model `col`, over its own wear and grain.
+static func tint(node: Node, col: Color) -> void:
+	for mi: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(i) as StandardMaterial3D
+			if m == null:
+				continue
+			m = m.duplicate() as StandardMaterial3D
+			m.albedo_color = col.lightened(0.1)
+			mi.set_surface_override_material(i, m)
+
+
 ## A painted board on two posts with `text` on it (both faces).
 static func sign_board(text: String, width: float, height: float, board_col: Color, ink: Color, post_h: float = 1.2, font_size: int = 64) -> Node3D:
 	var root := Node3D.new()
@@ -456,6 +470,14 @@ static func sign_board(text: String, width: float, height: float, board_col: Col
 	board.material_override = wood
 	board.position.y = post_h + height * 0.5
 	root.add_child(board)
+	# the finished board, framed and nailed, painted the colour asked for
+	var made := Props.custom_model("sign_board")
+	if made != null:
+		board.visible = false
+		made.scale = Vector3(width, height, 1.0)
+		made.position.y = board.position.y
+		tint(made, board_col)
+		root.add_child(made)
 	if post_h > 0.0:
 		for sx in [-1.0, 1.0]:
 			var post := MeshInstance3D.new()
@@ -465,6 +487,12 @@ static func sign_board(text: String, width: float, height: float, board_col: Col
 			post.material_override = AreaArt.tex_mat("wood", Color(0.55, 0.45, 0.35), 0.8)
 			post.position = Vector3(sx * (width * 0.5 - 0.12), (post_h + height) * 0.5, -0.06)
 			root.add_child(post)
+			var made_post := Props.custom_model("sign_post")
+			if made_post != null:
+				post.visible = false
+				made_post.scale = Vector3(1.0, post_h + height, 1.0)
+				made_post.position = Vector3(post.position.x, 0.0, -0.075)
+				root.add_child(made_post)
 	for face in [1.0, -1.0]:
 		var l := Label3D.new()
 		l.text = text
