@@ -61,6 +61,13 @@ static func _ball(parent: Node3D, r: float, pos: Vector3, mat: String, squash :=
 ## A carved post of `faces` stacked faces, each a different scowl, `scale`
 ## sizes it (a face is about 1.25 m tall at 1.0).
 static func totem(seed_value: int, faces: int, scale: float = 1.0) -> Node3D:
+	# the finished posts: one, two or three faces, crested with wings or feathers
+	var made := Props.custom_model("tiki_totem_%d_%s" % [clampi(faces, 1, 3), "w" if posmod(seed_value, 2) == 0 else "f"])
+	if made != null:
+		var holder := Node3D.new()
+		made.scale = Vector3.ONE * scale
+		holder.add_child(made)
+		return holder
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var root := Node3D.new()
@@ -138,6 +145,11 @@ static func _face(body: Node3D, rng: RandomNumberGenerator, y0: float, fh: float
 ## The carved beam across the village gate, `width` wide.
 static func lintel(width: float) -> Node3D:
 	var root := Node3D.new()
+	var made := Props.custom_model("tiki_lintel")
+	if made != null:
+		made.scale = Vector3(width / 5.6, 1.0, 1.0)
+		root.add_child(made)
+		return root
 	_box(root, Vector3(width + 0.8, 0.5, 0.42), Vector3(0, 0.25, 0), "darkwood")
 	_box(root, Vector3(width + 1.4, 0.18, 0.5), Vector3(0, 0.6, 0), "wood")
 	# upturned ends like a canoe's prow
@@ -173,6 +185,10 @@ static func hut(seed_value: int, big := false) -> Node3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var root := Node3D.new()
+	var made := Props.custom_model("tiki_hut_big" if big else "tiki_hut_small")
+	if made != null:
+		root.add_child(made)
+		return root
 	var r := 2.0 if big else 1.7
 	var floor_y := 0.55 if big else 0.15
 	var wall_h := 1.9
@@ -293,6 +309,11 @@ static func _ring(r: float, y: float, thick: float) -> MeshInstance3D:
 ## A hide drum on a carved wooden body, `r` across the head, `h` tall.
 static func drum(r: float, h: float) -> Node3D:
 	var root := Node3D.new()
+	var made := Props.custom_model("tiki_drum")
+	if made != null:
+		made.scale = Vector3(r / 0.4, h / 0.85, r / 0.4)
+		root.add_child(made)
+		return root
 	var body := ArtKit.lathe(PackedVector2Array([Vector2(r * 0.75, 0.0), Vector2(r * 0.6, h * 0.2), Vector2(r * 0.55, h * 0.35), Vector2(r * 0.95, h * 0.7), Vector2(r, h * 0.97), Vector2(0.0, h * 0.97)]), _mat("darkwood"), 14)
 	root.add_child(body)
 	var head := ArtKit.lathe(PackedVector2Array([Vector2(r * 1.04, h * 0.92), Vector2(r * 1.03, h), Vector2(0.0, h + 0.01)]), _mat("hide"), 16)
@@ -317,6 +338,12 @@ static func canoe(seed_value: int) -> Node3D:
 	rng.seed = seed_value
 	var root := Node3D.new()
 	var length := rng.randf_range(5.0, 6.4)
+	var made := Props.custom_model("tiki_canoe")
+	if made != null:
+		# the model's outrigger is on +z; mirror it for the other side
+		made.scale = Vector3(length / 5.7, 1.0, 1.0 if rng.randf() < 0.5 else -1.0)
+		root.add_child(made)
+		return root
 	var pts := PackedVector3Array()
 	var radii := PackedFloat32Array()
 	var n := 9
@@ -362,6 +389,10 @@ static func canoe(seed_value: int) -> Node3D:
 ## with a red stone topknot.
 static func stone_head() -> Node3D:
 	var root := Node3D.new()
+	var made := Props.custom_model("tiki_stone_head")
+	if made != null:
+		root.add_child(made)
+		return root
 	var stone := _mat("stone")
 	# torso: a tapering square block, half sunk in the ground
 	var torso := ArtKit.lathe(PackedVector2Array([Vector2(1.45, -0.4), Vector2(1.5, 0.6), Vector2(1.25, 1.6), Vector2(0.95, 2.0), Vector2(0.0, 2.05)]), stone, 4)
@@ -472,6 +503,15 @@ static func stone_post(seed_value: int) -> Node3D:
 	rng.seed = seed_value
 	var root := Node3D.new()
 	var h := rng.randf_range(2.1, 2.7)
+	var made := Props.custom_model("tiki_stone_post")
+	if made != null:
+		made.scale = Vector3(1.0, h / 2.4, 1.0)
+		root.add_child(made)
+		if rng.randf() < 0.5:
+			var fire := ArtKit.flame(0.35, false)
+			fire.position.y = h + 0.2
+			root.add_child(fire)
+		return root
 	var stone := _mat("stone")
 	var post := ArtKit.lathe(PackedVector2Array([Vector2(0.42, -0.2), Vector2(0.4, h * 0.3), Vector2(0.36, h * 0.92), Vector2(0.28, h), Vector2(0.0, h + 0.05)]), stone, 6)
 	root.add_child(post)

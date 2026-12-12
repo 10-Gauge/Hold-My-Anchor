@@ -34,6 +34,11 @@ static func model(kind: String) -> Node3D:
 			m.position.y = Kit.size_of(m).x * 0.5
 		n.add_child(m)
 		return n
+	# the finished models, made at the same size and sitting on the origin
+	var made := Props.custom_model("afind_" + kind)
+	if made != null:
+		n.add_child(made)
+		return n
 	var brass := Build.mat(Color(0.82, 0.62, 0.26), 0.32, 0.9)
 	var green_brass := Build.mat(Color(0.42, 0.55, 0.4), 0.6, 0.5)
 	var gold := Build.mat(Color(1.0, 0.8, 0.3), 0.18, 1.0)

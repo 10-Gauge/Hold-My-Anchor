@@ -93,6 +93,36 @@ static func _prop(parent: Node3D, name: String, size: float, pos: Vector3, yaw: 
 	return n
 
 
+## The finished model `name` from models/custom, or null when it isn't there.
+static func _model(name: String) -> Node3D:
+	return Props.custom_model(name)
+
+
+## Hides the shapes standing straight under `root` (meshes, multimeshes,
+## lettering), keeping foundations sunk below `keep_below`, the waving flag
+## and anything in `keep` - the model stands in for the rest. Colliders,
+## lights and kit props are left alone.
+static func _hide_shapes(root: Node3D, keep_below := -INF, keep: Array = []) -> void:
+	for c in root.get_children():
+		if c in keep:
+			continue
+		if c is GeometryInstance3D:
+			var g := c as GeometryInstance3D
+			if g.material_override is ShaderMaterial:
+				continue
+			g.visible = false
+			# a foundation sunk into the ground keeps its size in the model's concrete
+			if g is MeshInstance3D and g.position.y < keep_below:
+				var mi := g as MeshInstance3D
+				var foot := _model("fort_footing")
+				if foot == null or mi.mesh == null:
+					mi.visible = true
+					continue
+				foot.transform = mi.transform
+				foot.scale = mi.mesh.get_aabb().size
+				root.add_child(foot)
+
+
 static func _label(parent: Node3D, text: String, pos: Vector3, yaw: float, px: float, col: Color, size := 96) -> Label3D:
 	var l := Label3D.new()
 	l.text = text
@@ -230,6 +260,11 @@ static func gannet_arms(dress: Node3D, solid: StaticBody3D) -> void:
 	shade.position = Vector3(x0 - 0.6, y + 2.92, cz)
 	root.add_child(shade)
 	_interior(root, solid, x0, x1, z0, z1, y, wall_h)
+	var made := _model("fort_gannet_arms")
+	if made != null:
+		_hide_shapes(root)
+		made.position = Vector3((x0 + x1) * 0.5, y, cz)
+		root.add_child(made)
 
 
 ## A wall along z at `x`, from z0 to z1, with `holes` [z from, z to] cut
@@ -467,6 +502,7 @@ static func bunker(dress: Node3D, id: int, solid: StaticBody3D) -> void:
 	root.add_child(mmi)
 	# the gun: a long barrel on a pivot mount, poking out through the slit
 	var gun := Node3D.new()
+	gun.name = "Gun"
 	gun.position = Vector3(2.2, 0, 0)
 	root.add_child(gun)
 	var mount := ArtKit.lathe(PackedVector2Array([Vector2(1.0, 0.0), Vector2(1.0, 0.2), Vector2(0.6, 0.35), Vector2(0.5, 0.9), Vector2(0.0, 0.95)]), _mat("olive"), 16)
@@ -527,6 +563,11 @@ static func bunker(dress: Node3D, id: int, solid: StaticBody3D) -> void:
 	_sandbag_wall(root, body, Vector3(-half.x - 2.6, 0, 0), 3.4, 3, 0.0)
 	# a concrete apron round the door so it doesn't sit on a hillside
 	_blk(root, Vector3(3.2, depth, half.y * 2.0 + 0.4), Vector3(-half.x - 1.6, -depth * 0.5 - 0.02, 0), "darkconc", body)
+	var made := _model("fort_battery")
+	if made != null:
+		_hide_shapes(root, -0.1)
+		gun.visible = false
+		root.add_child(made)
 
 
 ## A straight wall of sandbags `length` long, `rows` high, centred on `at`,
@@ -633,6 +674,7 @@ static func tower(dress: Node3D, id: int, solid: StaticBody3D, at: Vector2) -> v
 		_rod(root, Vector3(x, -0.4 + t * (top + 0.4), -0.25), Vector3(x, -0.4 + t * (top + 0.4), 0.25), 0.02, "darkplank", 4)
 	# searchlight on a yoke, aimed out to sea
 	var sl := Node3D.new()
+	sl.name = "Searchlight"
 	sl.position = Vector3(head - 0.2, top + 0.9, 0)
 	sl.rotation = Vector3(0, -0.4, -0.15)
 	root.add_child(sl)
@@ -650,6 +692,16 @@ static func tower(dress: Node3D, id: int, solid: StaticBody3D, at: Vector2) -> v
 	lens.rotation.z = PI / 2
 	sl.add_child(lens)
 	_blk(sl, Vector3(0.06, 0.7, 0.8), Vector3(0, -0.35, 0), "steel")
+	var made := _model("fort_tower")
+	if made != null:
+		_hide_shapes(root)
+		sl.visible = false
+		# the model's platform is 7.5 up; stretch the legs for a sloping foot
+		made.position.y = -0.4
+		made.scale.y = (top + 0.4) / 7.9
+		var inner := made.get_child(0) as Node3D
+		inner.position.y = 0.4
+		root.add_child(made)
 
 
 ## A lattice radio mast with guy wires and a red light on top, and the
@@ -715,6 +767,27 @@ static func radio_mast(dress: Node3D, id: int, at: Vector2) -> void:
 	_blk(shed, Vector3(0.9, 1.8, 0.05), Vector3(0.6, 0.9, 1.01), "trim")
 	_blk(shed, Vector3(0.7, 0.5, 0.05), Vector3(-0.6, 1.3, 1.01), "glass")
 	_rod(shed, Vector3(-1.0, 2.1, -0.6), Vector3(-3.0, 4.0, -0.6), 0.01, "wire", 3)
+	var made := _model("fort_radio_mast")
+	if made != null:
+		var wires: Array = []
+		for c in root.get_children():
+			if c is MeshInstance3D and (c as MeshInstance3D).material_override == _mat("wire"):
+				wires.append(c)
+		_hide_shapes(root, -INF, wires + [bl])
+		beacon.visible = false
+		root.add_child(made)
+		for k in 3:
+			var a := k * TAU / 3.0 + PI / 3.0
+			var dx := Vector2(cos(a), sin(a)) * 12.0
+			var anchor := _model("fort_guy_anchor")
+			if anchor != null:
+				anchor.position = Vector3(dx.x, _h(at.x + dx.x, at.y + dx.y) - (y0 - 0.2), dx.y)
+				root.add_child(anchor)
+	var hut := _model("fort_radio_shed")
+	if hut != null:
+		_hide_shapes(shed)
+		hut.position.y = -0.1
+		shed.add_child(hut)
 
 
 ## A Nissen hut: a half-round shed of corrugated iron with timber ends.
@@ -788,6 +861,14 @@ static func nissen_hut(dress: Node3D, id: int, solid: StaticBody3D, at: Vector2,
 		var drum := ArtKit.lathe(PackedVector2Array([Vector2(0.29, 0), Vector2(0.3, 0.05), Vector2(0.29, 0.45), Vector2(0.3, 0.5), Vector2(0.29, 0.88), Vector2(0.0, 0.88)]), _mat("olive" if k % 2 else "rust"), 12)
 		drum.position = Vector3(-3.0 + k * 0.66, 0.1, r + 0.5)
 		root.add_child(drum)
+	var made := _model("fort_nissen_hut")
+	if made != null:
+		_hide_shapes(root, -0.1)
+		for c in root.get_children():
+			if c is Node3D and not (c is GeometryInstance3D) and c != made:
+				(c as Node3D).visible = false
+		made.position.y = 0.1
+		root.add_child(made)
 
 
 ## The flagstaff: a white mast with a yard, halyards and a flag streaming
@@ -817,6 +898,10 @@ static func flagpole(dress: Node3D, id: int, at: Vector2) -> void:
 	flag.material_override = _flag_mat()
 	flag.position = Vector3(1.25, 9.1, 0)
 	root.add_child(flag)
+	var made := _model("fort_flagpole")
+	if made != null:
+		_hide_shapes(root)
+		root.add_child(made)
 
 
 static func _flag_mat() -> ShaderMaterial:
@@ -886,6 +971,7 @@ static func gun_pit(dress: Node3D, id: int, solid: StaticBody3D, at: Vector2, rn
 	root.add_child(ped)
 	AreaArt.add_box(solid, Vector3(0.9, 1.2, 0.9), Transform3D(Basis(), root.position + Vector3(0, 0.6, 0)))
 	var head := Node3D.new()
+	head.name = "Gun"
 	head.position.y = 1.0
 	head.rotation = Vector3(0, rng.randf() * TAU, 0)
 	root.add_child(head)
@@ -897,6 +983,11 @@ static func gun_pit(dress: Node3D, id: int, solid: StaticBody3D, at: Vector2, rn
 	_blk(head, Vector3(0.3, 0.05, 0.3), Vector3(-0.6, -0.15, 0), "darkplank")
 	# a spent shell box and an empty tin in the bottom
 	_prop(root, "ammo_box", 0.5, Vector3(1.1, 0.0, -0.9), rng.randf() * TAU)
+	var made := _model("fort_gun_pit")
+	if made != null:
+		_hide_shapes(root)
+		head.visible = false
+		root.add_child(made)
 
 
 ## A barbed wire fence along `pts`: angled pickets, strands sagging between,
@@ -915,7 +1006,12 @@ static func wire_line(dress: Node3D, id: int, pts: Array) -> void:
 	var last: Vector2 = pts[pts.size() - 1]
 	posts.append(Vector3(last.x, _h(last.x, last.y), last.y))
 	for p in posts:
-		_rod(root, p + Vector3(0, -0.3, 0), p + Vector3(0.05, 1.35, 0.03), 0.04, "darkplank", 5)
+		var picket := _model("fort_picket")
+		if picket != null:
+			picket.position = p
+			root.add_child(picket)
+		else:
+			_rod(root, p + Vector3(0, -0.3, 0), p + Vector3(0.05, 1.35, 0.03), 0.04, "darkplank", 5)
 	for strand in 3:
 		var hy := 0.35 + strand * 0.4
 		for i in posts.size() - 1:
@@ -952,6 +1048,9 @@ static func wire_line(dress: Node3D, id: int, pts: Array) -> void:
 
 ## A Czech hedgehog: three steel angles crossed at the middle.
 static func hedgehog() -> Node3D:
+	var made := _model("fort_hedgehog")
+	if made != null:
+		return made
 	var root := Node3D.new()
 	var dirs := [Vector3(1, 1, 0), Vector3(-1, 1, 1), Vector3(0, 1, -1)]
 	for d: Vector3 in dirs:
