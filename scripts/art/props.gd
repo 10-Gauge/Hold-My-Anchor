@@ -445,6 +445,9 @@ static func _gull_rigged(custom: Node3D) -> Node3D:
 			if up is Node3D:
 				to_top = (up as Node3D).transform * to_top
 			up = up.get_parent()
+		for sub in part.find_children("*", "", true, false):
+			sub.owner = null
+		part.owner = null
 		part.get_parent().remove_child(part)
 		part.transform = to_top * part.transform
 		n.add_child(part)
