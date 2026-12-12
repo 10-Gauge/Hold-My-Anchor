@@ -11,6 +11,9 @@ uniform float wave_scale = 0.08;
 uniform float wave_speed = 0.6;
 uniform float depth_fade = 2.5;
 uniform float foam_width = 0.6;
+// how much of the edge foam to draw: a thin sheet just over the flats is
+// shallow everywhere, so full edge foam turned the whole of it white
+uniform float shore_foam = 1.0;
 uniform float clarity = 0.65;
 // how strongly the water colours what's seen through it (1: fully, 0: not at all)
 uniform float tint = 1.0;
@@ -150,7 +153,8 @@ void fragment() {
 	// foam along the edges where it meets mud, hulls, rocks
 	float foam_noise = noise(sea_xz * 2.5 + vec2(t * 0.6, -t * 0.4));
 	float foam = 1.0 - smoothstep(0.0, foam_width * (0.6 + foam_noise * 0.8), water_depth);
-	foam *= step(0.35, foam_noise + foam * 0.6);
+	foam *= step(0.35, foam_noise + foam * 0.6 * shore_foam);
+	foam *= shore_foam;
 	// white horses on the crests once the sea gets up
 	float crest = swell(sea_xz) / max(swell_amp, 0.001);
 	float caps = smoothstep(0.42, 0.85, crest + (foam_noise - 0.5) * 0.5) * smoothstep(0.3, 0.6, swell_amp);

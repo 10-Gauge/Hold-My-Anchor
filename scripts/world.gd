@@ -1733,6 +1733,9 @@ func _update_water(delta: float = 0.0) -> void:
 		"draining": target = lerpf(LOW_WATER, _high_water, clampf(tide_time_left / DRAIN_SECONDS, 0.0, 1.0))
 		"flooding": target = lerpf(_high_water, LOW_WATER, clampf(tide_time_left / FLOOD_SECONDS, 0.0, 1.0))
 	_water_level = target
+	if _tide_water != null and _tide_water.material_override is ShaderMaterial:
+		# a few centimetres over the flats is all edge: thin the foam right down
+		(_tide_water.material_override as ShaderMaterial).set_shader_parameter("shore_foam", lerpf(0.0, 1.0, smoothstep(0.05, 0.8, _water_level)))
 	# the open sea past the shelf stays at its own level (Scenery.SEA_FLOOR)
 	# while the tide's out; the tide's sheet only shows once it's well above
 	# that, more than the two sets of waves together, or the two surfaces cut
