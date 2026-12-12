@@ -63,6 +63,15 @@ func run(shots: Node) -> void:
 	await _clip("sea_edge_low", Vector3(250, 12, -120), Vector3(380, -0.4, -260), Vector3(260, 12, -100), Vector3(320, -0.4, -280))
 	if _wanted("tide_cross"):
 		await _tide_cross()
+	# the whole flood, low water to high, for anything that pops as it rises
+	if _wanted("tide_full"):
+		await _tide_rise("tide_full", Vector3(-20, 14, 30), Vector3(0, 0, -40))
+		_stage()
+		await _wait(1.0)
+	if _wanted("tide_pools"):
+		await _tide_rise("tide_pools", Vector3(-40, 9, -15), Vector3(-55, 0, -40))
+		_stage()
+		await _wait(1.0)
 	await _clip("flats_far", Vector3(0, 5, -20), Vector3(-60, 0, -70), Vector3(0, 5, -20), Vector3(60, 0, -70))
 
 	# the harbour town
@@ -158,6 +167,23 @@ func _tide_cross() -> void:
 	print("clips: tide_cross -> %s (water %.2f)" % [dir, world._water_level])
 	world.tide_state = "low"
 	world.tide_time_left = 400.0
+
+
+## Holds at low water, then floods all the way to high water.
+func _tide_rise(clip_name: String, at: Vector3, look: Vector3) -> void:
+	await _place(at, look)
+	var dir := out_dir.path_join(clip_name)
+	DirAccess.make_dir_recursive_absolute(dir)
+	world.tide_state = "flooding"
+	var frames := HOLD + MOVE * 2
+	for f in frames:
+		var k := clampf(float(f - HOLD) / (MOVE * 2), 0.0, 1.0)
+		var level := lerpf(world.LOW_WATER + 0.01, world._high_water - 0.01, k)
+		world.tide_time_left = world.FLOOD_SECONDS * inverse_lerp(world._high_water, world.LOW_WATER, level)
+		await _place(at, look, false)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg(dir.path_join("%04d.jpg" % f), 0.92)
+	print("clips: %s -> %s (water %.2f)" % [clip_name, dir, world._water_level])
 
 
 ## The barge sits still and the island slides in towards her.
