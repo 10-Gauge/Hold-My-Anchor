@@ -93,8 +93,13 @@ void fragment() {
 	grass *= 1.0 + (texture(grass_tex, top * 0.017).g - 0.5) * 0.6;
 	vec3 bed = texture(bed_tex, top * bed_scale).rgb * bed_tint;
 	bed *= 1.0 + breakup * 0.4;
-	vec3 rock = tri_sample(rock_tex, v_pos, w, rock_scale) * rock_tint;
-	rock *= 1.0 + (tri_sample(rock_tex, v_pos, w, 0.013).r - 0.5) * 0.5;
+	// bare rock where it's too steep for anything to sit (only sampled there)
+	float r = smoothstep(rock_flat + 0.06, rock_flat - 0.08, n.y);
+	vec3 rock = vec3(0.0);
+	if (r > 0.001) {
+		rock = tri_sample(rock_tex, v_pos, w, rock_scale) * rock_tint;
+		rock *= 1.0 + (tri_sample(rock_tex, v_pos, w, 0.013).r - 0.5) * 0.5;
+	}
 	vec3 path = texture(path_tex, top * path_scale).rgb * path_tint;
 
 	// where the grass starts (with a ragged edge), and how flat it needs to be
@@ -107,8 +112,6 @@ void fragment() {
 	// volcanic ash on the upper slopes
 	float ash = smoothstep(ash_from - 4.0, ash_from + 6.0, h + breakup * 6.0);
 	col = mix(col, col * 0.35 + ash_tint * 0.65, ash);
-	// bare rock where it's too steep for anything to sit
-	float r = smoothstep(rock_flat + 0.06, rock_flat - 0.08, n.y);
 	col = mix(col, rock, r);
 	// paths and clearings painted into the vertex colour (red), and where grass
 	// may grow (green)

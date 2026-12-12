@@ -329,6 +329,21 @@ static func ember_isle(root: Node3D) -> void:
 			continue
 		var sz := rng.randf_range(1.0, 3.6)
 		AreaArt.boulder(dress, Vector3(p.x, _h(id, p.x, p.y) - sz * 0.25, p.y), Vector3(sz * 1.2, sz * 0.8, sz), rng.randi(), basalt, solid if r > 120.0 else null)
+	# old lava flows down the cone: ridges of black rock with clinker strewn
+	# along them
+	var flow := AreaArt.rock_material("stone", Color(0.22, 0.2, 0.2))
+	for f in 7:
+		var a := rng.randf() * TAU
+		var r := 30.0
+		while r < 120.0:
+			var p := SeaAreas.EMBER_C + Vector2(cos(a), sin(a)) * r
+			var y := _h(id, p.x, p.y)
+			if y < 6.0 or p.distance_to(SeaAreas.VILLAGE) < 26.0 or SeaAreas.stair_at(p).y < 6.0:
+				break
+			var sz := rng.randf_range(2.2, 4.2) * (1.2 - r / 160.0)
+			AreaArt.boulder(dress, Vector3(p.x, y - sz * 0.35, p.y), Vector3(sz * 1.4, sz * 0.6, sz * 2.2), rng.randi(), flow, solid if sz > 2.6 else null)
+			a += rng.randf_range(-0.05, 0.05)
+			r += sz * 1.1
 	# outrigger canoes pulled up on the black sand
 	for k in 3:
 		var cp := Vector2(50.0 + k * 3.2, 9.0 + k * 2.2)

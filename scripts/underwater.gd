@@ -103,7 +103,7 @@ func _process(delta: float) -> void:
 	env.fog_light_color = fog_col
 	env.fog_light_energy = 1.0
 	env.fog_sun_scatter = 0.25 * light
-	env.fog_density = 3.0 / maxf(vis * lerpf(0.55, 1.0, light), 4.0)
+	env.fog_density = 2.2 / maxf(vis * lerpf(0.6, 1.0, light), 4.0)
 	env.fog_sky_affect = 1.0
 	env.fog_height_density = 0.0
 	env.fog_aerial_perspective = 0.0

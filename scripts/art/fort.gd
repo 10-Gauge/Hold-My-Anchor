@@ -18,7 +18,7 @@ static func _mat(key: String) -> Material:
 		"darkconc": m = AreaArt.tex_mat("concrete", Color(0.5, 0.5, 0.47), 0.35, 0.95)
 		"render": m = AreaArt.tex_mat("concrete", Color(0.93, 0.9, 0.82), 0.4, 0.9)
 		"trim": m = AreaArt.tex_mat("wood", Color(0.18, 0.3, 0.26), 0.8, 0.7)
-		"plank": m = AreaArt.tex_mat("wood", Color(0.62, 0.5, 0.38), 0.7, 0.85)
+		"plank": m = AreaArt.tex_mat("wood", Color(0.78, 0.6, 0.42), 0.7, 0.85)
 		"darkplank": m = AreaArt.tex_mat("wood", Color(0.36, 0.27, 0.2), 0.7, 0.85)
 		"tin": m = AreaArt.tex_mat("rust", Color(0.72, 0.6, 0.52), 0.5, 0.6, 0.4)
 		"rust": m = AreaArt.tex_mat("rust", Color(0.9, 0.8, 0.75), 0.8, 0.7, 0.5)
@@ -314,8 +314,8 @@ static func _interior(root: Node3D, solid: StaticBody3D, x0: float, x1: float, z
 	root.add_child(bulb)
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.85, 0.62)
-	light.light_energy = 1.8
-	light.omni_range = 9.0
+	light.light_energy = 3.0
+	light.omni_range = 11.0
 	light.shadow_enabled = false
 	light.position = Vector3(55.4, y + h - 0.8, cz)
 	root.add_child(light)

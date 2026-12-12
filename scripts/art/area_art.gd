@@ -225,6 +225,8 @@ static func paint(id: int, x: float, z: float, h: float) -> Color:
 			var s := SeaAreas.stair_at(Vector2(x, z))
 			path = maxf(path, smoothstep(3.6, 2.2, s.y) * 0.9)
 			path = maxf(path, smoothstep(10.0, 6.0, Vector2(x, z).distance_to(SeaAreas.SHRINE)) * 0.9)
+			# nothing grows up on the cone
+			grass = smoothstep(34.0, 24.0, h)
 		9:
 			var g := Vector2(x, z).distance_to(SeaAreas.STORE_POS)
 			path = smoothstep(13.0, 9.5, g)

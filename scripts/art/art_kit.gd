@@ -471,12 +471,18 @@ static func sign_board(text: String, width: float, height: float, board_col: Col
 		l.font_size = font_size
 		l.outline_size = 0
 		l.modulate = ink
-		l.pixel_size = height / float(font_size) * 0.42
+		# as big as fits: every line across the board, all the lines down it
+		var lines := text.split("\n")
+		var longest := 1
+		for ln in lines:
+			longest = maxi(longest, ln.length())
+		var by_height := height * 0.82 / (float(font_size) * 1.2 * lines.size())
+		var by_width := width * 0.9 / (float(font_size) * 0.62 * longest)
+		l.pixel_size = minf(by_height, by_width)
 		l.position = Vector3(0, post_h + height * 0.5, 0.035 * face)
 		l.rotation.y = 0.0 if face > 0.0 else PI
 		l.double_sided = false
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.width = width / l.pixel_size * 0.92
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.autowrap_mode = TextServer.AUTOWRAP_OFF
 		root.add_child(l)
 	return root

@@ -14,11 +14,11 @@ void fragment() {
 	vec2 wob = vec2(sin(uv.y * 22.0 + TIME * 1.7), cos(uv.x * 19.0 + TIME * 1.3)) * 0.0025;
 	vec3 col = texture(screen_tex, uv + wob).rgb;
 	// water soaks up the reds first, then the greens
-	vec3 absorb = mix(vec3(1.0), tint.rgb * 1.6 + vec3(0.12), clamp(0.55 + depth * 0.02, 0.0, 0.9));
+	vec3 absorb = mix(vec3(1.0), tint.rgb * 1.8 + vec3(0.22), clamp(0.45 + depth * 0.015, 0.0, 0.8));
 	col *= absorb;
 	col = mix(col, tint.rgb * light, 0.12);
 	// darker round the edges, and darker still deep down
 	float vig = smoothstep(1.05, 0.35, length(uv - vec2(0.5)) * 1.35);
-	col *= mix(0.55, 1.0, vig) * mix(0.55, 1.0, light);
+	col *= mix(0.7, 1.0, vig) * mix(0.72, 1.0, light);
 	COLOR = vec4(col, 1.0);
 }

@@ -284,11 +284,11 @@ static func _ellipse_rects(out: Array[Rect2], c: Vector2, r: Vector2) -> void:
 ## how quickly the light goes with depth].
 static func water_look(id: int) -> Array:
 	match id:
-		7, 12: return [Color(0.1, 0.55, 0.6), 46.0, 0.028]
-		8: return [Color(0.06, 0.32, 0.42), 30.0, 0.04]
-		9: return [Color(0.08, 0.36, 0.42), 30.0, 0.04]
-		10: return [Color(0.07, 0.32, 0.36), 26.0, 0.045]
-		11: return [Color(0.03, 0.18, 0.32), 24.0, 0.055]
+		7, 12: return [Color(0.12, 0.58, 0.62), 64.0, 0.02]
+		8: return [Color(0.08, 0.38, 0.48), 46.0, 0.028]
+		9: return [Color(0.1, 0.42, 0.48), 46.0, 0.028]
+		10: return [Color(0.09, 0.4, 0.44), 42.0, 0.03]
+		11: return [Color(0.05, 0.26, 0.4), 36.0, 0.04]
 	return [Color(0.12, 0.3, 0.28), 14.0, 0.06]
 
 
