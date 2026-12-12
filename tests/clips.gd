@@ -72,6 +72,8 @@ func run(shots: Node) -> void:
 		await _tide_rise("tide_pools", Vector3(-40, 9, -15), Vector3(-55, 0, -40))
 		_stage()
 		await _wait(1.0)
+	if _wanted("rope_edge"):
+		await _rope_edge()
 	await _clip("flats_far", Vector3(0, 5, -20), Vector3(-60, 0, -70), Vector3(0, 5, -20), Vector3(60, 0, -70))
 
 	# the harbour town
@@ -96,6 +98,11 @@ func run(shots: Node) -> void:
 		await _sailing("sailing", Vector3(2.5, 4.5, 2.0), Vector3(9, -2, 10), Vector2(0.0, -450.0), 0)
 	if _wanted("sailing_under"):
 		await _sailing("sailing_under", Vector3(6, -2.5, 0), Vector3(7, -6, 3), Vector2(0.0, -450.0), 0)
+	# running in towards an island: the open bed meets the island's own slopes
+	if _wanted("sailing_isle"):
+		await _sailing("sailing_isle", Vector3(6, -2.5, 0), Vector3(7, -6, 3), Sites.sea_pos(7) + Vector2(0.0, -260.0), 7)
+	if _wanted("sailing_isle_deck"):
+		await _sailing("sailing_isle_deck", Vector3(2.5, 4.5, 2.0), Vector3(14, -4, 16), Sites.sea_pos(7) + Vector2(0.0, -260.0), 7)
 	# off the end of the home flats, over the mud
 	if _wanted("sailing_flats"):
 		await _sailing("sailing_flats", Vector3(6, -2.5, 0), Vector3(7, -6, 3), Sites.sea_pos(7) + Vector2(0.0, -400.0), 0)
@@ -167,6 +174,49 @@ func _tide_cross() -> void:
 	print("clips: tide_cross -> %s (water %.2f)" % [dir, world._water_level])
 	world.tide_state = "low"
 	world.tide_time_left = 400.0
+
+
+## Boom over the deck and the hook down off the side: the rope should bend
+## over the gunwale, not run through the deck.
+func _rope_edge() -> void:
+	var crane = world.crane
+	var hull: Vector4 = crane._env.hull
+	# point the boom out to starboard, then pull it in till the tip is over the deck
+	var best_yaw := 0.0
+	var best_x := -INF
+	for k in 36:
+		crane.yaw = TAU * k / 36.0
+		crane.boom_length = 9.0
+		await get_tree().physics_frame
+		var x: float = crane.tip_global().x
+		if x > best_x:
+			best_x = x
+			best_yaw = crane.yaw
+	crane.yaw = best_yaw
+	for k in 40:
+		crane.boom_length = 9.0 - k * 0.15
+		await get_tree().physics_frame
+		if crane.tip_global().x < hull.x - 3.0:
+			break
+	crane.rope_length = 12.0
+	var tip: Vector3 = crane.tip_global()
+	var hang := Vector3(hull.x + 2.2, hull.w - 3.0, tip.z)
+	var edge := Vector3(hull.x, hull.w, tip.z)
+	print("clips: rope_edge hull %s tip %s hook at %s" % [hull, tip, hang])
+	var a := edge + Vector3(7.0, 2.5, 7.0)
+	var b := edge + Vector3(7.0, 2.5, -7.0)
+	edge = edge.lerp(tip, 0.3)
+	var dir := out_dir.path_join("rope_edge")
+	DirAccess.make_dir_recursive_absolute(dir)
+	for f in HOLD + MOVE:
+		var k := smoothstep(0.0, 1.0, clampf(float(f - HOLD) / MOVE, 0.0, 1.0))
+		# sway the hook out and back a little so the bend point moves
+		crane.hook.global_position = hang + Vector3(sin(f * 0.05) * 0.8, 0.0, 0.0)
+		crane.hook.linear_velocity = Vector3.ZERO
+		await _place(a.lerp(b, k), edge, false)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg(dir.path_join("%04d.jpg" % f), 0.92)
+	print("clips: rope_edge -> %s" % dir)
 
 
 ## Holds at low water, then floods all the way to high water.
