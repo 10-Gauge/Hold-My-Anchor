@@ -21,7 +21,7 @@ const BURST_T := 0.26  # how long the coins fly outward before heading home
 const HOME_T := 0.5  # how long the trip to the counter takes
 const MAX_SPREAD := 0.7  # the last coin leaves this long after the first
 const GRAVITY := 1500.0
-const TRAIL := 9
+const TRAIL := 6
 
 var _coins: Array = []  # of Dictionary
 var _sparks: Array = []  # [pos, vel, life, max life, size, colour]
@@ -266,7 +266,7 @@ func _draw_glow(ci: CanvasItem) -> void:
 		var trail: Array = c["trail"]
 		for k in range(1, trail.size()):
 			var f := 1.0 - float(k) / trail.size()
-			ci.draw_line(trail[k - 1], trail[k], Color(GLOW, 0.5 * f), r * 1.1 * f + 1.0, true)
+			ci.draw_line(trail[k - 1], trail[k], Color(GLOW, 0.4 * f), r * 0.7 * f + 1.0, true)
 		ci.draw_texture_rect(_glow_tex, Rect2(c["p"] - Vector2(r, r) * 2.2, Vector2(r, r) * 4.4), false, Color(GLOW, 0.55))
 	for s in _sparks:
 		var f: float = s[2] / s[3]
