@@ -51,6 +51,35 @@ the pieces that move.
 | critter_star_arm, critter_star_body | centre of the starfish | arm reaches -z | The game turns five arms round the body and tints them |
 | critter_snail | on the ground | head -z | |
 | critter_clam | middle, on the ground | hinge +z | `Lid` hinges at (0, 0.03, 0.06); pale, tinted per clam |
+| tiki_totem_1_w, _1_f, _2_w, _2_f, _3_w, _3_f | foot, 0.3 below the ground line | faces +z | Carved posts with one, two or three faces; `_w` has wings at the top, `_f` a crest of feathers. `Tiki.totem` picks by face count and seed and stretches to height |
+| tiki_lintel | middle | faces +z | The gate beam, 5.6 wide; stretched to width |
+| tiki_hut_big, tiki_hut_small | middle of the floor | door +z | Thatched huts on stilts |
+| tiki_drum | middle of the bottom | | Radius 0.4, 0.85 high; stretched to size |
+| tiki_canoe | middle of the hull bottom | bow +x, outrigger +z | 5.7 long; mirrored in z for the other side |
+| tiki_stone_head | middle of the bottom | faces +z | The great stone face at the shrine |
+| tiki_stone_post | middle of the bottom | faces +z | 2.4 high, a flame bowl on top; stretched to height |
+| afind_<kind> | on the ground, middle | any | One model per area find (scallop, cowrie, bottlemsg, coconut, obsidian, casings, dogtag, helmet, flipflop, pearl, blackpearl, cannonball, flintlock, spyglass, goldbar, porthole, rum, biscuits, sextant, captcap, coal, divehelmet, astrolabe, phone, sunglasses, reel); `AreaFinds.model` uses it when there is no library model |
+| fort_gannet_arms | shop floor, middle (island 55.4, STORE_Y, 9) | false front and door face -x | The gunsmith's with porch, awning, roof, interior shelves, racks of long guns, counter and the stuffed gannet; the game keeps its colliders, lamp light, kit props and the notice board |
+| fort_battery | floor, middle | slit +x, blast door -x | The casemate, gun, shells, table, blast door, sandbags and the grassed roof; sunk foundations become `fort_footing` |
+| fort_tower | foot, middle | ladder -x | Platform 7.5 up, roof and searchlight; `Fort.tower` stretches the legs to the ground |
+| fort_radio_mast | foot | | 22 m lattice with aerials and the red lamp; the game keeps the guy wires and the light |
+| fort_radio_shed | floor, middle | door +z | 2.6 by 2.0 |
+| fort_guy_anchor | middle of the bottom | | Concrete block with an eye, where each guy wire ends |
+| fort_nissen_hut | slab top, middle | runs along x, drums along +z | 11 long, radius 2.9 |
+| fort_flagpole | foot | | 10 m staff on its block; the waving flag is the game's |
+| fort_gun_pit | pit floor, middle | way in just short of +x | Sandbag ring 2.6 out and the twin gun |
+| fort_picket | at the ground line | | Angle-iron wire picket, 0.3 buried |
+| fort_hedgehog | middle of the bottom | | Crossed at 0.75 up |
+| fort_footing | middle | | A 1 m concrete block, stretched to each sunk foundation |
+| isl_board | middle of the top face | runs along z | Jetty board 0.24 by 0.07, 1 long; stretched to length |
+| isl_post, isl_post_carved | top of the post | | 6 m long downwards; radius 0.12 (plain) and 0.17 (lashed, red band 0.25 down) |
+| isl_log | middle | along z | Radius 0.15, 1 long; stretched |
+| isl_bollard | foot | rope trails off +x | Iron bollard on the concrete jetty |
+| isl_driftwood_1, _2, _3 | middle, on the ground | along x | Bleached branch 4 long; scaled to length |
+| isl_torch | at the ground line | | Pole 0.3 under the ground, straw cup at 1.85; the flame is the game's |
+| isl_brazier | middle of the bottom | | Stone bowl 1.2 high; the fire is the game's |
+| isl_step | middle, 0.05 under the tread | rises along z | 2.8 wide, 1 long; stretched to the step's run |
+| isl_flagstone | middle | | 1.3 by 1.1 paving stone, 0.16 thick |
 | anchor | crown, y = 0 | arms along x | |
 | ships_wheel | foot of the stand | helmsman at +z | `Wheel` spins about its own z |
 | crane_hook | throat of the hook | | rope joins at y = 0.95 |

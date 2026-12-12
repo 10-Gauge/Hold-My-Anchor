@@ -10,6 +10,18 @@ class_name IslandArt
 const DECK := 2.0  # jetties are built level with her deck (Scenery.DECK_Y)
 
 
+## Puts the finished model `name` under `parent` at `xf`, scaled by `size`;
+## false when the model isn't there, so the caller builds its own shape.
+static func _piece(parent: Node3D, name: String, xf: Transform3D, size := Vector3.ONE) -> bool:
+	var made := Props.custom_model(name)
+	if made == null:
+		return false
+	made.transform = xf
+	made.scale = size
+	parent.add_child(made)
+	return true
+
+
 static func _h(id: int, x: float, z: float) -> float:
 	return SeaAreas.height(id, x, z)
 
@@ -52,6 +64,8 @@ static func jetty(root: Node3D, id: int, style: String) -> void:
 			# kerb, bollards and a rusty rail along the south side
 			var rust := AreaArt.tex_mat("rust", Color(0.75, 0.55, 0.45), 0.8, 0.7, 0.3)
 			for z in [-3.6, 3.6]:
+				if _piece(j, "isl_bollard", Transform3D(Basis(Vector3.UP, PI if z > 0 else 0.0), Vector3(x0 + 1.0, DECK, z))):
+					continue
 				var bollard := ArtKit.lathe(PackedVector2Array([Vector2(0.2, 0), Vector2(0.2, 0.42), Vector2(0.27, 0.48), Vector2(0.27, 0.56), Vector2(0.0, 0.58)]), rust, 14)
 				bollard.position = Vector3(x0 + 1.0, DECK, z)
 				j.add_child(bollard)
@@ -70,16 +84,22 @@ static func jetty(root: Node3D, id: int, style: String) -> void:
 			var x := x0
 			while x < x1:
 				var r := rng.randf_range(0.13, 0.17)
+				var wob := rng.randf_range(-0.05, 0.05)
+				if _piece(j, "isl_log", Transform3D(Basis(Vector3.UP, wob / (half * 2.0 + 0.3)), Vector3(x + wob * 0.5, DECK - r, 0)), Vector3(r / 0.15, r / 0.15, half * 2.0 + 0.3)):
+					x += r * 2.05
+					continue
 				var lg := ArtKit.tube(PackedVector3Array([Vector3(x, DECK - r, -half - 0.15), Vector3(x + rng.randf_range(-0.05, 0.05), DECK - r, half + 0.15)]), PackedFloat32Array([r, r * 0.92]), log_mat, 8)
 				j.add_child(lg)
 				x += r * 2.05
 			for sz in [-1.0, 1.0]:
-				var bearer := ArtKit.tube(PackedVector3Array([Vector3(x0, DECK - 0.42, sz * (half - 0.3)), Vector3(x1, DECK - 0.42, sz * (half - 0.3))]), PackedFloat32Array([0.16, 0.16]), log_mat, 8)
-				j.add_child(bearer)
+				if not _piece(j, "isl_log", Transform3D(Basis(Vector3.UP, PI / 2), Vector3((x0 + x1) * 0.5, DECK - 0.42, sz * (half - 0.3))), Vector3(0.16 / 0.15, 0.16 / 0.15, x1 - x0)):
+					var bearer := ArtKit.tube(PackedVector3Array([Vector3(x0, DECK - 0.42, sz * (half - 0.3)), Vector3(x1, DECK - 0.42, sz * (half - 0.3))]), PackedFloat32Array([0.16, 0.16]), log_mat, 8)
+					j.add_child(bearer)
 			var landing_x := x0
 			while landing_x < x0 + 4.0:
-				var lg2 := ArtKit.tube(PackedVector3Array([Vector3(landing_x, DECK - 0.15, -4.0), Vector3(landing_x, DECK - 0.15, 4.0)]), PackedFloat32Array([0.15, 0.15]), log_mat, 8)
-				j.add_child(lg2)
+				if not _piece(j, "isl_log", Transform3D(Basis(), Vector3(landing_x, DECK - 0.15, 0.0)), Vector3(1, 1, 8.0)):
+					var lg2 := ArtKit.tube(PackedVector3Array([Vector3(landing_x, DECK - 0.15, -4.0), Vector3(landing_x, DECK - 0.15, 4.0)]), PackedFloat32Array([0.15, 0.15]), log_mat, 8)
+					j.add_child(lg2)
 				landing_x += 0.31
 			_posts(j, id, x0, x1, half, log_mat, 0.17, rng, true)
 			return
@@ -95,8 +115,11 @@ static func jetty(root: Node3D, id: int, style: String) -> void:
 		else:
 			missing_left -= 1
 			var len := half * 2.0 if x > x0 + 4.2 else 8.0
-			var b := AreaArt.block(j, Vector3(w, 0.07, len + rng.randf_range(-0.15, 0.1)), Transform3D(Basis(Vector3.UP, rng.randf_range(-0.025, 0.025)), Vector3(x + w * 0.5, DECK - 0.04 + rng.randf_range(-0.015, 0.01), rng.randf_range(-0.05, 0.05))), plank)
-			b.material_override = plank
+			var bl := len + rng.randf_range(-0.15, 0.1)
+			var bxf := Transform3D(Basis(Vector3.UP, rng.randf_range(-0.025, 0.025)), Vector3(x + w * 0.5, DECK - 0.04 + rng.randf_range(-0.015, 0.01), rng.randf_range(-0.05, 0.05)))
+			if not _piece(j, "isl_board", bxf.translated_local(Vector3(0, 0.035, 0)), Vector3(1, 1, bl)):
+				var b := AreaArt.block(j, Vector3(w, 0.07, bl), bxf, plank)
+				b.material_override = plank
 		x += w + 0.035
 	for sz in [-1.0, 1.0]:
 		AreaArt.block(j, Vector3(x1 - x0, 0.22, 0.14), Transform3D(Basis(), Vector3((x0 + x1) * 0.5, DECK - 0.2, sz * (half - 0.25))), plank)
@@ -123,6 +146,10 @@ static func _posts(j: Node3D, id: int, x0: float, x1: float, half: float, mat: M
 			if bed > DECK - 0.3:
 				continue
 			var top := DECK + (0.6 if carved else 0.15) + rng.randf_range(-0.05, 0.1)
+			var lean := Vector2(rng.randf_range(-0.06, 0.06), rng.randf_range(-0.06, 0.06))
+			var reach := top - bed + 0.4
+			if _piece(j, "isl_post_carved" if carved else "isl_post", Transform3D(Basis(Vector3.UP, x * 1.7), Vector3(x + lean.x, top, z + lean.y)), Vector3(r / (0.17 if carved else 0.12), maxf(1.0, reach / 6.0), r / (0.17 if carved else 0.12))):
+				continue
 			var p := ArtKit.tube(PackedVector3Array([Vector3(x, bed - 0.4, z), Vector3(x + rng.randf_range(-0.06, 0.06), top, z + rng.randf_range(-0.06, 0.06))]), PackedFloat32Array([r * 1.1, r]), mat, 7)
 			j.add_child(p)
 			if carved:
@@ -251,6 +278,11 @@ static func _oasis(dress: Node3D, id: int, rng: RandomNumberGenerator) -> void:
 static func _driftwood(parent: Node3D, at: Vector3, rng: RandomNumberGenerator, mat: Material) -> void:
 	var len := rng.randf_range(2.5, 5.5)
 	var yaw := rng.randf() * TAU
+	if _piece(parent, "isl_driftwood_%d" % (int(yaw * 7.0) % 3 + 1), Transform3D(Basis(Vector3.UP, -yaw), at), Vector3.ONE * len / 4.0):
+		# the same draws the branches would take, so what follows lands as before
+		for b in rng.randi_range(1, 2):
+			rng.randi_range(1, 3)
+		return
 	var d := Vector3(cos(yaw), 0, sin(yaw))
 	var pts := PackedVector3Array()
 	var rs := PackedFloat32Array()
@@ -492,6 +524,11 @@ static func _village(dress: Node3D, id: int, solid: StaticBody3D, rng: RandomNum
 static func _torch(at: Vector3, light: bool) -> Node3D:
 	var t := Node3D.new()
 	t.position = at
+	if _piece(t, "isl_torch", Transform3D()):
+		var lit := ArtKit.flame(0.45, light)
+		lit.position.y = 2.15
+		t.add_child(lit)
+		return t
 	var pole := ArtKit.tube(PackedVector3Array([Vector3(0, -0.3, 0), Vector3(0, 1.9, 0)]), PackedFloat32Array([0.05, 0.045]), AreaArt.tex_mat("wood", Color(0.6, 0.5, 0.35), 1.2), 6)
 	t.add_child(pole)
 	var cup := ArtKit.lathe(PackedVector2Array([Vector2(0.06, 0), Vector2(0.14, 0.22), Vector2(0.16, 0.3), Vector2(0.0, 0.3)]), AreaArt.tex_mat("thatch", Color(0.8, 0.7, 0.5), 2.0), 8)
@@ -519,8 +556,11 @@ static func _stair(dress: Node3D, id: int, solid: StaticBody3D, rng: RandomNumbe
 		for s in steps:
 			var p := a + dir * (s + 0.5) * (len / steps)
 			var h := SeaAreas.stair_at(p).x
+			var turn := yaw + rng.randf_range(-0.02, 0.02)
+			if _piece(dress, "isl_step", Transform3D(Basis(Vector3.UP, turn), Vector3(p.x, h - 0.12 + 0.12, p.y)), Vector3(1, 1, len / steps + 0.06)):
+				continue
 			var slab := AreaArt.block(dress, Vector3(2.8, 0.34, len / steps + 0.06), Transform3D(Basis(Vector3.UP, yaw).rotated(Vector3.UP, 0.0), Vector3(p.x, h - 0.12, p.y)), stone)
-			slab.rotation.y = yaw + rng.randf_range(-0.02, 0.02)
+			slab.rotation.y = turn
 		# a smooth ramp under the steps for the feet
 		var ha := SeaAreas.stair_at(a).x
 		var hb := SeaAreas.stair_at(b).x
@@ -547,7 +587,11 @@ static func _shrine(dress: Node3D, id: int, solid: StaticBody3D, rng: RandomNumb
 		var a := rng.randf() * TAU
 		var r := sqrt(rng.randf()) * 6.5
 		var p := s + Vector2(cos(a), sin(a)) * r
-		var slab := AreaArt.block(dress, Vector3(rng.randf_range(1.0, 1.6), 0.16, rng.randf_range(0.8, 1.4)), Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(p.x, y + 0.02, p.y)), flag)
+		var fs := Vector3(rng.randf_range(1.0, 1.6), 0.16, rng.randf_range(0.8, 1.4))
+		var fxf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(p.x, y + 0.02, p.y))
+		if _piece(dress, "isl_flagstone", fxf, Vector3(fs.x / 1.3, 1.0, fs.z / 1.1)):
+			continue
+		var slab := AreaArt.block(dress, fs, fxf, flag)
 		slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var head := Tiki.stone_head()
 	head.position = Vector3(s.x + 4.5, y - 0.2, s.y + 0.5)
@@ -564,9 +608,10 @@ static func _shrine(dress: Node3D, id: int, solid: StaticBody3D, rng: RandomNumb
 		AreaArt.add_box(solid, Vector3(0.8, 2.6, 0.8), Transform3D(Basis(), pillar.position + Vector3(0, 1.3, 0)))
 	for sz in [-1.0, 1.0]:
 		var bp := Vector3(s.x + 2.0, y, s.y + sz * 3.4)
-		var brazier := ArtKit.lathe(PackedVector2Array([Vector2(0.35, 0), Vector2(0.25, 0.6), Vector2(0.3, 0.9), Vector2(0.55, 1.1), Vector2(0.5, 1.2), Vector2(0.0, 1.05)]), flag, 12)
-		brazier.position = bp
-		dress.add_child(brazier)
+		if not _piece(dress, "isl_brazier", Transform3D(Basis(), bp)):
+			var brazier := ArtKit.lathe(PackedVector2Array([Vector2(0.35, 0), Vector2(0.25, 0.6), Vector2(0.3, 0.9), Vector2(0.55, 1.1), Vector2(0.5, 1.2), Vector2(0.0, 1.05)]), flag, 12)
+			brazier.position = bp
+			dress.add_child(brazier)
 		var f := ArtKit.flame(0.8, true)
 		f.position = bp + Vector3(0, 1.15, 0)
 		dress.add_child(f)
