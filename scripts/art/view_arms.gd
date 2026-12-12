@@ -45,6 +45,8 @@ static func create(body: SailorBody) -> ViewArms:
 			mat = mat.duplicate()
 			mat.disable_receive_shadows = true  # leaning over a hole we're always in our own shadow
 			mi.set_surface_override_material(s, mat)
+		elif mat != null:
+			mi.set_surface_override_material(s, mat)
 	return v
 
 

@@ -50,6 +50,18 @@ func _capture(shot_name: String) -> void:
 func _run() -> void:
 	await _wait(1.5)
 	await _capture("00_title")
+	if "--title-status" in OS.get_cmdline_user_args():
+		(main.get("title") as Control).call("set_status", "Back on dry land.")
+		await _wait(0.5)
+		await _capture("00_title_status")
+		get_tree().quit(0)
+		return
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--clips" or arg.begins_with("--clips="):
+			var clips: Node = load("res://tests/clips.gd").new()
+			add_child(clips)
+			await clips.run(self)
+			return
 	if "--walk" in OS.get_cmdline_user_args():
 		await _walk_only()
 		return
@@ -58,6 +70,9 @@ func _run() -> void:
 		return
 	if "--city" in OS.get_cmdline_user_args():
 		await _city_only()
+		return
+	if "--crew" in OS.get_cmdline_user_args():
+		await _crew_only()
 		return
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--sea"):
@@ -786,6 +801,57 @@ func _edge_buoys_shot(world: Node) -> void:
 
 
 ## Just the walkaround, at low tide with the dig site staged.
+## Just the crew: all of them lined up on deck in their own hats, then each
+## face up close, for checking the sailor models quickly.
+func _crew_only() -> void:
+	main.call("_start_host")
+	await _wait(2.0)
+	var world: Node = main.get("world")
+	if world == null:
+		print("screenshot: world never started")
+		get_tree().quit(1)
+		return
+	var me = world.local_player()
+	if me != null:
+		me.visible = false
+	var row := []
+	for k in Crew.count():
+		var p = PlayerScript.new()
+		p.name = "LineUp%d" % k
+		p.peer_id = 910 + k * 3
+		p.display_name = Crew.display(k)
+		p.character = k
+		p.world = world
+		p.set_multiplayer_authority(910 + k * 3)
+		p.position = Vector3(-3.3 + k * 0.95, 2.0, 3.0)
+		world.players_root.add_child(p)
+		row.append(p)
+	var cam := Camera3D.new()
+	cam.fov = 50
+	world.add_child(cam)
+	cam.make_current()
+	cam.global_position = Vector3(0.0, 3.2, -2.4)
+	cam.look_at(Vector3(0.0, 2.75, 3.0), Vector3.UP)
+	await _wait(2.0)
+	await _capture("crew_front")
+	cam.global_position = Vector3(3.4, 3.0, -0.6)
+	cam.look_at(Vector3(-0.6, 2.7, 3.0), Vector3.UP)
+	await _wait(0.6)
+	await _capture("crew_side")
+	cam.global_position = Vector3(0.0, 3.2, 6.6)
+	cam.look_at(Vector3(0.0, 2.7, 3.0), Vector3.UP)
+	await _wait(0.6)
+	await _capture("crew_back")
+	cam.fov = 30
+	for k in row.size():
+		var at: Vector3 = row[k].global_position + Vector3(0.0, 1.05, 0.0)
+		cam.global_position = at + Vector3(0.35, 0.1, -1.9)
+		cam.look_at(at, Vector3.UP)
+		await _wait(0.4)
+		await _capture("crew_face_%d" % k)
+	get_tree().quit(0)
+
+
 func _walk_only() -> void:
 	main.call("_start_host")
 	await _wait(2.0)
@@ -1088,6 +1154,35 @@ func _sea_only(only: String) -> void:
 			cam.look_at(world.scenery.world_root.global_transform * (sh[2] as Vector3), Vector3.UP)
 			await _wait(0.8)
 			await _capture("harbour_%s" % sh[0])
+		get_tree().quit(0)
+		return
+	if only == "seeps":
+		world._arrive_at(0)
+		await _wait(4.0)
+		var n := 0
+		for sv in world.salvage:
+			if n >= 2 or not sv.buried:
+				continue
+			var at: Vector3 = sv.global_position
+			cam.global_position = Vector3(at.x + 5.0, world.water_level() + 3.0, at.z + 5.0)
+			cam.look_at(Vector3(at.x, world.water_level(), at.z), Vector3.UP)
+			await _wait(1.2)
+			await _capture("seep_%d" % n)
+			n += 1
+		get_tree().quit(0)
+		return
+	if only == "shelf":
+		world._arrive_at(0)
+		await _wait(2.0)
+		world._begin_low_tide()
+		await _wait(2.0)
+		var root: Transform3D = world.scenery.world_root.global_transform
+		for sh in [["edge", Vector3(6, 1.0, -70), Vector3(0, -0.5, -120)], ["under", Vector3(6, -0.9, -95), Vector3(0, -1.2, -140)], ["up", Vector3(6, -1.2, -95), Vector3(0, 3.0, -110)]]:
+			cam.global_position = root * (sh[1] as Vector3)
+			cam.look_at(root * (sh[2] as Vector3), Vector3.UP)
+			await _wait(0.8)
+			print("shelf %s: water_at %.2f cam %.2f" % [sh[0], world.water_surface_at(cam.global_position), cam.global_position.y])
+			await _capture("shelf_%s" % sh[0])
 		get_tree().quit(0)
 		return
 	if only == "dock":

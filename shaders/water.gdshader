@@ -111,13 +111,20 @@ void fragment() {
 	float e = 0.15;
 	float hx = waves(p + vec2(e, 0.0), t) - waves(p - vec2(e, 0.0), t);
 	float hz = waves(p + vec2(0.0, e), t) - waves(p - vec2(0.0, e), t);
+	// metres of sea across one pixel: detail finer than a couple of pixels
+	// can't be drawn, it only sparkles on and off from frame to frame, so each
+	// layer fades out before it gets that fine
+	float px = max(length(dFdx(sea_xz)), length(dFdy(sea_xz)));
+	float chop = mix(0.35, 1.0, 1.0 - smoothstep(0.25, 0.6, px * 1.2));
 	vec2 lean = swell_slope(sea_xz);
-	vec3 n_world = normalize(vec3(-hx * wave_height * 4.0 - lean.x, 1.0, -hz * wave_height * 4.0 - lean.y));
+	vec3 n_world = normalize(vec3(-hx * wave_height * 4.0 * chop - lean.x, 1.0, -hz * wave_height * 4.0 * chop - lean.y));
 	// small ripples on top
 	float r1 = noise(sea_xz * 3.0 + vec2(t * 0.7, t * 0.4));
 	float r2 = noise(sea_xz * 5.0 - vec2(t * 0.5, t * 0.9));
 	float dist_fade = 1.0 - smoothstep(15.0, 120.0, -VERTEX.z);
-	n_world = normalize(n_world + vec3(r1 - 0.5, 0.0, r2 - 0.5) * 0.25 * dist_fade);
+	float fine1 = 1.0 - smoothstep(0.3, 0.6, px * 3.0);
+	float fine2 = 1.0 - smoothstep(0.3, 0.6, px * 5.0);
+	n_world = normalize(n_world + vec3((r1 - 0.5) * fine1, 0.0, (r2 - 0.5) * fine2) * 0.25 * dist_fade);
 	n_world.xz = from_sea_dir(n_world.xz);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);
 

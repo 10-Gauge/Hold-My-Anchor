@@ -361,12 +361,62 @@ func _build_ground() -> void:
 ## The mudflats, the diggable patch, the slope and the seabed under them, and
 ## the far sea: put away at the islands and dive spots, which bring their own.
 var _flats_pieces: Array[Node3D] = []
+var _flats_on := true
+## Past the foot of the flats the open sea never drains below this (see
+## _build_sea), however far the tide goes out over the mud.
+const SEA_FLOOR := -0.35
+const SHELF_Z := -80.0
+var _sea_underside: MeshInstance3D
+
+
+## Is this spot (scene space) out past the flats, over the open sea?
+func past_shelf(p: Vector3) -> bool:
+	if not _flats_on or world_root == null:
+		return false
+	return (world_root.global_transform.affine_inverse() * p).z < SHELF_Z
+
+
+func sea_underside_material() -> Material:
+	return _sea_underside.material_override if _sea_underside != null else null
+
+
+## Shows the underside of the open sea only while it sits above the tide.
+func set_sea_underside(on: bool) -> void:
+	if _sea_underside != null:
+		_sea_underside.visible = on
 
 
 func _show_flats(on: bool) -> void:
+	_flats_on = on
 	for n in _flats_pieces:
 		n.visible = on
 		n.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
+	_sea_plane.visible = on and _low_sea
+
+
+var _low_sea := true
+var _sea_plane: MeshInstance3D
+var _pools: Node3D
+var _pools_dry := true
+
+
+## The open sea off the end of the flats sits at a fixed height for low water.
+## Once the tide's up near it the tide water takes over: two water surfaces
+## that close together cut through each other in patches that flicker with
+## the waves.
+func set_low_sea(on: bool) -> void:
+	_low_sea = on
+	_sea_plane.visible = _flats_on and on
+	# and its underside, for whoever swims out off the shelf
+	set_sea_underside(on)
+
+
+## The puddles on the flats are only there while the tide's out: under the
+## sea they showed up as bright blue blobs on the bottom.
+func set_pools_dry(dry: bool) -> void:
+	_pools_dry = dry
+	if _pools != null and is_instance_valid(_pools):
+		_pools.visible = dry
 
 
 ## Sets a shader parameter on every copy of the mud.
@@ -380,17 +430,28 @@ func _build_sea() -> void:
 	_sea_mat.set_shader_parameter("shallow_color", Color(0.22, 0.78, 0.74))
 	_sea_mat.set_shader_parameter("deep_color", Color(0.04, 0.4, 0.6))
 	_sea_mat.set_shader_parameter("sparkle", 1.8)
+	# from the end of the flats out to the inner edge of the far sea (see
+	# World._build_tide_water), which carries on from there: where the two
+	# overlapped they cut through each other and the edge showed
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(800, 420)
-	plane.subdivide_width = 160
-	plane.subdivide_depth = 84
+	plane.size = Vector2(700, 150)
+	plane.subdivide_width = 140
+	plane.subdivide_depth = 30
 	var sea := MeshInstance3D.new()
 	sea.name = "Sea"
 	sea.mesh = plane
 	sea.material_override = _sea_mat
-	sea.position = Vector3(0, -0.35, -290)
+	sea.position = Vector3(0, SEA_FLOOR, -155)
+	_sea_plane = sea
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world_root.add_child(sea)
+	# its surface seen from below, for whoever swims out off the shelf at low tide
+	_sea_underside = OpenSea.underside()
+	# out to where the far sea's swum under too, which has no underside of its own
+	(_sea_underside.mesh as PlaneMesh).size = Vector2(800, 420)
+	_sea_underside.position.z = -135.0
+	_sea_underside.visible = false
+	sea.add_child(_sea_underside)
 	_flats_pieces.append(sea)
 	water_mats.append(_sea_mat)
 
@@ -410,6 +471,8 @@ func _build_tide_pools() -> void:
 	var mud := Color(0.2, 0.14, 0.09)
 	var pools := Node3D.new()
 	pools.name = "TidePools"
+	pools.visible = _pools_dry
+	_pools = pools
 	_site_root.add_child(pools)
 	for i in 26:
 		var pos := Vector3(_rng.randf_range(-70, 70), 0.025, _rng.randf_range(-55, 50))

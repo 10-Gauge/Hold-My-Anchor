@@ -114,7 +114,7 @@ func join(address: String, port: int = DEFAULT_PORT) -> Error:
 func leave(reason: String = "Left the barge.") -> void:
 	if multiplayer.multiplayer_peer != null:
 		multiplayer.multiplayer_peer.close()
-	multiplayer.multiplayer_peer = null
+	_go_offline()
 	roster = {}
 	crew_ready = false
 	SteamLink.leave()
@@ -123,7 +123,14 @@ func leave(reason: String = "Left the barge.") -> void:
 
 
 func is_in_session() -> bool:
-	return multiplayer.multiplayer_peer != null and not roster.is_empty()
+	var peer := multiplayer.multiplayer_peer
+	return peer != null and not peer is OfflineMultiplayerPeer and not roster.is_empty()
+
+
+## Back to playing alone. An empty peer makes every is_server() and
+## get_unique_id() call log an error, and things still ask every frame.
+func _go_offline() -> void:
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 
 
 func player_name(peer_id: int) -> String:
@@ -146,13 +153,13 @@ func _on_connected_to_server() -> void:
 
 
 func _on_connection_failed() -> void:
-	multiplayer.multiplayer_peer = null
+	_go_offline()
 	SteamLink.leave()
 	connection_failed.emit("Couldn't reach the host.")
 
 
 func _on_server_disconnected() -> void:
-	multiplayer.multiplayer_peer = null
+	_go_offline()
 	roster = {}
 	crew_ready = false
 	SteamLink.leave()
