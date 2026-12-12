@@ -56,6 +56,12 @@ func _run() -> void:
 		await _capture("00_title_status")
 		get_tree().quit(0)
 		return
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--clips" or arg.begins_with("--clips="):
+			var clips: Node = load("res://tests/clips.gd").new()
+			add_child(clips)
+			await clips.run(self)
+			return
 	if "--walk" in OS.get_cmdline_user_args():
 		await _walk_only()
 		return
