@@ -966,6 +966,41 @@ const SEA_SHOTS := {
 }
 
 
+## A new crew's dock: the boat on its stand, the quay ladder, the odd jobs board.
+func _dock_start(world: Node, cam: Camera3D) -> void:
+	world.dev_set_boat(0)
+	await _wait(2.0)
+	var stand := Vector3.ZERO
+	for st in world._stands:
+		if st[0] == "boat":
+			stand = world.scenery.world_root.transform * st[1]
+	var shots := [
+		["boat_stand", stand + Vector3(-1.2, 2.0, 1.0), stand + Vector3(0, 1.1, 0)],
+		["quay_ladder", world.QUAY_LADDER + Vector3(-5.0, 1.0, -4.0), world.QUAY_LADDER + Vector3(0, -1.0, 0)],
+		["jobs_board", world.JOBS_BOARD_POS + Vector3(-3.0, 1.7, 0.5), world.JOBS_BOARD_POS + Vector3(0, 1.4, 0)],
+	]
+	for sh in shots:
+		cam.global_position = sh[1]
+		cam.look_at(sh[2], Vector3.UP)
+		await _wait(0.8)
+		await _capture("dock_%s" % sh[0])
+	# out in the dinghy: the same view from the boat as she pulls away
+	world.dev_set_boat(1)
+	await _wait(2.0)
+	var start: Vector2 = world.boat_pos
+	for k in 3:
+		world.start_sail(Sites.DOCK, "Shots")
+		world._autopilot = -1
+		world.boat_speed = 0.0
+		world.boat_yaw = PI
+		world.boat_pos = start + Vector2(-8.0 - k * 15.0, 0.0)
+		await _wait(2.0)
+		cam.global_position = Vector3(0, 3.5, 3.0)
+		cam.look_at(Vector3(-6, 0, -14), Vector3.UP)
+		await _wait(0.5)
+		await _capture("dinghy_out_%d" % k)
+
+
 ## The islands as you sail up to them: from well out, then closer in.
 func _far_islands(world: Node, cam: Camera3D, only: Array = [7, 8, 9]) -> void:
 	for id in only:
@@ -1000,6 +1035,10 @@ func _sea_only(only: String) -> void:
 	cam.far = 3000.0
 	world.add_child(cam)
 	cam.make_current()
+	if only == "dock":
+		await _dock_start(world, cam)
+		get_tree().quit(0)
+		return
 	if only.begins_with("far"):
 		await _far_islands(world, cam, [int(only.trim_prefix("far"))] if only != "far" else [7, 8, 9])
 		get_tree().quit(0)

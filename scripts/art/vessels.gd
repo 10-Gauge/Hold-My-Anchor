@@ -25,7 +25,7 @@ const BLACK := Color(0.12, 0.12, 0.13)
 static func dinghy() -> Node3D:
 	var n := Node3D.new()
 	n.name = "Dinghy"
-	var hull := _hull(4.2, 1.8, 0.55, 0.42, HULL_GREEN, ANTIFOUL, 0.55)
+	var hull := _hull(4.2, 1.8, 0.85, 0.42, HULL_GREEN, ANTIFOUL, 0.62)
 	n.add_child(hull)
 	# floorboards
 	for i in 5:

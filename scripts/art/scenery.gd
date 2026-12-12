@@ -9,6 +9,7 @@ const DECK_Y := 2.0
 const BARGE_SIZE := Vector3(10.0, 2.0, 16.0)
 const RAMP_GAP_X := 3.0       # matches the excavator's bow ramp
 const RAMP_GAP_HALF := 1.5
+const QUAY_LADDER_Z := 10.0   # iron ladder up the dock's quay face, out of the water
 const LADDER_Z := 4.0         # boarding ladder on the port side, between the tyre fenders
 const HULL_RED := Color(0.62, 0.2, 0.14)
 const HULL_DARK := Color(0.2, 0.17, 0.16)
@@ -19,6 +20,8 @@ const GRASS := Color(0.36, 0.48, 0.24)
 var sun: DirectionalLight3D
 ## the floating names of the other spots (off while the ending plays)
 var show_names := true
+## the spot marked on the chart: the only one whose name hangs over the sea
+var marked := -1
 var environment: Environment
 var _gulls: Array[Node3D] = []
 var _flags: Array[Node3D] = []
@@ -2131,7 +2134,7 @@ func set_boat(pos: Vector2, yaw: float, speed: float, _sailing: bool = false, wa
 		var bob := Basis(Vector3.BACK, lean.x) * Basis(Vector3.RIGHT, -lean.y)
 		_marks[i].transform = inv * Transform3D(bob, Vector3(at.x, _lift + Waves.height(at, _sea_t, _sea_amp), at.y))
 		var label := _marks[i].get_node("Name") as Label3D
-		label.visible = show_names and not (moored and i == site)
+		label.visible = show_names and i == marked and not (moored and i == site)
 		var d := pos.distance_to(at)
 		label.text = "%s\n%d m" % [Sites.site_name(i), int(d)] if d > 60.0 else Sites.site_name(i)
 		# the name hangs nearer than the mark itself, out of the haze and clear of
@@ -3062,6 +3065,24 @@ func _build_dock() -> void:
 		var fender := Build.box_mesh(Vector3(0.3, 2.6, 0.35), Props.WOOD_DARK)
 		fender.position = Vector3(QUAY_EDGE - 0.15, 1.0, z)
 		root.add_child(fender)
+	# an iron ladder up the quay face, for anyone who ends up in the water
+	var iron := Color(0.22, 0.2, 0.19)
+	var foot := -1.4
+	for sz in [-0.24, 0.24]:
+		var stile := Build.cylinder_mesh(0.035, DECK_Y + 0.9 - foot, iron, 8)
+		stile.position = Vector3(QUAY_EDGE - 0.12, (DECK_Y + 0.9 + foot) * 0.5, QUAY_LADDER_Z + sz)
+		root.add_child(stile)
+		var hoop := Build.cylinder_mesh(0.035, 0.6, iron, 8)
+		hoop.rotation.z = PI / 2
+		hoop.position = Vector3(QUAY_EDGE + 0.18, DECK_Y + 0.9, QUAY_LADDER_Z + sz)
+		root.add_child(hoop)
+	var ry := foot + 0.2
+	while ry < DECK_Y:
+		var rung := Build.cylinder_mesh(0.025, 0.48, iron.lightened(0.1), 6)
+		rung.rotation.x = PI / 2
+		rung.position = Vector3(QUAY_EDGE - 0.12, ry, QUAY_LADDER_Z)
+		root.add_child(rung)
+		ry += 0.3
 	# bollards with the barge's mooring lines
 	for z in [-6.5, 6.5]:
 		var bollard := Build.cylinder_mesh(0.22, 0.55, Color(0.15, 0.15, 0.16), 12, 0.18)

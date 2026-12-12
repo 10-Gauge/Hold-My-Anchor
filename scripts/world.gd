@@ -712,9 +712,13 @@ func horizon_basis() -> Basis:
 	return scenery.rock.basis
 
 
+## The ladder up the quay face at the dock (Scenery builds it).
+const QUAY_LADDER := Vector3(SceneryScript.QUAY_EDGE, DECK_Y, SceneryScript.QUAY_LADDER_Z)
+
+
 ## Is this spot (a sailor's feet) at the foot of the boarding ladder, or on it?
 func at_ladder(p: Vector3) -> bool:
-	if vessel == VESSEL_NONE:
+	if vessel == VESSEL_NONE and not docked():
 		return false
 	return p.y < DECK_Y - 0.05 and p.y > -1.2 and absf(p.z - LADDER_POS.z) < 0.6 \
 		and p.x < LADDER_POS.x + 0.2 and p.x > LADDER_POS.x - 1.1
@@ -731,13 +735,19 @@ func water_level() -> float:
 	return _water_level - tide_lift()
 
 
+## Where the water comes up to on the boat we're in, in the scene: a small
+## boat's deck sits much closer to the water than the barge's.
+func _float_line() -> float:
+	return float(VESSELS[vessel].get("float", FLOAT_LEVEL)) if VESSELS.has(vessel) else FLOAT_LEVEL
+
+
 ## How far the tide has lifted the barge off the mud (m), see FLOAT_LEVEL.
 func tide_lift() -> float:
 	if VESSELS.has(vessel):
 		# a small boat sits lower in the water, so the mud comes up closer
 		# under her keel when the sea goes out
 		var draft: float = VESSELS[vessel]["draft"]
-		return maxf(_water_level - draft, 0.0) - (FLOAT_LEVEL - draft)
+		return maxf(_water_level - draft, 0.0) - (_float_line() - draft)
 	return maxf(_water_level - FLOAT_LEVEL, 0.0)
 
 
@@ -1198,6 +1208,8 @@ func _update_store() -> void:
 		if chalk != null:
 			chalk.text = captains_log()
 	var me := local_player()
+	if _jobs_board_tooltip(me):
+		return
 	var look := targeted_stand(me) if me != null and at_store() else ""
 	if look == "":
 		hud.set_tooltip("")
@@ -1250,6 +1262,9 @@ func _update_store() -> void:
 		return
 	var next_v := Upgrades.format_value(look, Upgrades.value(look, level + 1))
 	var body := "%s  →  %s\n%s  →  %s\n\n%s" % [Upgrades.tier_name(look, level), Upgrades.tier_name(look, level + 1), now_v, next_v, desc]
+	if str(t.get("unit", "x")) == "":
+		# nothing to measure (a boat, the digger): just what you've got and what's next
+		body = "%s  →  %s\n\n%s" % [Upgrades.tier_name(look, level) if level > 0 else now_v.capitalize(), Upgrades.tier_name(look, level + 1), desc]
 	if not locked.is_empty():
 		hud.set_tooltip(str(t["name"]), body, "%s   ·   %s" % [UIKit.cash(cost), locked])
 	elif money >= cost:
@@ -1379,6 +1394,30 @@ func _stand_tier(id: String) -> int:
 
 
 ## The upgrade track whose stand the sailor is looking at (or standing at).
+## Where the odd jobs board stands on the quay (until the crew has a boat).
+const JOBS_BOARD_POS := Vector3(SceneryScript.QUAY_EDGE + 3.4, DECK_Y, -3.6)
+
+
+## The odd jobs board's card, while the local sailor is reading it. True if shown.
+func _jobs_board_tooltip(me: PlayerScript) -> bool:
+	if me == null or vessel != VESSEL_NONE or me.camera == null:
+		return false
+	var eye: Vector3 = me.camera.global_position
+	var to := JOBS_BOARD_POS + Vector3(0, 1.5, 0) - eye
+	if to.length() > 4.5 or me.look_direction().dot(to.normalized()) < 0.8:
+		return false
+	var crate_pay := int(FindsScript.KINDS[FindsScript.kind_index("fishcrate")][1])
+	var body := "\n".join(PackedStringArray([
+		"FISH CRATES: the stack at the north end of the quay. Pick one up [E] and carry it to the fish barrow. %s a crate." % UIKit.cash(crate_pay),
+		"LITTER: bottles, tins, old boots and the like lying about the quay. Pick it up and sell it at the barrow too.",
+		"New crates come in a little while after the quay's cleared.",
+		"",
+		"Saving for the dinghy: %s of %s." % [UIKit.cash(mini(money, DINGHY_GOAL)), UIKit.cash(DINGHY_GOAL)],
+	]))
+	hud.set_tooltip("Odd Jobs", body, "Sell at the fish barrow")
+	return true
+
+
 func targeted_stand(me: PlayerScript) -> String:
 	if me == null or _stands.is_empty():
 		return ""
@@ -4106,6 +4145,8 @@ func _on_voyage_started() -> void:
 
 
 func near_chest(pos: Vector3) -> bool:
+	if vessel != VESSEL_BARGE:
+		return false  # it's on the barge's deck
 	var flat := pos - CHEST_POS
 	flat.y = 0
 	return flat.length() < CHEST_REACH and pos.y > DECK_Y - 0.3
@@ -4844,6 +4885,7 @@ func _update_boat_visual(delta: float) -> void:
 				_seed_site(near)
 	elif built != site:
 		scenery.build_site(site)
+	scenery.marked = course_to
 	# the barge's mooring lines only while she's alongside the quay
 	scenery.show_moor_lines(vessel == VESSEL_BARGE and not sailing() and Sites.is_dock(site))
 	if not multiplayer.is_server():
@@ -5424,9 +5466,10 @@ func _process(delta: float) -> void:
 	_update_radio(delta)
 	_animate_ramp(delta)
 	_update_store()
-	# finds at an island or dive spot lie in the spot's own space, and ride
-	# the swell with it
-	finds.transform = scenery.world_root.transform if at_area() else Transform3D.IDENTITY
+	# finds at an island or dive spot, and the odd jobs on the quay, lie in
+	# the spot's own space and stay put when the boat moves off
+	var fixed: bool = at_area() or (scenery.site >= 0 and Sites.is_dock(scenery.site))
+	finds.transform = scenery.world_root.transform if fixed else Transform3D.IDENTITY
 	var rects := PackedVector4Array()
 	var lid_info := PackedVector4Array()
 	for sv in salvage:
@@ -5742,11 +5785,12 @@ func _context_hint(me: PlayerScript, my_id: int) -> String:
 		return "{star|%d / %d curios} · Nothing marks a find: look for it" % [curios.size(), FindsScript.curio_count()]
 	if near_stash(pos) and my_bag_count == 0:
 		return "{crate|Finds crate} · Walk up with a full bag to empty it"
-	if crane.near_lift(pos):
+	var big := vessel == VESSEL_BARGE
+	if big and crane.near_lift(pos):
 		if crane.lift_t != crane.lift_target:
 			return "The lift's on its way..."
 		return "[E] Ride the lift up to the crane cab" if crane.call_lift(pos) > 0.5 else "[E] Ride the lift down to the deck"
-	if crane.operator_id == 0 and pos.distance_to(crane.cab_seat_global()) < CAB_REACH:
+	if big and crane.operator_id == 0 and pos.distance_to(crane.cab_seat_global()) < CAB_REACH:
 		return "[E] Climb into the crane cab"
 	var hand := me.hand_position()
 	var on_hook := crane.attached as SalvageScript
@@ -5832,11 +5876,11 @@ const VESSEL_BARGE := 3
 ## further; the fishing boat's reaches the near spots), and where her bell, tiller/wheel, helmsman, stash
 ## and boarding ladder are
 const VESSELS := {
-	VESSEL_DINGHY: {"name": "dinghy", "half_x": 0.9, "z0": -2.1, "z1": 2.1, "draft": 0.35, "tank": 48.0, "per_m": 0.031,
+	VESSEL_DINGHY: {"name": "dinghy", "half_x": 0.9, "z0": -2.1, "z1": 2.1, "draft": 0.22, "float": 1.79, "tank": 48.0, "per_m": 0.031,
 		"bell": Vector3(0.2, DECK_Y + 0.75, 1.45), "wheel": Vector3(0.0, DECK_Y, -1.7),
-		"helm": Vector3(0.0, DECK_Y + 0.02, -1.25), "stash": Vector3(0.0, DECK_Y + 0.02, 0.95),
+		"helm": Vector3(0.0, DECK_Y + 0.02, -1.25), "stash": Vector3(0.0, DECK_Y + 0.02, 0.62),
 		"ladder": Vector3(-0.9, DECK_Y, -0.4)},
-	VESSEL_FISHING: {"name": "fishing boat", "half_x": 1.6, "z0": -4.5, "z1": 4.5, "draft": 0.8, "tank": 220.0, "per_m": 0.08,
+	VESSEL_FISHING: {"name": "fishing boat", "half_x": 1.6, "z0": -4.5, "z1": 4.5, "draft": 0.33, "float": 1.78, "tank": 220.0, "per_m": 0.08,
 		"bell": Vector3(-1.0, DECK_Y + 1.4, 0.6), "wheel": Vector3(0.0, DECK_Y - 0.17, 1.73),
 		"helm": Vector3(0.0, DECK_Y + 0.02, 1.4), "stash": Vector3(0.9, DECK_Y + 0.02, -0.3),
 		"ladder": Vector3(-1.6, DECK_Y, -1.0)},
@@ -6050,14 +6094,26 @@ func _collect_barge_kit() -> void:
 			_barge_kit.append(c)
 
 
+func _respawn_swimmers() -> void:
+	var me := local_player()
+	if me != null and me.global_position.y < DECK_Y - 0.6:
+		me.global_position = spawn_point(me.peer_id)
+		me.velocity = Vector3.ZERO
+
+
 ## Puts out the boat the crew owns now (upgrades "boat"; saves from before
 ## there were small boats have the barge).
 func _apply_vessel() -> void:
 	var v := int(upgrades.get("boat", VESSEL_BARGE))
 	if v == vessel and _vessel_built:
 		return
+	var was := vessel
 	vessel = v
 	_vessel_built = true
+	if was != v:
+		# a sailor who joined before the boat was known may have been put where
+		# the barge would be; out of the water and onto the right deck or quay
+		_respawn_swimmers.call_deferred()
 	var big := vessel == VESSEL_BARGE
 	for n in _barge_kit:
 		if not is_instance_valid(n):
@@ -6085,7 +6141,8 @@ func _apply_vessel() -> void:
 	WHEEL_POS = FAR_AWAY if none else b.get("wheel", BARGE_WHEEL)
 	HELM_STAND = FAR_AWAY if none else b.get("helm", BARGE_HELM)
 	STASH_POS = MARKET_POS if none else b.get("stash", BARGE_STASH)
-	LADDER_POS = FAR_AWAY if none else b.get("ladder", BARGE_LADDER)
+	# with no boat, the iron ladder up the quay face is the way out of the water
+	LADDER_POS = QUAY_LADDER if none else b.get("ladder", BARGE_LADDER)
 	var bell := get_node_or_null("TideBell") as Node3D
 	if bell != null:
 		bell.position = BELL_POS
@@ -6100,17 +6157,22 @@ func _apply_vessel() -> void:
 		cart.rotation.y = -PI / 2
 		dock_props.add_child(cart)
 		var board := Vessels.odd_jobs_board()
-		board.position = Vector3(SceneryScript.QUAY_EDGE + 3.4, DECK_Y, -3.6)
+		board.position = JOBS_BOARD_POS
 		board.rotation.y = -PI / 2
 		dock_props.add_child(board)
 		add_child(dock_props)
 	elif not none and dock_props != null:
 		remove_child(dock_props)
 		dock_props.queue_free()
+		# the odd jobs are done with once the crew has a boat
+		if multiplayer.is_server() and docked():
+			_dock_jobs.rpc([])
 	if stash_crate != null:
 		stash_crate.visible = not none
 		stash_crate.position = STASH_POS
-		stash_crate.scale = Vector3.ONE * (0.6 if vessel == VESSEL_DINGHY else 1.0)
+		# in the dinghy a little one sits square between the two bow thwarts
+		stash_crate.scale = Vector3.ONE * (0.5 if vessel == VESSEL_DINGHY else 1.0)
+		stash_crate.rotation.y = 0.0 if vessel == VESSEL_DINGHY else -PI / 2
 	var stash_col := get_node_or_null("StashCollider") as Node3D
 	if stash_col != null:
 		stash_col.position = STASH_POS + Vector3(0, 0.35, 0)
@@ -6228,7 +6290,7 @@ func _build_small_boat(v: int) -> Node3D:
 	var z1: float = b["z1"]
 	var length := z1 - z0
 	var mid := (z0 + z1) * 0.5
-	var keel: float = FLOAT_LEVEL - float(b["draft"])
+	var keel: float = float(b.get("float", FLOAT_LEVEL)) - float(b["draft"])
 	var root := Node3D.new()
 	root.name = "SmallBoat"
 	var made: Node3D = Vessels.dinghy() if v == VESSEL_DINGHY else Vessels.fishing_boat()
@@ -6411,7 +6473,7 @@ static func _off_point(p: Vector2, pos: Vector2, c: float, sn: float, hx: float,
 ## How high her keel sits in the scene when she's afloat.
 func _keel_height() -> float:
 	var draft: float = float(VESSELS[vessel]["draft"]) if VESSELS.has(vessel) else FLOAT_LEVEL
-	return FLOAT_LEVEL - draft + 0.1
+	return _float_line() - draft + 0.1
 
 
 ## The rudder to add so the autopilot steers round wrecks and masts in her way.

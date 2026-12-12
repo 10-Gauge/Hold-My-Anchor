@@ -125,7 +125,7 @@ func _physics_process(delta: float) -> void:
 		"drain":
 			if world.tide_state == "low" and _phase_t > 2.0:
 				var floor_y: float = world.seabed_frame().origin.y
-				var keel: float = world.FLOAT_LEVEL - float(world.VESSELS[1]["draft"])
+				var keel: float = world._float_line() - float(world.VESSELS[1]["draft"])
 				if absf(floor_y - keel) > 0.1:
 					_finish(false, "mud isn't under her keel at low tide (mud %.2f, keel %.2f)" % [floor_y, keel])
 					return

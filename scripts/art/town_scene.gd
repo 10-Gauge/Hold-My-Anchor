@@ -159,31 +159,109 @@ static func _storm_sign(root: Node3D, rung: bool, on: bool) -> void:
 	root.add_child(l)
 
 
-## The captain's log: a chalkboard on an easel with the crew's long goals.
+## The captain's log: a framed slate on an A-frame easel, leaning back the
+## way a real one does, with a chalk tray, chalk and a duster, and the crew's
+## long goals written up in chalk.
 static func _chalkboard(root: Node3D) -> void:
-	for z in [-0.9, 0.9]:
-		var leg := Build.box_mesh(Vector3(0.08, 2.2, 0.08), Props.WOOD)
-		leg.position = LOG_POS + Vector3(0.15, 1.05, z)
-		leg.rotation.z = 0.12
-		root.add_child(leg)
-	var slate := Build.box_mesh(Vector3(0.05, 1.3, 2.0), Color(0.12, 0.15, 0.13))
-	slate.position = LOG_POS + Vector3(0, 1.45, 0)
-	slate.rotation.z = 0.12
-	root.add_child(slate)
-	var frame := Build.box_mesh(Vector3(0.04, 1.4, 2.1), Props.WOOD)
-	frame.position = slate.position + Vector3(0.02, 0, 0)
-	frame.rotation.z = 0.12
-	root.add_child(frame)
-	var l := _label("CAPTAIN'S LOG", 34, Color(0.93, 0.93, 0.88), 0.0028)
+	var easel := Node3D.new()
+	easel.name = "CaptainsLog"
+	easel.position = LOG_POS
+	root.add_child(easel)
+	# the reader stands on the -x side; the board leans back away from them
+	var lean := -0.16
+	var wood := Build.mat(Props.WOOD, 0.8, 0.0, Build.Pattern.WOOD)
+	var dark := Build.mat(Props.WOOD_DARK, 0.8, 0.0, Build.Pattern.WOOD)
+	var face := Node3D.new()
+	face.rotation.z = lean
+	easel.add_child(face)
+	# two front legs splayed a touch, carrying the board
+	for side in [-1.0, 1.0]:
+		var leg := Build.box_mesh(Vector3(0.07, 2.25, 0.08), Props.WOOD)
+		leg.material_override = wood
+		leg.position = Vector3(0.04, 1.1, side * 0.98)
+		leg.rotation.x = side * -0.04
+		face.add_child(leg)
+		var foot := Build.box_mesh(Vector3(0.1, 0.04, 0.12), Props.WOOD_DARK)
+		foot.position = Vector3(0.04, 0.02, side * 1.02)
+		face.add_child(foot)
+	# the back leg, hinged at the top
+	var back := Build.box_mesh(Vector3(0.06, 2.25, 0.07), Props.WOOD)
+	back.material_override = dark
+	back.position = Vector3(0.42, 1.05, 0)
+	back.rotation.z = -lean * 1.9
+	easel.add_child(back)
+	var hinge := Build.cylinder_mesh(0.04, 0.12, Color(0.3, 0.28, 0.25), 10)
+	hinge.rotation.x = PI / 2
+	hinge.position = Vector3(0.12, 2.18, 0)
+	face.add_child(hinge)
+	# the slate, with a little chalk dust worked into it
+	var slate := Build.box_mesh(Vector3(0.04, 1.3, 1.9), Color(0.13, 0.16, 0.15))
+	var slate_mat := StandardMaterial3D.new()
+	slate_mat.albedo_color = Color(0.15, 0.18, 0.17)
+	slate_mat.roughness = 0.97
+	slate.material_override = slate_mat
+	slate.position = Vector3(0, 1.45, 0)
+	face.add_child(slate)
+	for i in 5:
+		var smudge := Build.box_mesh(Vector3(0.002, 0.18 + i * 0.03, 0.5 - i * 0.05), Color(0.3, 0.33, 0.32))
+		var sm := StandardMaterial3D.new()
+		sm.albedo_color = Color(0.85, 0.87, 0.85, 0.06)
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		smudge.material_override = sm
+		smudge.position = Vector3(-0.022, 1.0 + fmod(i * 0.37, 0.9), -0.7 + i * 0.33)
+		smudge.rotation.x = 0.2 * (i - 2)
+		face.add_child(smudge)
+	# a chunky frame, mitred look from four rails and corner blocks
+	for z in [-1.0, 1.0]:
+		var stile := Build.box_mesh(Vector3(0.07, 1.48, 0.1), Props.WOOD)
+		stile.material_override = wood
+		stile.position = Vector3(-0.01, 1.45, z)
+		face.add_child(stile)
+	for y in [0.75, 2.15]:
+		var rail := Build.box_mesh(Vector3(0.07, 0.1, 2.1), Props.WOOD)
+		rail.material_override = wood
+		rail.position = Vector3(-0.01, y, 0)
+		face.add_child(rail)
+	for y in [0.75, 2.15]:
+		for z in [-1.0, 1.0]:
+			var corner := Build.box_mesh(Vector3(0.09, 0.13, 0.13), Props.WOOD_DARK)
+			corner.material_override = dark
+			corner.position = Vector3(-0.02, y, z)
+			face.add_child(corner)
+	# the chalk tray, chalk and a duster
+	var tray := Build.box_mesh(Vector3(0.16, 0.03, 1.9), Props.WOOD)
+	tray.material_override = wood
+	tray.position = Vector3(-0.09, 0.69, 0)
+	face.add_child(tray)
+	var lip := Build.box_mesh(Vector3(0.02, 0.05, 1.9), Props.WOOD)
+	lip.position = Vector3(-0.16, 0.72, 0)
+	face.add_child(lip)
+	for k in 3:
+		var chalk := Build.cylinder_mesh(0.011, 0.09 - k * 0.015, [Color(0.95, 0.95, 0.92), Color(0.95, 0.85, 0.4), Color(0.9, 0.55, 0.55)][k], 8)
+		chalk.rotation = Vector3(PI / 2, 0.3 * k, 0)
+		chalk.position = Vector3(-0.1, 0.72, 0.35 + k * 0.12)
+		face.add_child(chalk)
+	var duster := Build.box_mesh(Vector3(0.07, 0.05, 0.16), Color(0.5, 0.36, 0.22))
+	duster.position = Vector3(-0.09, 0.735, -0.55)
+	face.add_child(duster)
+	var felt := Build.box_mesh(Vector3(0.072, 0.02, 0.162), Color(0.78, 0.78, 0.76))
+	felt.position = Vector3(-0.09, 0.705, -0.55)
+	face.add_child(felt)
+	# the goals, in chalk
+	var l := _label("CAPTAIN'S LOG", 46, Color(0.94, 0.94, 0.9), 0.0026)
 	l.name = "LogText"
+	l.font = load("res://fonts/Caveat.ttf")
 	l.width = 680
+	l.line_spacing = -6
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	# left-aligned text starts at the label's own spot, so that goes at the
 	# slate's left edge; hung off the slate so it leans back with it
-	l.position = Vector3(-0.035, 0, -l.width * l.pixel_size * 0.5)
+	l.position = Vector3(-0.025, 0, -l.width * l.pixel_size * 0.5)
 	l.rotation.y = -PI / 2
 	slate.add_child(l)
-	root.add_child(Build.static_collider(Vector3(0.4, 2.2, 2.0), LOG_POS + Vector3(0.1, 1.1, 0)))
+	root.add_child(Build.static_collider(Vector3(0.6, 2.2, 2.1), LOG_POS + Vector3(0.2, 1.1, 0)))
 
 
 ## A quay building with a proper door, a hanging sign, and boards over the
