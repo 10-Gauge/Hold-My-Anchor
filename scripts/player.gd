@@ -222,6 +222,7 @@ func _process(delta: float) -> void:
 			var lean: Basis = world.horizon_basis()
 			_head.basis = (global_basis.inverse() * lean * global_basis).orthonormalized()
 	_update_chase(delta)
+	_declutter_tag(delta)
 	if _gun != null:
 		_gun_kick = move_toward(_gun_kick, 0.0, delta * 5.0)
 		if _gun.has_meta("held"):
@@ -298,6 +299,66 @@ func shove(push: Vector3) -> void:
 	if not is_multiplayer_authority() or is_seated() or is_at_helm() or is_in_excavator():
 		return
 	_shove = (_shove + push).limit_length(6.0)
+
+
+## With the crew bunched up, the name tags ran into each other on screen
+## ("Salty SueGus Gutsby"). A tag that lands on a nearer sailor's tag fades
+## right down, so the nearest name always reads.
+var _tag_alpha := 1.0
+var _tag_hidden := false
+
+func _declutter_tag(delta: float) -> void:
+	if _name_label == null or not _name_label.visible or camera != null:
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var at := _name_label.global_position
+	if cam.is_position_behind(at):
+		return
+	var mine := cam.unproject_position(at)
+	var my_d := cam.global_position.distance_to(at)
+	var my_w := _tag_width(_name_label, my_d, cam)
+	var hidden := false
+	for other in get_parent().get_children():
+		if other == self or not (other is CharacterBody3D):
+			continue
+		var lbl: Label3D = other.get("_name_label")
+		# a tag that has itself given way doesn't push anyone else out
+		if lbl == null or not lbl.visible or other.get("camera") != null or other.get("_tag_hidden"):
+			continue
+		var p := lbl.global_position
+		var d := cam.global_position.distance_to(p)
+		# only a nearer tag wins, and one that is itself readable (not faded
+		# out up close)
+		if d >= my_d or d < 2.4 or cam.is_position_behind(p):
+			continue
+		var there := cam.unproject_position(p)
+		var their_w := _tag_width(lbl, d, cam)
+		var tall := _tag_height(d, cam)
+		# with a little gap, so two tags never butt up into one long word
+		if absf(there.x - mine.x) < (my_w + their_w) * 0.6 + 10.0 and absf(there.y - mine.y) < tall:
+			hidden = true
+			break
+	_tag_hidden = hidden
+	_tag_alpha = move_toward(_tag_alpha, 0.12 if hidden else 1.0, delta * 4.0)
+	_name_label.modulate.a = _tag_alpha
+	_name_label.outline_modulate.a = _tag_alpha
+
+
+## How wide a name tag shows on screen at this distance, in pixels.
+func _tag_width(lbl: Label3D, dist: float, cam: Camera3D) -> float:
+	var font: Font = lbl.font if lbl.font != null else ThemeDB.fallback_font
+	var w := font.get_string_size(lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl.font_size).x * lbl.pixel_size
+	return w * _px_per_m(dist, cam)
+
+
+func _tag_height(dist: float, cam: Camera3D) -> float:
+	return _name_label.font_size * _name_label.pixel_size * _px_per_m(dist, cam)
+
+
+func _px_per_m(dist: float, cam: Camera3D) -> float:
+	return get_viewport().get_visible_rect().size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5) * maxf(dist, 0.5))
 
 
 ## Name tag, health bar and signals sit just over this sailor's hat.
