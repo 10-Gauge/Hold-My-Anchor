@@ -77,6 +77,7 @@ static func jetty(root: Node3D, id: int, style: String) -> void:
 			var rail := ArtKit.tube(PackedVector3Array([Vector3(x0 + 4.6, DECK + 1.0, -half + 0.1), Vector3(x1 - 1.4, DECK + 1.0, -half + 0.1)]), PackedFloat32Array([0.035, 0.035]), rust, 6)
 			j.add_child(rail)
 			AreaArt.add_box(body, Vector3(x1 - x0 - 5.0, 1.1, 0.1), Transform3D(Basis(), Vector3((x0 + 4.6 + x1) * 0.5, DECK + 0.55, -half + 0.1)))
+			Props.shell_swap(j, j, "shell_jetty_%d" % id)
 			return
 		"tribal":
 			var log_mat := AreaArt.tex_mat("wood", Color(0.62, 0.5, 0.38), 0.9)
@@ -135,6 +136,7 @@ static func jetty(root: Node3D, id: int, style: String) -> void:
 			j.add_child(ArtKit.tube(PackedVector3Array([last, last.lerp(mid, 0.5) - Vector3(0, 0.06, 0), mid, mid.lerp(top, 0.5) - Vector3(0, 0.06, 0), top]), PackedFloat32Array([0.025, 0.025, 0.025, 0.025, 0.025]), rope_mat, 5))
 		last = top
 		px += 4.0
+	Props.shell_swap(j, j, "shell_jetty_%d" % id)
 
 
 static func _posts(j: Node3D, id: int, x0: float, x1: float, half: float, mat: Material, r: float, rng: RandomNumberGenerator, carved: bool) -> void:

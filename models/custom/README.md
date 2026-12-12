@@ -92,6 +92,13 @@ the pieces that move.
 | cal_rig | ship space | bow +x | Foremast with crosstrees, derrick, shrouds and ratlines; the main stump and its fallen top |
 | cal_screw | ship space | bow +x | Propeller and rudder |
 | cal_tread | middle | | Checker-plate stair tread 1 by 1, 0.05 thick; stretched per step |
+| shell_calloway | ship space | bow +x | Hull plating with lap edges and rivets, decks planked or plated, bulkheads, deckhouse walls with window and door frames, engine-room floor and platforms, stairs' stringers, rails and ladders, coal |
+| shell_galleon, shell_galleon_bow | the galleon's frame / the bow half's frame | bow +x | Carvel planked hull halves with caulked seams, butts and trenails; the fallen main mast with its hoops |
+| shell_trawler | the trawler's frame | bow +x | Welded hull with rubbing strake and bilge keels |
+| shell_wedged_bow | the bow's own frame | bow +x | Riveted iron bow with hawse pipes |
+| shell_jetty_7, shell_jetty_9 | island site space | jetty along +x | Palm Key's stringers and rope rail; Fort Gannet's slabs, piers, weed bands and rail |
+
+The shell_* models stand in for the plain shapes `Props.shell_meshes()` lists under a builder's node, in that order; each was built from a dump of that same list, so its surfaces lie on the colliders, which stay the game's own. Their surfaces are named m0, m1...: `Props.shell_swap()` gives each the game material of the shapes it replaces (the tiling textures, at their usual sharpness) times the model's vertex colours for wear. Rebuild one after any change to the shapes it replaces.
 | anchor | crown, y = 0 | arms along x | |
 | ships_wheel | foot of the stand | helmsman at +z | `Wheel` spins about its own z |
 | crane_hook | throat of the hook | | rope joins at y = 0.95 |

@@ -113,6 +113,9 @@ static func calloway(root: Node3D) -> void:
 	_rig(ship, body)
 	_cargo(ship, body)
 	_growth(ship)
+	# the hull, decks, bulkheads, rooms, stairs and rails as one finished
+	# model; the walkable collision above is untouched
+	Props.shell_swap(ship, ship, "shell_calloway")
 	_seabed(root)
 
 
