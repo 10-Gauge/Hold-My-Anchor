@@ -323,7 +323,7 @@ func _build_ground() -> void:
 	var dp := PlaneMesh.new()
 	dp.size = Vector2(800, 400)
 	deep.mesh = dp
-	deep.material_override = Build.mat(Color(0.18, 0.2, 0.17))
+	deep.material_override = AreaArt.tex_mat("sand", Color(0.42, 0.42, 0.34), 0.3)
 	deep.position = Vector3(0, -5.8, -340)
 	world_root.add_child(deep)
 	_flats_pieces.append(deep)
@@ -367,6 +367,10 @@ var _flats_on := true
 const SEA_FLOOR := -0.35
 const SHELF_Z := -80.0
 var _sea_underside: MeshInstance3D
+var _open_bed: MeshInstance3D
+const OPEN_BED_Y := -5.9
+## steps the open seabed moves in, a whole number of its texture tiles
+const OPEN_BED_STEP := 10.0
 
 
 ## Is this spot (scene space) out past the flats, over the open sea?
@@ -445,6 +449,17 @@ func _build_sea() -> void:
 	_sea_plane = sea
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world_root.add_child(sea)
+	# open seabed that runs on under her wherever she sails, so the bottom
+	# slides past instead of seeming to ride along with her
+	_open_bed = MeshInstance3D.new()
+	_open_bed.name = "OpenBed"
+	var bp := PlaneMesh.new()
+	bp.size = Vector2(1400, 1400)
+	_open_bed.mesh = bp
+	_open_bed.material_override = AreaArt.tex_mat("sand", Color(0.42, 0.42, 0.34), 0.3)
+	_open_bed.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_open_bed.position.y = OPEN_BED_Y
+	world_root.add_child(_open_bed)
 	# its surface seen from below, for whoever swims out off the shelf at low tide
 	_sea_underside = OpenSea.underside()
 	# out to where the far sea's swum under too, which has no underside of its own
@@ -2252,6 +2267,10 @@ func set_boat(pos: Vector2, yaw: float, speed: float, _sailing: bool = false, wa
 		var here := Sites.sea_pos(site)
 		world_root.transform = inv * Transform3D(Basis(), Vector3(here.x, 0.0, here.y))
 		_set_solid_here(not _sailing)
+		if _open_bed != null:
+			var under := world_root.transform.affine_inverse() * Vector3.ZERO
+			_open_bed.position = Vector3(snappedf(under.x, OPEN_BED_STEP), OPEN_BED_Y, snappedf(under.z, OPEN_BED_STEP))
+			_open_bed.visible = _flats_on
 	if sun != null:
 		sun.basis = rock.basis * Basis(Vector3.UP, -yaw) * _sun_basis
 	if environment != null:
