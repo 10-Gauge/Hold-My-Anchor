@@ -139,7 +139,7 @@ func _ready() -> void:
 
 	_name_label = Label3D.new()
 	_name_label.text = display_name
-	_name_label.position = Vector3(0, 2.35, 0)
+	_name_label.position = Vector3(0, _model.top_height() + 0.3, 0)
 	_name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_name_label.font_size = 48
 	_name_label.pixel_size = 0.004
@@ -151,7 +151,7 @@ func _ready() -> void:
 	add_child(_name_label)
 
 	_signal_label = Label3D.new()
-	_signal_label.position = Vector3(0, 2.8, 0)
+	_signal_label.position = Vector3(0, _model.top_height() + 0.75, 0)
 	_signal_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_signal_label.no_depth_test = true
 	_signal_label.font_size = 96
@@ -298,10 +298,21 @@ func shove(push: Vector3) -> void:
 	_shove = (_shove + push).limit_length(6.0)
 
 
+## Name tag, health bar and signals sit just over this sailor's hat.
+func _fit_tags() -> void:
+	var top := _model.top_height()
+	if _name_label != null:
+		_name_label.position.y = top + 0.3
+	if _signal_label != null:
+		_signal_label.position.y = top + 0.75
+	if _hp_root != null:
+		_hp_root.position.y = top + 0.15
+
+
 ## Teammates see a little health bar under your name.
 func _build_health_bar() -> void:
 	_hp_root = Node3D.new()
-	_hp_root.position = Vector3(0, 2.2, 0)
+	_hp_root.position = Vector3(0, _model.top_height() + 0.15, 0)
 	add_child(_hp_root)
 	var back := MeshInstance3D.new()
 	var bm := QuadMesh.new()
@@ -479,6 +490,7 @@ func apply_character(idx: int, new_look: Dictionary = {}) -> void:
 		_model = null
 	_splat = null
 	_build_body()
+	_fit_tags()
 	if necklace:
 		add_necklace()
 	if armed:
@@ -1074,7 +1086,7 @@ func say(text: String, voice := "") -> void:
 	var size := Vector2(minf(w, _bubble_label.width) * _bubble_label.pixel_size + 0.3, maxf(lines, 1.0) * _bubble_label.font_size * _bubble_label.pixel_size * 1.2 + 0.4)
 	(_bubble_back.mesh as QuadMesh).size = size
 	(_bubble_back.material_override as ShaderMaterial).set_shader_parameter("size", size)
-	_bubble.position.y = 2.75 + size.y * 0.5
+	_bubble.position.y = (_model.top_height() if _model != null else 2.05) + 0.7 + size.y * 0.5
 	_bubble.visible = true
 
 

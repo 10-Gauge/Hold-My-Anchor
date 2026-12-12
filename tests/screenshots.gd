@@ -71,6 +71,9 @@ func _run() -> void:
 	if "--city" in OS.get_cmdline_user_args():
 		await _city_only()
 		return
+	if "--payday" in OS.get_cmdline_user_args():
+		await _payday_only()
+		return
 	if "--crew" in OS.get_cmdline_user_args():
 		await _crew_only()
 		return
@@ -643,6 +646,35 @@ func _strain_only() -> void:
 	get_tree().quit(0)
 
 
+## A big sale and a small one, caught mid-flight in slow motion: coins
+## bursting out of the deck, arcing over and piling into the counter.
+func _payday_only() -> void:
+	main.call("_start_host")
+	await _wait(4.0)
+	var world: Node = main.get("world")
+	if world == null:
+		print("screenshot: world never started")
+		get_tree().quit(1)
+		return
+	world.money = 1250
+	await _wait(1.0)
+	var hud: Node = world.get("hud")
+	var me = world.local_player()
+	var spot: Vector3 = (me.global_position if me != null else Vector3.ZERO) + Vector3(1.5, 1.2, -4.0)
+	for pay in [[4800, "big"], [12, "small"]]:
+		Engine.time_scale = 0.2
+		world.call("_cash_pop", spot, int(pay[0]))
+		world.money += int(pay[0])
+		for k in 9:
+			await _wait(0.18)
+			await _capture("pay_%s_%d" % [pay[1], k])
+		Engine.time_scale = 1.0
+		await _wait(2.5)
+	await _capture("pay_after")
+	print("payday: shown %s" % hud.get("_shown_money"))
+	get_tree().quit(0)
+
+
 func _city_only() -> void:
 	main.call("_start_host")
 	await _wait(2.0)
@@ -1169,6 +1201,17 @@ func _sea_only(only: String) -> void:
 			await _wait(1.2)
 			await _capture("seep_%d" % n)
 			n += 1
+		get_tree().quit(0)
+		return
+	if only == "stern":
+		for id in [0, Sites.DOCK]:
+			world._arrive_at(id)
+			await _wait(2.0)
+			cam.global_position = Vector3(3.0, 3.2, -22.0)
+			cam.look_at(Vector3(0.0, 1.0, -8.0), Vector3.UP)
+			await _wait(0.6)
+			print("stern %d: water %.2f lift %.2f" % [id, world.water_level(), world.tide_lift()])
+			await _capture("stern_%d" % id)
 		get_tree().quit(0)
 		return
 	if only == "shelf":

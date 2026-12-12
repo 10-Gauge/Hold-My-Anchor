@@ -10,8 +10,23 @@ const HelmDashScript := preload("res://scripts/ui/helm_dash.gd")
 const StatRowScript := preload("res://scripts/ui/stat_row.gd")
 const TideReportScript := preload("res://scripts/ui/tide_report.gd")
 const ControlsCardScript := preload("res://scripts/ui/controls_card.gd")
+const CoinRushScript := preload("res://scripts/ui/coin_rush.gd")
+const CounterCoinScript := preload("res://scripts/ui/counter_coin.gd")
 
 var _money: Label
+var _money_coin: CounterCoinScript
+var _rush: CoinRushScript
+var _gain: Label  # "+$1,200" that pops up beside the counter
+var _gain_amount := 0
+var _gain_t := 0.0
+var _money_known := false
+var _pay_queue := 0  # pay that's come in but whose coins haven't been thrown yet
+var _pay_wait := 0.0
+var _pay_from := Vector2.ZERO
+var _pay_from_age := 99.0
+var _clinks := 0  # coins landed in this run, for the rising pitch
+var _clink_t := 0.0
+var _clink_gap := 0.0
 var _hauls: StatRowScript
 var _crew: StatRowScript
 var _tide_panel: PanelContainer
@@ -97,8 +112,14 @@ void fragment() {
 	add_child(tl_panel)
 	var tl := UIKit.vbox(1)
 	tl_panel.add_child(tl)
+	var money_row := HBoxContainer.new()
+	money_row.add_theme_constant_override("separation", 6)
+	money_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tl.add_child(money_row)
+	_money_coin = CounterCoinScript.new(14.0)
+	money_row.add_child(_money_coin)
 	_money = _label(34, UIKit.ACCENT, true)
-	tl.add_child(_money)
+	money_row.add_child(_money)
 	_hauls = StatRowScript.new(18.0, 16)
 	tl.add_child(_hauls)
 	_left = StatRowScript.new(18.0, 16)
@@ -355,6 +376,16 @@ void fragment() {
 	_tip_price.add_theme_constant_override("outline_size", 0)
 	tip_box.add_child(_tip_price)
 
+	# payday coins fly over everything else
+	_rush = CoinRushScript.new()
+	add_child(_rush)
+	_rush.landed.connect(_coin_landed)
+	_gain = _label(30, Color(1.0, 0.9, 0.45), true)
+	_gain.add_theme_color_override("font_outline_color", Color(0.25, 0.12, 0.02))
+	_gain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_gain.visible = false
+	add_child(_gain)
+
 	set_crane("", false)
 	set_hint("")
 	for c in get_children():
@@ -364,20 +395,23 @@ void fragment() {
 
 func _process(delta: float) -> void:
 	_t += delta
-	# money rolls up like a till, and the counter bumps when it does
-	if absf(_shown_money - _target_money) > 0.5:
+	_update_pay(delta)
+	# money rolls up like a till as the coins land; pay still in the air
+	# doesn't count yet
+	var banked := _target_money - _pay_queue - _rush.in_flight()
+	if absf(_shown_money - banked) > 0.5:
 		var before := int(_shown_money)
-		_shown_money = move_toward(_shown_money, _target_money, maxf(absf(_target_money - _shown_money) * 6.0, 40.0) * delta)
+		_shown_money = move_toward(_shown_money, banked, maxf(absf(banked - _shown_money) * 9.0, 40.0) * delta)
 		_money.text = UIKit.cash(int(_shown_money))
-		if int(_shown_money) != before and _target_money > before:
+		if int(_shown_money) != before and banked > before and not _rush.busy():
+			# rolling up without coins (a trickle of small change)
 			_money.pivot_offset = Vector2(0, _money.size.y * 0.5)
-			_money.scale = Vector2(1.12, 1.12)
-			_money.modulate = Color(1.6, 1.4, 0.8)
+			_money.scale = _money.scale.max(Vector2(1.08, 1.08))
 			_tick_t -= delta
 			if _tick_t <= 0.0:
 				_tick_t = 0.06
 				Sfx.play("coin", null, -18.0, 0.0, "SFX", 1.6 + randf() * 0.2)
-	_money.scale = _money.scale.lerp(Vector2.ONE, 1.0 - exp(-10.0 * delta))
+	_money.scale = _money.scale.lerp(Vector2.ONE, 1.0 - exp(-9.0 * delta))
 	_left.scale = _left.scale.lerp(Vector2.ONE, 1.0 - exp(-8.0 * delta))
 	_left.modulate = _left.modulate.lerp(Color.WHITE, 1.0 - exp(-4.0 * delta))
 	_money.modulate = _money.modulate.lerp(Color.WHITE, 1.0 - exp(-4.0 * delta))
@@ -403,28 +437,77 @@ func _process(delta: float) -> void:
 		_report.modulate.a = clampf(_report_t, 0.0, 1.0)
 
 
-## Little gold coins that fly from the middle of the screen into the money
-## counter on a big payday.
-func _fly_coins(count: int) -> void:
-	var target: Vector2 = _money.global_position + Vector2(18, _money.size.y * 0.5)
-	var centre: Vector2 = get_viewport().get_visible_rect().size * Vector2(0.5, 0.55)
-	for i in count:
-		var c := Label.new()
-		c.text = "●"
-		c.add_theme_font_size_override("font_size", 26)
-		c.add_theme_color_override("font_color", Color(1.0, 0.8, 0.2))
-		c.add_theme_color_override("font_outline_color", Color(0.45, 0.25, 0.02))
-		c.add_theme_constant_override("outline_size", 6)
-		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(c)
-		var start: Vector2 = centre + Vector2(randf_range(-80, 80), randf_range(-50, 50))
-		c.position = start
-		var mid: Vector2 = start.lerp(target, 0.5) + Vector2(randf_range(-120, 120), -140)
-		var tw := c.create_tween()
-		tw.tween_interval(i * 0.05)
-		tw.tween_method(func(t: float) -> void:
-			c.position = start.lerp(mid, t).lerp(mid.lerp(target, t), t), 0.0, 1.0, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-		tw.tween_callback(c.queue_free)
+## Somewhere in the world the money came from (a sale, the finds crate):
+## the next payday's coins burst out of there instead of mid-screen.
+func money_from(world_pos: Vector3) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or cam.is_position_behind(world_pos):
+		return
+	var rect := get_viewport().get_visible_rect()
+	_pay_from = cam.unproject_position(world_pos).clamp(rect.position + Vector2(80, 80), rect.end - Vector2(80, 80))
+	_pay_from_age = 0.0
+
+
+## Pay waits a moment before its coins fly, so the spot it came from (which
+## can arrive a touch after the money on a client) gets a chance to turn up,
+## and so a few bits of pay arriving together go up as one shower.
+func _update_pay(delta: float) -> void:
+	_pay_from_age += delta
+	_clink_gap = maxf(_clink_gap - delta, 0.0)
+	_clink_t += delta
+	if _clink_t > 0.6 and not _rush.busy():
+		_clinks = 0
+	if _gain.visible:
+		_gain_t += delta
+		_gain.position = _money.global_position + Vector2(_money.size.x + 14.0, _money.size.y * 0.5 - _gain.size.y * 0.5 - minf(_gain_t, 0.3) * 20.0)
+		_gain.scale = _gain.scale.lerp(Vector2.ONE, 1.0 - exp(-12.0 * delta))
+		_gain.modulate.a = clampf((2.2 - _gain_t) / 0.5, 0.0, 1.0)
+		if _gain_t > 2.2:
+			_gain.visible = false
+			_gain_amount = 0
+	if _pay_queue <= 0:
+		return
+	_pay_wait -= delta
+	if _pay_wait > 0.0:
+		return
+	var rect := get_viewport().get_visible_rect()
+	var from: Vector2 = _pay_from if _pay_from_age < 1.2 else rect.size * Vector2(0.5, 0.55)
+	_pay_from_age = 99.0
+	var to: Vector2 = _money_coin.global_position + _money_coin.size * 0.5
+	_rush.launch(_pay_queue, from, to)
+	_gain_amount += _pay_queue
+	_pay_queue = 0
+
+
+## One coin has hit the counter: knock the coin, punch the number, clink,
+## each clink a little higher than the last.
+func _coin_landed(index: int, _count: int, last: bool, amount: int) -> void:
+	_clinks += 1
+	_clink_t = 0.0
+	var big := clampf(log(maxf(amount, 1.0)) / log(10.0) / 4.0, 0.0, 1.0)  # 0 for $1, 1 for $10k+
+	_money.pivot_offset = Vector2(0, _money.size.y * 0.5)
+	var punch := 1.14 + 0.1 * big + (0.18 + 0.12 * big if last else 0.0)
+	_money.scale = Vector2(maxf(_money.scale.x, punch), maxf(_money.scale.y, punch))
+	_money.modulate = Color(1.7, 1.45, 0.75)
+	_money_coin.hit(0.6 if not last else 1.6)
+	_money_coin.scale = Vector2(1.35, 1.35) if not last else Vector2(1.7, 1.7)
+	var tw := _money_coin.create_tween()
+	tw.tween_property(_money_coin, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if index == 0:
+		_gain.visible = true
+		_gain_t = 0.0
+		_gain.scale = Vector2(1.6, 1.6)
+	_gain.text = "+%s" % UIKit.cash(_gain_amount)
+	_gain.pivot_offset = Vector2(0, _gain.size.y * 0.5)
+	if last:
+		_gain.scale = Vector2(1.35, 1.35)
+		_gain_t = minf(_gain_t, 0.3)
+		if amount >= 100:
+			Sfx.play("cash", null, -10.0 + 4.0 * big, 0.03)
+	if _clink_gap <= 0.0 or last:
+		_clink_gap = 0.035
+		var pitch := 0.95 + minf(_clinks, 26) * 0.035
+		Sfx.play("coin", null, -11.0 if not last else -6.0, 0.02, "SFX", pitch)
 
 
 func _label(size: int, color: Color, heading: bool = false) -> Label:
@@ -478,11 +561,21 @@ func banner(title: String, subtitle: String) -> void:
 # --- Updates from the world -----------------------------------------------------------
 
 func set_info(money: int, hauls: int, tide_number: int, crew: PackedStringArray) -> void:
-	if _target_money == 0 and _shown_money == 0.0:
+	if not _money_known:
+		# a joiner sees $0 until the host's first update lands, so give it a
+		# moment before trusting a zero
+		_money_known = money > 0 or _t > 3.0
+		_target_money = money
 		_shown_money = money  # don't roll up from zero when loading a save
 		_money.text = UIKit.cash(money)
-	if money - _target_money >= 200 and _target_money > 0:
-		_fly_coins(clampi((money - _target_money) / 600, 4, 16))
+	if money > _target_money:
+		if _pay_queue == 0:
+			_pay_wait = 0.12
+		_pay_queue += money - _target_money
+	elif money < _target_money:
+		# spent: whatever's still flying is already counted
+		_pay_queue = 0
+		_rush.settle()
 	_target_money = money
 	if money < _shown_money:
 		_shown_money = money  # spending is instant

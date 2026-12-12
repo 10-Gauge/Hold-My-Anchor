@@ -136,6 +136,8 @@ func _ready() -> void:
 	top_level = true
 	global_transform = Transform3D.IDENTITY
 	var kit := Props.custom_model("crane_rigging")
+	if kit == null:
+		kit = _plain_kit()
 	_ring = _piece(kit, "Ring")
 	_bar = _piece(kit, "BarTube")
 	_mid_clamp = _piece(kit, "BarMid")
@@ -154,6 +156,53 @@ func _ready() -> void:
 	_strands = _run_of(kit, "Wire", (MAX_LEGS * (LEG_POINTS - 1) + 2 * (STAY_POINTS - 1)) * STRAND_BENDS)
 	kit.free()
 	_build_sparks()
+
+
+## Plain stand-ins for the rigging pieces, for when the model isn't there.
+static func _plain_kit() -> Node3D:
+	var kit := Node3D.new()
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.45, 0.46, 0.48)
+	steel.metallic = 0.8
+	steel.roughness = 0.4
+	var shapes := {
+		"Ring": _torus(0.06, 0.09),
+		"BarTube": _rod(0.05, 1.0),
+		"BarMid": _rod(0.08, 0.12),
+		"BarEnd": _rod(0.07, 0.1),
+		"ChainEnd": _torus(0.03, 0.05),
+		"JoinLink": _torus(0.025, 0.04),
+		"Wire": _rod(0.012, 1.0),
+		"WireTop": _rod(0.02, 0.08),
+		"WireEnd": _rod(0.02, 0.08),
+		"Link": _torus(0.015, 0.03),
+	}
+	for name: String in shapes:
+		var mi := MeshInstance3D.new()
+		mi.name = name
+		mi.mesh = shapes[name]
+		mi.mesh.surface_set_material(0, steel)
+		kit.add_child(mi)
+	return kit
+
+
+static func _rod(r: float, length: float) -> CylinderMesh:
+	var m := CylinderMesh.new()
+	m.top_radius = r
+	m.bottom_radius = r
+	m.height = length
+	m.radial_segments = 8
+	m.rings = 1
+	return m
+
+
+static func _torus(inner: float, outer: float) -> TorusMesh:
+	var m := TorusMesh.new()
+	m.inner_radius = inner
+	m.outer_radius = outer
+	m.rings = 12
+	m.ring_segments = 6
+	return m
 
 
 ## Bright flecks spat off whatever's nearest to letting go.

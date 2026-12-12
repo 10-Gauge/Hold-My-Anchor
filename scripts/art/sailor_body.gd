@@ -14,7 +14,7 @@ const HATS := ["beanie", "captain", "souwester", "bandana", "bowler", "cone", "b
 const HAT_TOPS := [0.108, 0.082, 0.1, 0.087, 0.114, 0.465, 0.178, 0.095, 0.14, 0.205, 0.17]
 ## Hats that would perch above the crown get pushed down onto it, and ones
 ## whose peak would hide the eyes get lifted a little.
-const HAT_DROP := {4: 0.034, 1: -0.03, 3: -0.02}
+const HAT_DROP := {4: 0.034, 1: -0.06, 3: -0.02}
 ## Hats too small for the crew's heads, and how much bigger to make them.
 const HAT_GROW := {4: 1.18}
 ## How far the lids swing shut on a blink (radians).
@@ -212,6 +212,23 @@ func _mount_on_bone(mount: String, _bone_name: String) -> Transform3D:
 	# the importer hangs mounts on their bone, so this is already bone space
 	var n := _node(mount)
 	return Transform3D(n.transform.basis.orthonormalized(), n.transform.origin)
+
+
+## How high the top of the hat is, in the sailor's own space: for the name
+## tag and anything else that should float just over the head.
+func top_height() -> float:
+	var t := Transform3D(Basis.IDENTITY, Vector3(0.0, HAT_TOPS[_hat] * HAT_GROW.get(_hat, 1.0) - HAT_DROP.get(_hat, 0.0), 0.0))
+	var n: Node = _hat_mount
+	while n != null and n != self:
+		var at := n as BoneAttachment3D
+		if at != null and n.get_parent() == _skel:
+			# not posed yet when the sailor's being built: use the bone's rest
+			t = _skel.get_bone_global_rest(_skel.find_bone(at.bone_name)) * t
+			n = _skel
+		if n is Node3D:
+			t = (n as Node3D).transform * t
+		n = n.get_parent()
+	return t.origin.y
 
 
 ## Somewhere to stick things that land on the hat.

@@ -3472,7 +3472,12 @@ func _build_far_shores() -> void:
 			rects.append(Rect2(Vector2(QUAY_EDGE, -30.0), Vector2(40.0, 60.0)))
 		_site_root.free()
 		for g in far.find_children("*", "GeometryInstance3D", true, false):
-			(g as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var gi := g as GeometryInstance3D
+			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			# the little stuff drops out with distance, the hills stay to the horizon
+			var size := (_local_xf(gi, far).basis * gi.get_aabb().size).length()
+			gi.visibility_range_end = clampf(size * 45.0, 90.0, 2600.0)
+			gi.visibility_range_end_margin = gi.visibility_range_end * 0.1
 		for l in far.find_children("*", "Light3D", true, false):
 			l.queue_free()
 		Sites.set_land(id, _trim_rects(rects))

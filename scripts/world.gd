@@ -167,6 +167,9 @@ const LOW_WATER := -0.8
 ## once the tide's past this she's afloat and comes up with it, so from the
 ## deck the sea stops here and it's the bottom that drops away
 const FLOAT_LEVEL := 1.35
+## where the sea comes up her hull once she's afloat (scene y): the barge
+## draws this much, keeping the stern board and her freeboard well clear
+const BARGE_FLOAT := 0.8
 ## how far the tide has to be over the open sea's low-water level before it
 ## takes over from it (see _update_water)
 const LOW_SEA_GAP := 0.25
@@ -757,7 +760,7 @@ func water_level_at(p: Vector3) -> float:
 ## Where the water comes up to on the boat we're in, in the scene: a small
 ## boat's deck sits much closer to the water than the barge's.
 func _float_line() -> float:
-	return float(VESSELS[vessel].get("float", FLOAT_LEVEL)) if VESSELS.has(vessel) else FLOAT_LEVEL
+	return float(VESSELS[vessel].get("float", FLOAT_LEVEL)) if VESSELS.has(vessel) else BARGE_FLOAT
 
 
 ## How far the tide has lifted the barge off the mud (m), see FLOAT_LEVEL.
@@ -767,7 +770,10 @@ func tide_lift() -> float:
 		# under her keel when the sea goes out
 		var draft: float = VESSELS[vessel]["draft"]
 		return maxf(_water_level - draft, 0.0) - (_float_line() - draft)
-	return maxf(_water_level - FLOAT_LEVEL, 0.0)
+	# on foot nothing floats: the quay and the shore stay where they're built
+	if vessel == VESSEL_NONE:
+		return maxf(_water_level - FLOAT_LEVEL, 0.0)
+	return maxf(_water_level - BARGE_FLOAT, 0.0)
 
 
 ## Metres of water over the untouched mud right now.
@@ -847,6 +853,7 @@ func _whale_event(kind: String, amount: int) -> void:
 			Sfx.play("fanfare", null, 0.0, 0.0)
 			Fx.confetti(self, whale.global_position + Vector3(0, 3, 0))
 			Fx.cash_text(self, whale.global_position + Vector3(0, 4, 0), amount)
+			hud.money_from(whale.global_position + Vector3(0, 4, 0))
 			hud.banner("WHALE SAVED!", "It left you a giant pearl (+%s) and a whale-tooth necklace for the crew" % UIKit.cash(amount))
 			_shake_near(whale.global_position, 0.4)
 		"splash":
@@ -3426,6 +3433,7 @@ func _picked(index: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func _curio_new(kind: String, item: String, have: int, total: int, bonus: int, pos: Vector3) -> void:
 	Fx.small_cash(self, pos + Vector3(0, 2.1, 0), "NEW CURIO! +%s" % UIKit.cash(bonus), Color(0.75, 0.6, 1.0))
+	hud.money_from(pos + Vector3(0, 2.1, 0))
 	Sfx.play("coin", pos, -2.0, 0.0, "SFX", 1.3)
 	hud.discovery(kind, item, have, total, bonus)
 	if have == total:
@@ -3793,6 +3801,7 @@ func _banner(title: String, subtitle: String) -> void:
 @rpc("authority", "call_local", "reliable")
 func _cash_pop(pos: Vector3, amount: int) -> void:
 	Fx.cash_text(self, pos, amount)
+	hud.money_from(pos)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -3896,6 +3905,7 @@ func _fx(kind: String, pos: Vector3) -> void:
 func _stashed(from: Vector3, count: int, total: int, worth: int) -> void:
 	stash_crate.receive(from, count, total)
 	Fx.cash_text(self, STASH_POS + Vector3(0, 1.6, 0), worth)
+	hud.money_from(STASH_POS + Vector3(0, 1.6, 0))
 
 
 ## Shelves built into the wheelhouse, with a spot for every kind of find. The
@@ -6578,7 +6588,7 @@ static func _off_point(p: Vector2, pos: Vector2, c: float, sn: float, hx: float,
 
 ## How high her keel sits in the scene when she's afloat.
 func _keel_height() -> float:
-	var draft: float = float(VESSELS[vessel]["draft"]) if VESSELS.has(vessel) else FLOAT_LEVEL
+	var draft: float = float(VESSELS[vessel]["draft"]) if VESSELS.has(vessel) else BARGE_FLOAT
 	return _float_line() - draft + 0.1
 
 
