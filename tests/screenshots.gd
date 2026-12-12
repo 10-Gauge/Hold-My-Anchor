@@ -752,7 +752,9 @@ func _rope_over_side_shot(world: Node) -> void:
 	crane.boom_length = clampf(4.0 - crane.global_position.x, crane.BOOM_MIN, crane.boom_max)
 	crane._apply_turret()
 	var tip: Vector3 = crane.tip_global()
-	var hung := Vector3(world.BARGE_SIZE.x * 0.5 + 0.6, world.water_level() - 0.6, tip.z)
+	# hanging deep, pressed out against her side: the straight line from the
+	# tip would cut through the deck edge
+	var hung := Vector3(world.BARGE_SIZE.x * 0.5 + 0.5, world.DECK_Y - 4.5, tip.z)
 	crane.hook.global_position = hung
 	crane.hook.linear_velocity = Vector3.ZERO
 	crane.rope_length = crane._rope_reach(tip, hung) - 0.2
