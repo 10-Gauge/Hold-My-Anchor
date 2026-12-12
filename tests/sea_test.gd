@@ -82,15 +82,15 @@ func _physics_process(delta: float) -> void:
 				_start_island()
 		"island":
 			_hold_course()
-			var isle: Dictionary = SeaPlaces.footprints()[0]
-			var gap: float = world.boat_pos.distance_to(isle["center"]) - float(isle["radius"])
-			if gap < 0.0:
-				_finish(false, "sailed onto %s" % isle["name"])
+			var isle := Sites.site_name(ISLE)
+			if Sites.on_land(ISLE, world.boat_pos, 0.0):
+				_finish(false, "sailed onto %s" % isle)
 			elif _phase_t > 14.0:
 				if _impacts.is_empty():
-					_finish(false, "never hit %s" % isle["name"])
+					_finish(false, "never hit %s" % isle)
 					return
-				_log("ran up on %s, her middle %.1f m off its edge" % [isle["name"], gap])
+				var box := Sites.land_box(ISLE)
+				_log("ran up on %s, her middle %.1f m off its land" % [isle, Sites.sea_pos(ISLE).y + box.position.y - world.boat_pos.y])
 				_start_engine()
 		"engine":
 			_hold_course()
@@ -156,9 +156,15 @@ func _start_quay() -> void:
 	_goto("quay")
 
 
+## the island she's sailed at (Palm Key)
+const ISLE := 7
+
+
 func _start_island() -> void:
-	var isle: Dictionary = SeaPlaces.footprints()[0]
-	_set_off(isle["center"] + Vector2(0.0, -float(isle["radius"]) - 40.0), 0.0)
+	# head south at the middle of the island from well north of it
+	var box := Sites.land_box(ISLE)
+	var mid := Sites.sea_pos(ISLE) + box.get_center()
+	_set_off(Vector2(mid.x, Sites.sea_pos(ISLE).y + box.position.y - 40.0), 0.0)
 	_goto("island")
 
 

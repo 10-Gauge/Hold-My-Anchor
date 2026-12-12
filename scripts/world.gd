@@ -4594,15 +4594,6 @@ func _steer_autopilot() -> void:
 	var blocker := _land_between(boat_pos, aim)
 	if blocker >= 0:
 		aim = _round_land(blocker, boat_pos, aim)
-	elif blocker <= -2:
-		# an island in the way: steer for a point well off whichever side of
-		# it she's already on
-		var f: Dictionary = _islands[-2 - blocker]
-		var ctr: Vector2 = f["center"]
-		var dir := (aim - boat_pos).normalized()
-		var perp := Vector2(dir.y, -dir.x)
-		var side := 1.0 if perp.dot(boat_pos - ctr) >= 0.0 else -1.0
-		aim = ctr + perp * side * (float(f["radius"]) + 45.0)
 	var to := aim - boat_pos
 	var want := atan2(to.x, to.y)
 	var err := wrapf(want - boat_yaw, -PI, PI)
@@ -4627,9 +4618,6 @@ func _land_between(a: Vector2, b: Vector2) -> int:
 		for id in Sites.count():
 			if Sites.on_land(id, p):
 				return id
-		for f: Dictionary in _islands:
-			if p.distance_to(f["center"]) < float(f["radius"]) + Sites.HULL_REACH:
-				return -2 - _islands.find(f)
 	return -1
 
 
@@ -6384,24 +6372,6 @@ func _hull_push(pos: Vector2, yaw: float) -> Array:
 			if shove.length() > best.length():
 				best = shove
 				best_at = _to_hull(corner, pos, c, sn)
-	# the islands out at sea
-	for f: Dictionary in _islands:
-		var centre: Vector2 = f["center"]
-		var r := float(f["radius"])
-		if centre.distance_to(pos) > radius + r:
-			continue
-		var l := _to_hull(centre, pos, c, sn)
-		var near_pt := Vector2(clampf(l.x, -hx, hx), clampf(l.y, z0, z1))
-		var gap := l - near_pt
-		if gap.length() >= r:
-			continue
-		# she moves straight away from the middle of it until she's clear
-		var away := (near_pt - l).normalized() if gap.length() > 0.01 else -l.normalized()
-		var m := away * (r - gap.length())
-		var shove := Vector2(m.x * c + m.y * sn, -m.x * sn + m.y * c)
-		if shove.length() > best.length():
-			best = shove
-			best_at = near_pt
 	# the spots' marker buoys, a metre across
 	for i in Sites.count():
 		var b: Vector2 = Sites.sea_pos(i) + SceneryScript.MARK_OFFSET
@@ -6498,10 +6468,6 @@ static func _ring_mesh(hole: Rect2, half: float) -> ArrayMesh:
 				for v in [a, b, c, a, c, d]:
 					st.add_vertex(v)
 	return st.commit()
-
-
-## The islands' footprints, as SeaPlaces lays them out (circles in sea space).
-var _islands: Array = SeaPlaces.footprints()
 
 
 # --- Curios: one of each, somewhere out there -----------------------------------------

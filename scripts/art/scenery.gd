@@ -105,9 +105,6 @@ func _ready() -> void:
 	_build_gulls()
 	_build_marks()
 	_build_far_shores()
-	var places := SeaPlaces.new()
-	places.scenery = self
-	world_root.add_child(places)
 	if site < 0:
 		build_site(0)
 	Settings.changed.connect(_apply_quality)
@@ -2008,6 +2005,7 @@ func build_site(id: int) -> void:
 	_show_flats(not Sites.is_area(id))
 	if Sites.is_area(id):
 		AreaArt.build(id, _site_root)
+		obstacles.clear()
 		_apply_detail()
 		return
 	if Sites.is_dock(id):
@@ -3229,6 +3227,14 @@ func hull_box() -> Vector3:
 func _build_far_shores() -> void:
 	var keep_root := _site_root
 	for id in Sites.count():
+		if Sites.is_area(id):
+			# the islands show their ground from afar and get dressed as you
+			# close on them; the dive spots are all under the water
+			var view := AreaArt.far_view(id) if Sites.kind(id) == "island" else Node3D.new()
+			view.name = "FarShore%d" % id
+			world_root.add_child(view)
+			_far.append(view)
+			continue
 		_site_root = Node3D.new()
 		_rng.seed = 20261210 + id * 7919
 		var land: Array[Node3D] = []
@@ -3326,6 +3332,12 @@ static func _local_box(n: Node, root: Node) -> AABB:
 	return out
 
 
+## An island's trees and buildings go up on its far view inside this, and come
+## down again past the second distance.
+const FAR_DRESS_NEAR := 700.0
+const FAR_DRESS_FAR := 900.0
+
+
 func _place_far_shores() -> void:
 	if site < 0:
 		return
@@ -3334,6 +3346,12 @@ func _place_far_shores() -> void:
 		var d := Sites.sea_pos(id) - here
 		_far[id].visible = id != site
 		_far[id].position = Vector3(d.x, _lift, d.y)
+		if Sites.is_area(id) and Sites.kind(id) == "island":
+			var dressed := _far[id].has_node("Dressing")
+			if not dressed and id != site and d.length() < FAR_DRESS_NEAR:
+				AreaArt.far_dress(id, _far[id])
+			elif dressed and (id == site or d.length() > FAR_DRESS_FAR):
+				_far[id].get_node("Dressing").free()
 
 
 ## Notes what stands up off the bottom at this spot, for the hull to hit.

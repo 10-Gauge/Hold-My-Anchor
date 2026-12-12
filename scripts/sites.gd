@@ -253,6 +253,14 @@ static func land_rects(id: int) -> Array[Rect2]:
 static func land_box(id: int) -> Rect2:
 	if _land_box.has(id):
 		return _land_box[id]
+	if is_area(id):
+		# the islands' land is known up front (SeaAreas)
+		var rects := SeaAreas.land_rects(id)
+		var box := Rect2()
+		for i in rects.size():
+			box = rects[i] if i == 0 else box.merge(rects[i])
+		_land_box[id] = box
+		return box
 	return Rect2(LAND_MIN, LAND_MAX - LAND_MIN)
 
 

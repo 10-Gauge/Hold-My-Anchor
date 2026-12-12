@@ -25,6 +25,12 @@ static func build(id: int, root: Node3D) -> void:
 	ground.name = "Ground"
 	root.add_child(ground)
 	_terrain(id, ground)
+	dress(id, root)
+	_quiet_lamps(root)
+
+
+## Everything that stands on a spot's ground (not the ground itself).
+static func dress(id: int, root: Node3D) -> void:
 	match id:
 		7: IslandArt.palm_key(root)
 		8: IslandArt.ember_isle(root)
@@ -32,6 +38,43 @@ static func build(id: int, root: Node3D) -> void:
 		10: WreckArt.calloway(root)
 		11: SeafloorArt.trench(root)
 		12: SeafloorArt.reef(root)
+
+
+## An island as seen from out at sea: its ground with nothing to stand on,
+## and later (see far_dress) what grows and stands on it.
+static func far_view(id: int) -> Node3D:
+	var far := Node3D.new()
+	if not _cache.has(id):
+		_cache[id] = _make_terrain(id)
+	var mi := MeshInstance3D.new()
+	mi.name = "Terrain"
+	mi.mesh = (_cache[id] as Array)[0]
+	mi.material_override = ground_material(id)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	far.add_child(mi)
+	return far
+
+
+## Puts an island's trees, huts and walls on its far view, without anything
+## solid or any lamps: it's only for looking at from the boat.
+static func far_dress(id: int, far: Node3D) -> void:
+	var dressing := Node3D.new()
+	dressing.name = "Dressing"
+	dress(id, dressing)
+	for n in dressing.find_children("*", "CollisionObject3D", true, false):
+		n.queue_free()
+	for n in dressing.find_children("*", "Light3D", true, false):
+		n.queue_free()
+	for g in dressing.find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# the little things drop out first
+		if gi.get_aabb().size.length() < 3.0:
+			gi.visibility_range_end = 260.0
+	far.add_child(dressing)
+
+
+static func _quiet_lamps(root: Node3D) -> void:
 	# torches, braziers and lamps by the dozen: none of them casts shadows, and
 	# they fade out at a distance
 	for lamp in root.find_children("*", "Light3D", true, false):

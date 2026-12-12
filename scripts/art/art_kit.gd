@@ -255,7 +255,7 @@ static func palm(seed_value: int, at: Vector3, yaw: float, scale: float = 1.0, s
 		cyl.radius = 0.25 * scale
 		cyl.height = 3.0 * scale
 		cs.shape = cyl
-		cs.position = solid.to_local(root.to_global(Vector3(0, 1.5, 0))) if solid.is_inside_tree() else at + Vector3(0, 1.5 * scale, 0)
+		cs.position = solid.to_local(root.to_global(Vector3(0, 1.5, 0))) if solid.is_inside_tree() and root.is_inside_tree() else at + Vector3(0, 1.5 * scale, 0)
 		solid.add_child(cs)
 	return root
 

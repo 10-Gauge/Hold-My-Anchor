@@ -27,7 +27,6 @@ var character := -1  # index into Crew.CHARACTERS, -1 until they've picked
 var look: Dictionary = {}  # what they're wearing from the sea chest
 
 var camera: Camera3D
-var _under: Underwater
 var _head: Node3D
 var _pitch := 0.0
 var _send_accum := 0.0
@@ -176,8 +175,6 @@ func _ready() -> void:
 		add_child(_head)
 		_head.add_child(camera)
 		camera.make_current()
-		_under = Underwater.new()
-		camera.add_child(_under)
 		Settings.changed.connect(func() -> void: camera.fov = Settings.fov())
 		_name_label.visible = false
 		_build_view()
@@ -201,8 +198,6 @@ func _build_view() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	if _under != null and world != null:
-		_under.follow_eye(world, camera.global_position)
 	_animate(delta)
 	_animate_view(delta)
 	_footsteps()
