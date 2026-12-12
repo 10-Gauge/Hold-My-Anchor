@@ -82,6 +82,15 @@ func run(shots: Node) -> void:
 	if _wanted("island"):
 		await _island_approach(7)
 
+	# under way at high tide: the bottom should slide past, not ride along
+	if _wanted("sailing"):
+		await _sailing("sailing", Vector3(2.5, 4.5, 2.0), Vector3(9, -2, 10), Vector2(0.0, -450.0), 0)
+	if _wanted("sailing_under"):
+		await _sailing("sailing_under", Vector3(6, -2.5, 0), Vector3(7, -6, 3), Vector2(0.0, -450.0), 0)
+	# off the end of the home flats, over the mud
+	if _wanted("sailing_flats"):
+		await _sailing("sailing_flats", Vector3(6, -2.5, 0), Vector3(7, -6, 3), Sites.sea_pos(7) + Vector2(0.0, -400.0), 0)
+
 	print("clips: done")
 	get_tree().quit(0)
 
@@ -174,6 +183,30 @@ func _island_approach(id: int) -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_jpg(dir.path_join("%04d.jpg" % f), 0.92)
 	print("clips: island -> %s" % dir)
+
+
+## High tide with the barge making way: the boat stays put and the sea and
+## the spot move round her, so the bottom has to go by under her.
+func _sailing(clip_name: String, at: Vector3, look: Vector3, start: Vector2, dest: int) -> void:
+	world.tide_state = "high"
+	world._water_level = world.HIGH_WATER
+	world.start_sail(dest, "Clips")
+	world._autopilot = -1
+	world.boat_speed = 0.0
+	world.boat_yaw = 0.0
+	world.boat_pos = start
+	await _wait(2.0)
+	await _place(at, look)
+	var dir := out_dir.path_join(clip_name)
+	DirAccess.make_dir_recursive_absolute(dir)
+	for f in HOLD + MOVE:
+		# 6 m/s at 30 frames a second
+		world.boat_pos = start + Vector2(0.0, 0.2 * f)
+		world.boat_speed = 0.0
+		await _place(at, look, false)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg(dir.path_join("%04d.jpg" % f), 0.92)
+	print("clips: %s -> %s (spot %d)" % [clip_name, dir, world.scenery.site])
 
 
 func _stage() -> void:

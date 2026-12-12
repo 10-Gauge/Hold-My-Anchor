@@ -1229,6 +1229,8 @@ func _sea_only(only: String) -> void:
 		get_tree().quit(0)
 		return
 	if only == "dock":
+		world._arrive_at(Sites.DOCK)
+		await _wait(3.0)
 		await _dock_start(world, cam)
 		get_tree().quit(0)
 		return
